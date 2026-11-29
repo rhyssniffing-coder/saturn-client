@@ -49,7 +49,6 @@ public class ClickGuiModule extends Module {
         this.manager = manager;
         modernScreen = new FcScreen(manager, this);
         ogScreen = new OgModernScreen(manager, this);
-        StreamProofModule.setCloseGuiHandler(this::closeFromStreamProof);
         bind().bind(InputConstants.KEY_RSHIFT);
     }
 
@@ -131,18 +130,6 @@ public class ClickGuiModule extends Module {
         }
         if (ogScreen.isOpen() && gui.screen() == ogScreen) {
             ogScreen.onClose();
-        }
-    }
-
-    private void closeFromStreamProof() {
-        var gui = Minecraft.getInstance().gui;
-        Screen current = gui.screen();
-        if (current == modernScreen && modernScreen.isOpen()) {
-            modernScreen.closeNow();
-        } else if (current == ogScreen && ogScreen.isOpen()) {
-            ogScreen.closeNow();
-        } else if (current instanceof HudEditorScreen editor) {
-            editor.exit();
         }
     }
 

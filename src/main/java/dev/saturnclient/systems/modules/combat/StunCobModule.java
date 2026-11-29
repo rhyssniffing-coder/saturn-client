@@ -44,6 +44,7 @@ public final class StunCobModule extends Module {
     private static final double PUSH_VELOCITY = 0.32;
 
     private final IntSetting range = addSetting(new IntSetting("Range", 3, 1, 6));
+    private final IntSetting fov = addSetting(new IntSetting("FOV", 360, 0, 360));
     private final BooleanSetting shieldCheck = addSetting(new BooleanSetting("Shield check", true));
     private final MillisecondsSetting doubleClickDelay = addSetting(new MillisecondsSetting("Double-click delay", 50, 0, 500));
     private final MillisecondsSetting shieldBreakDelay = addSetting(new MillisecondsSetting("Shield break delay", 150, 0, 1000));
@@ -187,6 +188,12 @@ public final class StunCobModule extends Module {
                     || TargetFinder.hitboxDistanceSqr(eyes, candidate) > maxDistance) {
                 return false;
             }
+            var point = aimPoint(client, candidate);
+            if (eyes.distanceToSqr(point) < 1.0e-8
+                    || Math.abs(RotationUtils.yawDifference(player.getYRot(),
+                            RotationUtils.lookAt(eyes, point).yaw())) > fov.get() / 2f) {
+                return false;
+            }
             return !shieldCheck.get() || ShieldBlockUtils.wouldBlockAttack(client, candidate);
         }, candidate -> TargetFinder.hitboxDistanceSqr(eyes, candidate));
     }
@@ -271,9 +278,12 @@ public final class StunCobModule extends Module {
             if (state.canBeReplaced() || state.getShape(client.level, support).isEmpty()) continue;
             var aim = Vec3.atCenterOf(pos).add(direction.getStepX() * 0.5,
                     direction.getStepY() * 0.5, direction.getStepZ() * 0.5);
+            // The server checks the first block in the whole world at the sent rotation,
+            // not just the support we want. A nearer block would make this a RotationPlace.
             var hit = RotationRaycast.blocks(RotationUtils.lookAt(eyes, aim),
-                    client.player.blockInteractionRange(), ClipContext.Fluid.NONE, support);
+                    client.player.blockInteractionRange(), ClipContext.Fluid.NONE);
             if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(support)
+                    || hit.getDirection() != direction.getOpposite()
                     || !hit.getBlockPos().relative(hit.getDirection()).equals(pos)) {
                 continue;
             }
@@ -298,8 +308,7 @@ public final class StunCobModule extends Module {
         if (ticks < webReadyTick) return;
         var rotation = SaturnClient.ROTATIONS.packetRotation();
         if (rotation == null) return;
-        var hit = RotationRaycast.blocks(rotation, player.blockInteractionRange(),
-                ClipContext.Fluid.NONE, webTarget.hit().getBlockPos());
+        var hit = RotationRaycast.blocks(rotation, player.blockInteractionRange(), ClipContext.Fluid.NONE);
         if (!matches(webTarget, hit)) {
             reset(client);
             return;
@@ -340,7 +349,8 @@ public final class StunCobModule extends Module {
     private boolean matches(WebTarget target, BlockHitResult hit) {
         return hit != null && hit.getType() == HitResult.Type.BLOCK
                 && hit.getBlockPos().equals(target.hit().getBlockPos())
-                && hit.getDirection() == target.hit().getDirection();
+                && hit.getDirection() == target.hit().getDirection()
+                && hit.getBlockPos().relative(hit.getDirection()).equals(target.position());
     }
 
     private void requestAim(Minecraft client, Vec3 aim) {

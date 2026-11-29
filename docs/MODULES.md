@@ -62,8 +62,8 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Reinterpret:* missed-input correction layer for any melee attack source.
 
 ### `StunCobModule` — shield break → lift → cobweb combo
-- *Settings:* `Range`, `Shield check`, `Double-click delay`, `Lift time`, `Web delay`, `Cooldown`, `Pause other traps`.
-- *Mechanism:* detects a shielding target in range, selects an axe through `SlotSelection`, performs two timed attacks, tracks a short lift window on that target, and places a cobweb at the predicted peak through `WebCatchPrediction`/AutoWeb-style geometry. Every target lookup uses `TargetFinder.eligible`/`Targets.attackable`, so friends are excluded.
+- *Settings:* `Range`, `FOV` (0–360 degrees, default 360), `Shield check`, `Double-click delay`, `Shield break delay`, `Lift time`, `Web delay`, `Switch delay`, `Cooldown`, `Pause other traps`.
+- *Mechanism:* detects a shielding target in range and inside the configured yaw cone, selects an axe through `SlotSelection`, performs two timed attacks, tracks a short lift window on that target, and places a cobweb at the predicted peak through `WebCatchPrediction`/AutoWeb-style geometry. Web placement validates the full-world first block hit at the sent rotation, so an occluding block prevents the placement instead of causing a rotation mismatch. Every target lookup uses `TargetFinder.eligible`/`Targets.attackable`, so friends are excluded.
 - *Wiring:* uses explicit rotation priority, reports the target to `SaturnClient.TARGETS`, and yields to AutoTrap/AutoWeb slot ownership when `Pause other traps` is on.
 - *Reinterpret:* shield-break combo driver; predictive web interception for launched entities.
 
@@ -489,8 +489,8 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Reinterpret:* persistent overlay GUI with saved layout; split `MenuBackground` into a standalone menu-skin module.
 
 ### `StreamProofModule` — manual clean-stream cloak
-- *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide Notifications`, `Close GUI on panic`, `Panic key` (default P, rebindable).
-- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and optionally closes the open Saturn GUI through a handler installed by `ClickGuiModule`. Static gates (`hideHud()`, `hideEsp()`, `hideNotifications()`) are read by the HUD/ESP/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode. The ClickGUI is deliberately not gated, so it stays visible to the local player. A Minecraft mod cannot hide only from a screen-capture viewer while still drawing to the local window; true viewer-only hiding requires an external overlay or capture exclusion outside this client.
+- *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide Notifications`, `Panic key` (default P, rebindable).
+- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and never closes or hides the Saturn GUI. Static gates (`hideHud()`, `hideEsp()`, `hideNotifications()`) are read by the HUD/ESP/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode. The ClickGUI is deliberately not gated and has no close handler, so it stays visible and keeps its enabled state while Stream Proof is on. A Minecraft mod cannot hide only from a screen-capture viewer while still drawing to the local window; true viewer-only hiding requires an external overlay or capture exclusion outside this client.
 - *Wiring:* the panic key is separate from the module toggle bind and ignores key presses while binding/typing or unfocused. When disabled, every gate returns false.
 - *Reinterpret:* presentation-mode profile switcher; per-overlay visibility presets.
 

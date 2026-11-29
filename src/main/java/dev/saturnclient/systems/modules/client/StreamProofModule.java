@@ -20,19 +20,16 @@ public final class StreamProofModule extends Module {
     private static final String ALL_VISUALS = "All client visuals";
     private static final String PANIC_KEY = "Panic key";
 
-    private static volatile Runnable closeGuiHandler = () -> { };
-
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", SATURN_ONLY, SATURN_ONLY, ALL_VISUALS));
     private final BooleanSetting hideHud = addSetting(new BooleanSetting("Hide HUD", true));
     private final BooleanSetting hideEsp = addSetting(new BooleanSetting("Hide ESP", true));
     private final BooleanSetting hideNotifications = addSetting(new BooleanSetting("Hide Notifications", true));
-    private final BooleanSetting closeGuiOnPanic = addSetting(new BooleanSetting("Close GUI on panic", true));
     private final BindSetting panicKey = addSetting(new PanicKeySetting());
 
     private boolean panicHeld;
 
     public StreamProofModule() {
-        super("Stream Proof", "Hides client overlays on demand for clean streams. The ClickGUI stays visible to you.", Category.CLIENT);
+        super("Stream Proof", "Hides HUD, ESP and notifications on demand for clean streams. The ClickGUI is never closed or hidden.", Category.CLIENT);
     }
 
     @Override
@@ -57,7 +54,6 @@ public final class StreamProofModule extends Module {
         boolean down = panicKey.isDown();
         if (down && !panicHeld && canPanic(event.client())) {
             setEnabled(true);
-            if (closeGuiOnPanic.get()) requestCloseGui();
         }
         panicHeld = down;
     }
@@ -107,15 +103,6 @@ public final class StreamProofModule extends Module {
     public static boolean hideNotifications() {
         StreamProofModule module = module();
         return module != null && module.isEnabled() && module.hideNotifications.get();
-    }
-
-    /** Installed by GUI code; the module itself does not modify ClickGuiModule. */
-    public static void setCloseGuiHandler(Runnable handler) {
-        closeGuiHandler = handler == null ? () -> { } : handler;
-    }
-
-    public static void requestCloseGui() {
-        closeGuiHandler.run();
     }
 
     private static final class PanicKeySetting extends BindSetting {
