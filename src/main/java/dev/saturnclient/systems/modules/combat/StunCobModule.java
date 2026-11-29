@@ -4,6 +4,7 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
+import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.MillisecondsSetting;
@@ -48,6 +49,7 @@ public final class StunCobModule extends Module {
     private final MillisecondsSetting shieldBreakDelay = addSetting(new MillisecondsSetting("Shield break delay", 150, 0, 1000));
     private final MillisecondsSetting liftTime = addSetting(new MillisecondsSetting("Lift time", 400, 0, 2000));
     private final MillisecondsSetting webDelay = addSetting(new MillisecondsSetting("Web delay", 250, 0, 2000));
+    private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 10));
     private final MillisecondsSetting cooldown = addSetting(new MillisecondsSetting("Cooldown", 500, 0, 5000));
     private final BooleanSetting pauseOtherTraps = addSetting(new BooleanSetting("Pause other traps", true));
     private final BooleanSetting friendSafe = addSetting(new BooleanSetting("Friend safe", true));
@@ -70,7 +72,10 @@ public final class StunCobModule extends Module {
     private long ticks;
     private long nextAttackTick;
     private long webAtTick;
+    private long webReadyTick;
+    private long webSwitchTick = -1;
     private long nextStartTick;
+    private boolean restorePending;
 
     public StunCobModule() {
         super("Stun Cob", "Breaks a shielding target's guard with a quick double axe hit, then traps the lifted target in a cobweb.", Category.COMBAT);
@@ -102,7 +107,7 @@ public final class StunCobModule extends Module {
             return;
         }
         if (phase == Phase.IDLE) {
-            if (ticks >= nextStartTick) begin(client);
+            if (!restorePending && ticks >= nextStartTick) begin(client);
             return;
         }
         if (phase == Phase.LIFT) {
@@ -120,6 +125,7 @@ public final class StunCobModule extends Module {
                 phase = Phase.WEB;
                 SaturnClient.TARGETS.report(target);
                 requestAim(client, placement.aim());
+                webReadyTick = ticks + 1;
             }
         }
     }
@@ -288,6 +294,8 @@ public final class StunCobModule extends Module {
         var player = client.player;
         var inventory = player.getInventory();
         if (inventory.getSelectedSlot() != selectedSlot) return;
+        if (webSwitchTick >= 0 && ticks - webSwitchTick < switchDelay.get()) return;
+        if (ticks < webReadyTick) return;
         var rotation = SaturnClient.ROTATIONS.packetRotation();
         if (rotation == null) return;
         var hit = RotationRaycast.blocks(rotation, player.blockInteractionRange(),
@@ -324,6 +332,7 @@ public final class StunCobModule extends Module {
         if (inventory.getSelectedSlot() != web) {
             SlotSelection.select(this, inventory, web);
             SlotSelection.syncCarriedItem(client);
+            webSwitchTick = ticks;
         }
         return ownsSelection(client);
     }
@@ -374,10 +383,18 @@ public final class StunCobModule extends Module {
         swappedPlayer = null;
         originalSlot = -1;
         selectedSlot = -1;
+        restorePending = false;
     }
 
     private void reset(Minecraft client) {
-        restore(client);
+        // Swapping the held item back in the same tick as the placement trips post-tick item-change
+        // checks. Let the placement packet settle across a tick boundary first.
+        if (phase == Phase.WEB && client.player != null && client.level != null
+                && SlotSelection.owns(this, client.player.getInventory())) {
+            restorePending = true;
+        } else {
+            restore(client);
+        }
         clearChain();
         nextStartTick = ticks + ticks(cooldown.get());
     }
@@ -389,12 +406,14 @@ public final class StunCobModule extends Module {
         phase = Phase.IDLE;
         nextAttackTick = 0;
         webAtTick = 0;
+        webReadyTick = 0;
+        webSwitchTick = -1;
         SaturnClient.ROTATIONS.clear();
     }
 
     private boolean allowManualUse(Minecraft client) {
-        return phase == Phase.IDLE || client.player == null
-                || !SlotSelection.owns(this, client.player.getInventory());
+        return !restorePending && (phase == Phase.IDLE || client.player == null
+                || !SlotSelection.owns(this, client.player.getInventory()));
     }
 
     private long shieldBreakTicks() {
@@ -420,6 +439,11 @@ public final class StunCobModule extends Module {
         if (isEnabled() && phase != Phase.IDLE && event.client().player != null && !active(event.client())) {
             reset(event.client());
         }
+    }
+
+    @EventHandler(priority = 70)
+    private void onTickBoundary(TickBoundaryEvent event) {
+        if (restorePending) restore(Minecraft.getInstance());
     }
 
     @EventHandler(priority = 30)
