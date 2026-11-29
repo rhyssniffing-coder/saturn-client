@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08060F"/>
+      <stop offset="0.58" stop-color="#121025"/>
+      <stop offset="1" stop-color="#241733"/>
+    </linearGradient>
+    <linearGradient id="wash" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#E8D2EA" stop-opacity="0"/>
+      <stop offset="1" stop-color="#E8D2EA" stop-opacity="0.13"/>
+    </linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#121021" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#0B0914" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D7A94A" stop-opacity="0.1"/>
+      <stop offset="0.5" stop-color="#D7A94A" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#D7A94A" stop-opacity="0.1"/>
+    </linearGradient>
+    <radialGradient id="skyhalo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#E8D2EA" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#E8D2EA" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="18" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+    <style>
+      .body { font-family: Inter, 'Segoe UI', Arial, sans-serif; fill: #EEE9F3; }
+      .muted { font-family: Inter, 'Segoe UI', Arial, sans-serif; fill: #918A9F; }
+      .head { font-family: 'Arial Black', 'Segoe UI', sans-serif; letter-spacing: 2px; fill: #F5F0F7; }
+      .tag { font-family: Inter, 'Segoe UI', Arial, sans-serif; font-size: 11px; letter-spacing: 2px; fill: #D7A94A; }
+      .tiny { font-family: Inter, 'Segoe UI', Arial, sans-serif; font-size: 10px; fill: #7E778F; }
+    </style>
+  </defs>
+
+  <!-- quiet bus-stop backdrop -->
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <rect width="1920" height="1080" fill="url(#wash)"/>
+  <ellipse cx="1610" cy="220" rx="210" ry="210" fill="url(#skyhalo)"/>
+  <g transform="translate(1610 220)" opacity="0.85">
+    <ellipse rx="108" ry="27" fill="none" stroke="#D7A94A" stroke-width="6" opacity="0.5" transform="rotate(-14)"/>
+    <circle r="50" fill="#161228" stroke="#E8D2EA" stroke-opacity="0.55"/>
+    <path d="M-45 -10 Q0 -38 45 -8 Q38 22 0 31 Q-37 21 -45 -10Z" fill="#D7A94A" opacity="0.22"/>
+    <ellipse rx="108" ry="27" fill="none" stroke="#F4E6C7" stroke-width="1.5" opacity="0.45" transform="rotate(-14)"/>
+  </g>
+  <g opacity="0.35">
+    <rect x="150" y="380" width="360" height="12" rx="6" fill="#211C37"/>
+    <rect x="172" y="392" width="8" height="330" fill="#2C2744"/>
+    <rect x="480" y="392" width="8" height="330" fill="#2C2744"/>
+    <rect x="210" y="650" width="220" height="10" rx="5" fill="#D9CFE6" opacity="0.35"/>
+    <rect x="1130" y="540" width="410" height="170" rx="22" fill="#161328"/>
+    <rect x="1170" y="568" width="130" height="58" rx="10" fill="#201C37"/>
+    <rect x="1320" y="568" width="130" height="58" rx="10" fill="#201C37"/>
+    <circle cx="1210" cy="712" r="20" fill="#0B0913" stroke="#D7A94A" stroke-opacity="0.45" stroke-width="2"/>
+    <circle cx="1510" cy="712" r="20" fill="#0B0913" stroke="#D7A94A" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+  <rect y="830" width="1920" height="250" fill="#08060F" opacity="0.62"/>
+  <g stroke="#B9D7FF" stroke-width="1" opacity="0.12">
+    <line x1="260" y1="40" x2="235" y2="130"/><line x1="640" y1="20" x2="615" y2="110"/>
+    <line x1="1040" y1="50" x2="1015" y2="140"/><line x1="1740" y1="30" x2="1715" y2="120"/>
+    <line x1="380" y1="460" x2="355" y2="550"/><line x1="1820" y1="450" x2="1795" y2="540"/>
+  </g>
+
+  <!-- minimal HUD: just enough to read -->
+  <g>
+    <circle cx="72" cy="70" r="9" fill="none" stroke="#D7A94A" stroke-width="2"/>
+    <circle cx="72" cy="70" r="3" fill="#D7A94A"/>
+    <text x="92" y="75" class="head" font-size="13">SATURN</text>
+    <text x="162" y="75" class="muted" font-size="10">OG / 60</text>
+  </g>
+  <g>
+    <text x="1848" y="75" class="muted" font-size="11" text-anchor="end">12 MODULES  ·  14 MS</text>
+    <text x="1848" y="94" class="tag" text-anchor="end">H · HUD EDITOR</text>
+  </g>
+  <g>
+    <text x="72" y="1000" class="tag">BPS</text>
+    <text x="72" y="1032" class="head" font-size="26">5.42</text>
+    <polyline points="150,1024 170,1018 190,1022 210,1006 230,1011 250,996 270,1002" fill="none" stroke="#D7A94A" stroke-width="2" opacity="0.8"/>
+  </g>
+  <g opacity="0.75">
+    <text x="1848" y="1000" class="muted" font-size="10" text-anchor="end">AUTOTRAP · VELOCITY · HUD</text>
+  </g>
+
+  <!-- clean central UI -->
+  <g filter="url(#shadow)">
+    <rect x="410" y="150" width="1100" height="720" rx="14" fill="url(#surface)" stroke="#E8D2EA" stroke-opacity="0.12"/>
+    <rect x="410" y="150" width="1100" height="2" rx="1" fill="url(#gold)"/>
+
+    <!-- slim header -->
+    <text x="446" y="190" class="head" font-size="15">SATURN CLIENT</text>
+    <text x="446" y="208" class="muted" font-size="10">OG // CLEAN</text>
+    <rect x="1190" y="174" width="250" height="34" rx="8" fill="#0A0812" stroke="#E8D2EA" stroke-opacity="0.12"/>
+    <text x="1206" y="196" class="muted" font-size="11">⌕  search</text>
+    <rect x="1452" y="174" width="40" height="34" rx="8" fill="#D7A94A" fill-opacity="0.10" stroke="#D7A94A" stroke-opacity="0.28"/>
+    <text x="1472" y="196" class="tag" text-anchor="middle">HUD</text>
+    <text x="1516" y="196" class="muted" font-size="18">×</text>
+
+    <!-- nav strip -->
+    <rect x="426" y="230" width="150" height="612" rx="10" fill="#0A0812" fill-opacity="0.55"/>
+    <text x="446" y="256" class="tag">CATEGORIES</text>
+    <rect x="440" y="272" width="122" height="40" rx="8" fill="#D7A94A" fill-opacity="0.12"/>
+    <rect x="440" y="272" width="2" height="40" rx="1" fill="#D7A94A"/>
+    <text x="458" y="297" class="body" font-size="12">Combat</text><text x="550" y="297" class="muted" font-size="9" text-anchor="end">16</text>
+    <g class="muted" font-size="12">
+      <text x="458" y="349">Player</text><text x="550" y="349" font-size="9" text-anchor="end">09</text>
+      <text x="458" y="397">Render</text><text x="550" y="397" font-size="9" text-anchor="end">24</text>
+      <text x="458" y="445">Movement</text><text x="550" y="445" font-size="9" text-anchor="end">13</text>
+      <text x="458" y="493">Client</text><text x="550" y="493" font-size="9" text-anchor="end">07</text>
+      <text x="458" y="541">Config</text><text x="550" y="541" font-size="9" text-anchor="end">04</text>
+    </g>
+    <text x="446" y="816" class="tiny">M  STYLE</text>
+    <text x="446" y="834" class="tiny">T  THEME</text>
+
+    <!-- module list -->
+    <text x="606" y="256" class="tag">COMBAT</text>
+    <text x="606" y="278" class="muted" font-size="10">7 active</text>
+    <g>
+      <rect x="592" y="292" width="350" height="50" rx="9" fill="#D7A94A" fill-opacity="0.10" stroke="#D7A94A" stroke-opacity="0.32"/>
+      <text x="610" y="314" class="body" font-size="13">AutoTrap</text>
+      <text x="610" y="331" class="muted" font-size="9">lava → water</text>
+      <rect x="900" y="305" width="28" height="14" rx="7" fill="#D7A94A"/>
+      <circle cx="921" cy="312" r="5" fill="#0A0812"/>
+
+      <rect x="592" y="350" width="350" height="50" rx="9" fill="#FFFFFF" fill-opacity="0.025"/>
+      <text x="610" y="372" class="muted" font-size="13">Crystal Aura</text>
+      <text x="610" y="389" class="muted" font-size="9">target crystals</text>
+      <rect x="900" y="363" width="28" height="14" rx="7" fill="#2A2542"/>
+      <circle cx="907" cy="370" r="5" fill="#918A9F"/>
+
+      <rect x="592" y="408" width="350" height="50" rx="9" fill="#FFFFFF" fill-opacity="0.025"/>
+      <text x="610" y="430" class="muted" font-size="13">Killaura</text>
+      <text x="610" y="447" class="muted" font-size="9">attack nearby</text>
+      <rect x="900" y="421" width="28" height="14" rx="7" fill="#2A2542"/>
+      <circle cx="907" cy="428" r="5" fill="#918A9F"/>
+
+      <rect x="592" y="466" width="350" height="50" rx="9" fill="#FFFFFF" fill-opacity="0.025"/>
+      <text x="610" y="488" class="body" font-size="13">Velocity</text>
+      <text x="610" y="505" class="muted" font-size="9">reduce knockback</text>
+      <rect x="900" y="479" width="28" height="14" rx="7" fill="#D7A94A"/>
+      <circle cx="921" cy="486" r="5" fill="#0A0812"/>
+
+      <rect x="592" y="524" width="350" height="50" rx="9" fill="#FFFFFF" fill-opacity="0.025"/>
+      <text x="610" y="546" class="body" font-size="13">Auto Obsidian</text>
+      <text x="610" y="563" class="muted" font-size="9">obsidian trap</text>
+      <rect x="900" y="537" width="28" height="14" rx="7" fill="#D7A94A"/>
+      <circle cx="921" cy="544" r="5" fill="#0A0812"/>
+
+      <rect x="592" y="582" width="350" height="50" rx="9" fill="#FFFFFF" fill-opacity="0.025"/>
+      <text x="610" y="604" class="muted" font-size="13">Auto Web</text>
+      <text x="610" y="621" class="muted" font-size="9">slow target</text>
+      <rect x="900" y="595" width="28" height="14" rx="7" fill="#2A2542"/>
+      <circle cx="907" cy="602" r="5" fill="#918A9F"/>
+    </g>
+    <text x="610" y="690" class="tiny">↑↓ SELECT  ·  ENTER TOGGLE  ·  → SETTINGS</text>
+
+    <!-- settings -->
+    <rect x="972" y="230" width="510" height="612" rx="10" fill="#0A0812" fill-opacity="0.42"/>
+    <text x="996" y="256" class="tag">SELECTED</text>
+    <text x="996" y="288" class="head" font-size="22">AUTOTRAP</text>
+    <text x="996" y="310" class="muted" font-size="10">lava at feet/head, then water</text>
+
+    <text x="996" y="356" class="muted" font-size="10">ENABLED</text>
+    <rect x="1430" y="344" width="28" height="14" rx="7" fill="#D7A94A"/>
+    <circle cx="1451" cy="351" r="5" fill="#0A0812"/>
+
+    <text x="996" y="402" class="muted" font-size="10">DELAY</text>
+    <text x="1458" y="402" class="body" font-size="10" text-anchor="end">120 MS</text>
+    <rect x="996" y="412" width="462" height="4" rx="2" fill="#221D38"/>
+    <rect x="996" y="412" width="300" height="4" rx="2" fill="#D7A94A"/>
+    <circle cx="1296" cy="414" r="6" fill="#EEE9F3"/>
+
+    <text x="996" y="454" class="muted" font-size="10">RADIUS</text>
+    <text x="1458" y="454" class="body" font-size="10" text-anchor="end">3.0</text>
+    <rect x="996" y="464" width="462" height="4" rx="2" fill="#221D38"/>
+    <rect x="996" y="464" width="276" height="4" rx="2" fill="#D7A94A"/>
+    <circle cx="1272" cy="466" r="6" fill="#EEE9F3"/>
+
+    <text x="996" y="506" class="muted" font-size="10">PLACE MODE</text>
+    <rect x="996" y="518" width="462" height="34" rx="8" fill="#121021" stroke="#E8D2EA" stroke-opacity="0.1"/>
+    <text x="1014" y="540" class="body" font-size="12">Lava → Water</text>
+    <text x="1440" y="540" class="tag" text-anchor="end">SELECT</text>
+
+    <text x="996" y="584" class="muted" font-size="10">AUTO OBSIDIAN</text>
+    <rect x="1430" y="572" width="28" height="14" rx="7" fill="#D7A94A"/>
+    <circle cx="1451" cy="579" r="5" fill="#0A0812"/>
+
+    <text x="996" y="626" class="muted" font-size="10">ROTATE</text>
+    <rect x="1430" y="614" width="28" height="14" rx="7" fill="#2A2542"/>
+    <circle cx="1437" cy="621" r="5" fill="#918A9F"/>
+
+    <text x="996" y="690" class="tag">THEME</text>
+    <circle cx="1010" cy="714" r="7" fill="#D7A94A"/>
+    <circle cx="1032" cy="714" r="7" fill="#E8D2EA"/>
+    <circle cx="1054" cy="714" r="7" fill="#15112B" stroke="#E8D2EA" stroke-opacity="0.25"/>
+    <text x="1074" y="718" class="muted" font-size="10">SATURN // PALE // VOID</text>
+
+    <!-- footer -->
+    <rect x="410" y="834" width="1100" height="36" rx="0" fill="#0A0812" fill-opacity="0.55"/>
+    <text x="446" y="857" class="tiny">RSHIFT CLOSE</text>
+    <text x="584" y="857" class="tiny">M STYLE</text>
+    <text x="690" y="857" class="tiny">T THEME</text>
+    <text x="792" y="857" class="tiny">H HUD EDITOR</text>
+    <text x="946" y="857" class="tiny">F SEARCH</text>
+    <text x="1046" y="857" class="tiny">E TOGGLE</text>
+    <text x="1350" y="857" class="tag" text-anchor="end">NO EXTRA SATURN  ·  NO HEAVY GLASS</text>
+  </g>
+
+  <g>
+    <rect x="745" y="1010" width="430" height="34" rx="17" fill="#0A0812" fill-opacity="0.9" stroke="#D7A94A" stroke-opacity="0.25"/>
+    <text x="960" y="1032" class="tag" text-anchor="middle">CLEAN MINIMAL CONCEPT — NOT BUILT YET</text>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 package dev.saturnclient.gui.screens;
 
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.hud.HudOrder;
 import dev.saturnclient.systems.hud.PlacedHudElement;
@@ -75,7 +76,7 @@ public final class HudChatOverlay extends Screen {
         float top = bounds.y() / scale;
         float right = (bounds.x() + bounds.width()) / scale;
         float bottom = (bounds.y() + bounds.height()) / scale;
-        int color = accent.getAsInt();
+        int color = SaturnStyle.alpha(SaturnStyle.mix(accent.getAsInt(), SaturnStyle.ring(), 0.35f), 0xFF);
         if (!(hud instanceof PlacedHudElement placed)) {
             renderer.sdf.dockedBorder(left, top, right - left, bottom - top, 0, 1, color, 0);
             return;

@@ -16,7 +16,8 @@ import java.util.Map;
 public final class TextRenderer {
     public enum Font {
         INTER("inter-regular"),
-        INTER_MEDIUM("inter-medium");
+        INTER_MEDIUM("inter-medium"),
+        HITMARKER("hitmarker-bold");
 
         final String resourceName;
 

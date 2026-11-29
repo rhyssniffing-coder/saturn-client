@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render.esp;
 
+import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.events.EventHandler;
@@ -54,7 +55,7 @@ public final class EspModule extends Module {
     }
 
     public boolean glowActive() {
-        return isEnabled() && active == glow && PostProcessingModule.active();
+        return isEnabled() && active == glow && PostProcessingModule.active() && !StreamProofModule.hideEsp();
     }
 
     public int color() {
@@ -113,14 +114,15 @@ public final class EspModule extends Module {
 
     public void submitWorld(PoseStack pose, LevelRenderState state, SubmitNodeCollector collector) {
         var client = Minecraft.getInstance();
-        if (active == box && client.player != null && client.level != null && !client.gui.hud.isHidden()
-                && !state.cameraRenderState.isPanoramicMode) {
+        if (!StreamProofModule.hideEsp() && active == box && client.player != null && client.level != null
+                && !client.gui.hud.isHidden() && !state.cameraRenderState.isPanoramicMode) {
             box.submit(client, pose, state, collector);
         }
     }
 
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
-        if (active != null && client.player != null && client.level != null && !client.gui.hud.isHidden()) {
+        if (!StreamProofModule.hideEsp() && active != null && client.player != null && client.level != null
+                && !client.gui.hud.isHidden()) {
             active.render(client, graphics);
         }
     }

@@ -1,10 +1,10 @@
 # Module catalogue — what every module actually does
 
-Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md). Covers all **85** modules registered in `ModuleManager.init()`.
+Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md). Covers all modules registered in `ModuleManager.init()`.
 
 **Conventions used throughout:**
 
-- Every module extends `Module`, starts **disabled**, has `Bind = None` and `BindMode = Toggle` unless stated, is registered in `ModuleManager.init()`, and persists via `ConfigManager`.
+- Every module extends `Module`, has `Bind = None` and `BindMode = Toggle` unless stated, is registered in `ModuleManager.init()`, and persists via `ConfigManager`. Modules start **disabled** unless stated (`CinematicMenuModule` and `FriendsModule` are enabled by default).
 - `RS` = `RotationSettings`: `Speed` 100 (1–100, bounded), `Rotation` Linear/Interpolated, `Silent` true, `Movefix` true, `Movefix mode` Silent/Strict. `BIC` = `BlockInteractionController<T>`: `Place delay` 1 (0–20), `Switch delay` 1 (0–20) plus `RS` (many placement modules call `setDefaultDelays(0, 0)`).
 - `Raycast` = `RaycastSetting` (`Normal`/`Target`): `Target` means "ignore walls for entity selection" and "restrict the block ray to the intended block".
 - `HeartsSetting` values are half-hearts; `SecondsSetting` values are tenths of a second; `MillisecondsSetting` values are ms.
@@ -54,6 +54,18 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Settings:* `Crit mode`, `Sword cooldown`, `Item cooldown`, `Raycast`.
 - *Mechanism:* same attack pipeline as Killaura but no rotation of its own; Target mode traces nearest player with `EnemyRaycast`.
 - *Reinterpret:* crosshair-confirmation autoclick for arbitrary entity types.
+
+### `SilentAimModule` — redirect missed swings to a valid target
+- *Settings:* `Range`, `FOV`, `Only on miss`, `Rotation priority`, `Attack delay`, `Ignore when AutoTrap trapping`.
+- *Mechanism:* on a missed swing it selects the best visible, non-friend target through `TargetFinder.eligible`, requests a silent rotation through `RotationManager`, and attacks through `AttackUtils` so the packet rotation and entity id stay consistent. `AttackUtils.attack(...)` also has a defensive friend guard. `SaturnClient.TARGETS.report` keeps the HUD target in sync.
+- *Wiring:* respects attack cooldown and `SlotSelection`; pauses while AutoTrap is trapping when configured.
+- *Reinterpret:* missed-input correction layer for any melee attack source.
+
+### `StunCobModule` — shield break → lift → cobweb combo
+- *Settings:* `Range`, `Shield check`, `Double-click delay`, `Lift time`, `Web delay`, `Cooldown`, `Pause other traps`.
+- *Mechanism:* detects a shielding target in range, selects an axe through `SlotSelection`, performs two timed attacks, tracks a short lift window on that target, and places a cobweb at the predicted peak through `WebCatchPrediction`/AutoWeb-style geometry. Every target lookup uses `TargetFinder.eligible`/`Targets.attackable`, so friends are excluded.
+- *Wiring:* uses explicit rotation priority, reports the target to `SaturnClient.TARGETS`, and yields to AutoTrap/AutoWeb slot ownership when `Pause other traps` is on.
+- *Reinterpret:* shield-break combo driver; predictive web interception for launched entities.
 
 ### `CriticalsModule` — force critical hits
 - *Settings:* `Mode` Legit/Custom, `Radius` 3 (Legit only).
@@ -129,10 +141,10 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Reinterpret:* general "safe action veto" protocol; damage-improvement placement optimizer.
 
 ### `AutoTrapModule` — cobweb/wall/roof box or auto-obsidian trap around a nearby player
-- *Settings:* `Auto Obsidian` false, `Head web` true (hidden while `Auto Obsidian` is on), `Jump` true, `Raycast`, `BIC` forced 0/0 (priority 5). `restoreAfterUse()` is false, `holdSelection()` and `keepAimingBetweenInteractions()` are true.
-- *Mechanism:* victim selected through walls; the footprint is derived from the player AABB. Normal mode orders feet web → head web → lower/upper walls → roof → optional roof helper, with `wantsJump` for spots only reachable from `eyes+(0,1,0)`; `InputEvent` 70 injects jump and `trapping()` stays true 10 ticks to pause Killaura.
-- *Auto Obsidian:* for each footprint column it picks a side flow with clear water/support/flow spots and solid support below. It places roof/helper supports first, then lava source buckets at `F` and `F.above()`, then one water source at `F.above().relative(dir)`; the water flows down through `F.relative(dir)` and converts both lava sources to obsidian. Flow-column wall spots are gated until both lava positions are obsidian. Buckets go through `BlockInteractionController.useHeldItem(...)` because MC 26.3 `BucketItem` uses `use(...)`, not `useOn(...)`; selection and silent aim are held while the plan executes.
-- *Note:* victim ignores walls even in Normal mode. The auto-obsidian plan needs available lava/water buckets and a valid side column for every footprint column; if no flow can be planned it falls back to the web/wall/roof plan.
+- *Settings:* `Auto Obsidian` false, `Water placement` Any/Above/Under (default `Any`), `Debug states` false, `Head web` true (hidden while `Auto Obsidian` is on), `Jump` true, `Raycast`, `BIC` forced 0/0 (priority 5). `restoreAfterUse()` is false, `holdSelection()` and `keepAimingBetweenInteractions()` are true.
+- *Mechanism:* victim selected through walls and locked by UUID/position while the state machine runs; the footprint is derived from the player AABB. Normal mode orders feet web → head web → lower/upper walls → roof → optional roof helper, with `wantsJump` for spots only reachable from `eyes+(0,1,0)`; `InputEvent` 70 injects jump and `trapping()` stays true 10 ticks to pause Killaura. The jump helper is tracked per jump instead of suppressing every helper for a global 12-tick window.
+- *Auto Obsidian:* runs explicit stages — resolve target, equip lava, place lava at feet, verify, place lava at head, verify, equip water, place water, verify, then optional obsidian walls/roof only after the liquid stage succeeds. `Above` places water in the block above the head; `Under` places water at the feet or nearest replaceable block below; `Any` picks the first geometrically valid option. Buckets go through `BlockInteractionController.useHeldItem(...)` because MC 26.3 `BucketItem` uses `use(...)`, not `useOn(...)`; selection and silent aim are held while the plan executes. Stages cancel on target death, world change, out-of-range, or friend-state change.
+- *Note:* victim ignores walls even in Normal mode. The auto-obsidian plan needs available lava/water buckets and a valid side column for the chosen water placement; if no flow can be planned it falls back to the web/wall/roof plan.
 - *Reinterpret:* configurable `AutoCage`; generic jump-assisted placement planner; fluid-flow construction planner.
 
 ### `CartAuraModule` — rail + TNT cart + flame-bow high-arc shot combo
@@ -261,6 +273,12 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Mechanism:* polls SDL middle-button rising edge; `SaturnClient.FRIENDS.toggle(player)`; notification via `DynamicIslandModule.friend(...)`.
 - *Note:* uses raw `client.crosshairPickEntity`, not silent rotation.
 - *Reinterpret:* middle-click tagging for arbitrary entities.
+
+### `FriendsModule` — configurable friend/unfriend key
+- *Default:* enabled. *Settings:* `Friend key` (default G), `Mode` Crosshair/Nearest, `Notify`.
+- *Mechanism:* edge-triggered action key independent of the module toggle bind. It toggles the crosshair player first and can fall back to the nearest valid player; changes persist through `Friends` in `<gameDir>/Saturn Client/friends.json`. Notifications follow the `DynamicIslandModule.friend(...)` pattern.
+- *Wiring:* no direct attack changes; `Targets.attackable(...)`/`TargetFinder.eligible(...)` exclude saved friends globally.
+- *Reinterpret:* persistent allowlist editor; crosshair tagging for arbitrary entity categories.
 
 ### `FastPlaceModule` — shorten the 4-tick right-click delay
 - *Settings:* `Delay` 1–3 ticks, `Blocks only` true.
@@ -428,9 +446,9 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Reinterpret:* client/server rotation divergence overlay.
 
 ### `HealthIndicatorsModule` — standalone floating health above entities
-- *Settings:* `Display` Bar/Number/Both, `Players`, `Passive mobs`, `Hostile mobs`, `Other living`, `Self`, `Through walls`, `Override players`, `Damaged only`, `Damaged below`, `After attack`, `Attack time`, `Looking at`, `Look reach`, `Within distance`, `Distance`, `Size`, `Offset`, `Decimals`, `Status colors`, `Hardcore style`, `Damage trail`, `Attack direction`, `Direction time`.
-- *Mechanism:* `OverlayRenderEvent` 30 projects each visible living entity's name-tag attachment through the camera view-projection matrix, depth-scales the result, and draws an SDF bar, optional numeric health, absorption segment, status-coloured fill and a decaying damage trail through `Renderer2D` and `TextRenderer`. `AttackEvent` records recently attacked UUIDs for `After attack`; `tick()` tracks hurt direction for the optional incoming-damage arrow. `onEnable()`/`onDisable()` clear all caches.
-- *Wiring:* independent render module registered after `RotationsModule`; no AutoTrap imports, no trap state, and no shared target requirement. Entity eligibility uses `Targets.bot()`, line of sight, entity category flags and the optional distance/look gates.
+- *Settings:* `Display` Bar/Number/Both/Hearts, `Players`, `Passive mobs`, `Hostile mobs`, `Other living`, `Self`, `Through walls`, `Override players`, `Damaged only`, `Damaged below`, `After attack`, `Attack time`, `Looking at`, `Look reach`, `Within distance`, `Distance`, `Size`, `Offset`, `Heart size`, `Heart spacing`, `Max hearts`, `Absorption hearts`, `Decimals`, `Status colors`, `Hardcore style`, `Damage trail`, `Attack direction`, `Direction time`. Bar/number-only settings are hidden in Hearts mode where they do not apply.
+- *Mechanism:* `OverlayRenderEvent` 30 projects each visible living entity's name-tag attachment through the camera view-projection matrix, depth-scales the result, and draws an SDF bar, optional numeric health, or a crisp 7×6 pixel heart row with half-heart and absorption support through `Renderer2D` and `TextRenderer`. `AttackEvent` records recently attacked UUIDs for `After attack`; `tick()` tracks hurt direction for the optional incoming-damage arrow. `onEnable()`/`onDisable()` clear all caches.
+- *Wiring:* independent render module registered after `RotationsModule`; no AutoTrap imports, no trap state, and no shared target requirement. Entity eligibility uses `Targets.bot()`, line of sight, entity category flags and the optional distance/look gates. Friend visibility is unchanged.
 - *Credit:* inspired by **Health Indicators by AdyTech99** (Modrinth `health-indicators`, GitHub `AdyTech99/HealthIndicators`), reimplemented here with Saturn Client's renderer, settings and theme colours.
 - *Reinterpret:* status-effect badge overlay; damage-direction tutor; per-category HUD filtering presets.
 
@@ -462,13 +480,27 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 ## Client
 
 ### `ClickGuiModule`
-- *Settings:* `Theme` (Saturn Client/Haunt/Coffee/Sakura/Goon/Candy/Frost), `MenuBackground` (WIP, default false).
-- *Bind:* Right Shift.
-- *Mechanism:* owns one `dev.saturnclient.gui.fc27.FcScreen`; handles HUD-editor transitions, `canOpenOver` screen guards, `returnTo` and close/reopen animation state. It is the **only** client-menu opener — there is no second FC27 mod or entrypoint.
-- *GUI:* the screen derives its catalog from `ModuleManager.modules()`, exposes tabs for all seven categories, All/Enabled/Favorites filters, search over name and description, favorites, selection, live module toggles, sliders, choices, colours, binds and actions, plus Restore Defaults (`Setting.reset()`, excluding `BindSetting`). It uses FC27 atlas typography and shaders adapted to MC 26.3, Saturn Client branding (`SATURN` / `CLIENT MENU`), a normalized 2000×1125 canvas with inverse hit testing, and `BlurRenderer.backdrop(...)` over the previous screen with a flat fallback. `ClickGuiScreen` survives only as the embedded HUD-only panel used by `HudEditorScreen`.
+- *Settings:* `Theme` (Saturn Client/Haunt/Coffee/Sakura/Goon/Candy/Frost), `Menu Style` (`OG Saturn Client` / `Modern Saturn Client`, default Modern), `MenuBackground` (WIP, default false).
+- *Bind:* Right Shift. `M` cycles `Menu Style`; `T` cycles `Theme`.
+- *Mechanism:* owns the active menu screen plus the legacy `ClickGuiScreen`; handles HUD-editor transitions, `canOpenOver` screen guards, `returnTo` and close/reopen animation state. It is the **only** client-menu opener — there is no second FC27 mod or entrypoint.
+- *GUI:* Modern style uses `dev.saturnclient.gui.fc27.FcScreen` with all seven categories, filters, search, favorites, selection, live setting edits and a detail panel. OG style uses `dev.saturnclient.gui.screens.OgModernScreen`, a fixed warm brown/gold panel with a category rail, live module list, inline settings pane, search and footer hints. Both read from `ModuleManager.modules()` and live `Setting<?>` objects; `ClickGuiScreen` survives as the embedded HUD-only panel used by `HudEditorScreen`.
 - *Keys:* Escape closes (or dismisses an expanded choice), RSHIFT closes, F focuses search, H opens the HUD editor, E toggles the selected module, R restores defaults, V favorites, 4 toggles details, arrows/Tab move through tabs and modules.
 - *Note:* module descriptions shown in the detail panel are the real `Module.description()` strings, not the FC27 demo catalog; `catalog.json` was not copied into Saturn Client resources. RSHIFT reopens the GUI rather than closing it from the bind path; `ConfigManager` skips restoring its enabled flag.
 - *Reinterpret:* persistent overlay GUI with saved layout; split `MenuBackground` into a standalone menu-skin module.
+
+### `StreamProofModule` — manual clean-stream cloak
+- *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide ClickGUI`, `Hide Notifications`, `Close GUI on panic`, `Panic key` (default P, rebindable).
+- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and optionally closes the open Saturn GUI through a handler installed by `ClickGuiModule`. Static gates (`hideHud()`, `hideEsp()`, `hideGui()`, `hideNotifications()`) are read by the HUD/ESP/GUI/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode.
+- *Wiring:* the panic key is separate from the module toggle bind and ignores key presses while binding/typing or unfocused. When disabled, every gate returns false.
+- *Reinterpret:* presentation-mode profile switcher; per-overlay visibility presets.
+
+### `CinematicMenuModule`
+- *Settings:* `Background` Cinematic/Orbit/Vanilla, `Frame pack` Bus Stop/Cinematic, `Target FPS` 60, `Bus events`, `Bus interval min/max` 30/60 s, `Glass opacity` 40%, `Blur radius` 8, `Grain` 3, `Hover glow` 80%, `Hover bloom` 12, `Audio`, `Music` (off), `Loop music`, `Music volume` 70%, `Engine volume` 22%, `Rain volume` 18%, `Thunder volume` 12%, `Thunder interval` 420 s, `Sky Saturn`, `Server list background`, `Earphone slider`, `Earphone X/Y`, `Reload frames`.
+- *Default:* enabled. Music is off by default; `Vanilla` restores the vanilla title screen and `Orbit` uses the original Saturn backdrop.
+- *Mechanism:* `FramePack` streams external PNG/JPEG frames from `<gameDir>/Saturn Client/cinematic/<pack>/frames` and optional `bus_frames`; a randomized scheduler fades the bus pass over the ambient loop. `MenuAudioManager` synthesizes rain/thunder with Java Sound and, only when `Music` is enabled, decodes an explicit `menu.mp3` or `menu_music.mp3` from the frame pack with bundled JLayer; volumes and the earphone slider are live.
+- *Wiring:* `TitleScreenMixin` keeps the real `extractRenderState` call and draws `CinematicMenuRenderer` after the panorama; `TitleVanillaWidgetMixin` visually suppresses only vanilla widgets while third-party menu widgets, icon-only accessibility/language buttons, and the `Mods` button stay live; `ServerListBackgroundMixin` draws only behind `JoinMultiplayerScreen`; `MenuBackdrop` falls back to orbit for the level-loading screen.
+- *Assets:* see [`CINEMATIC-MENU.md`](CINEMATIC-MENU.md) and `tools/export-cinematic.ps1`.
+- *Reinterpret:* modular cinematic skin host for any full-screen frame sequence and procedural soundscape.
 
 ### `HudEditorModule`
 - *Settings:* none; `announcesToggle()` false.
@@ -477,8 +509,8 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 
 ---
 
-## WIP: menu backdrop (uncommitted in this checkout)
+## Menu backdrop
 
-`ClickGuiModule.MenuBackground` → `MenuBackdrop.active()`. `TitleScreenMixin` draws the backdrop after `extractPanorama`, hides the logo/splash fades, and resets on `removed()`. `LevelLoadingScreenMixin` cancels `extractBackground` and draws the same backdrop, resets on `onClose()`. Both mixins are already registered in `saturnclient.client.mixins.json`.
+`ClickGuiModule.MenuBackground` → `MenuBackdrop.active()` when `CinematicMenu` is disabled or set to `Vanilla`. `TitleScreenMixin` draws the backdrop after `extractPanorama`, hides the logo/splash fades, and resets on `removed()`. `LevelLoadingScreenMixin` cancels `extractBackground` and draws the same backdrop, resets on `onClose()`. Both mixins are registered in `saturnclient.client.mixins.json`.
 
-*Notes:* the shared spring/clock are reset on screen close, so the documented "continuous" title→loading animation actually restarts; the backdrop is hard-coded black/white rather than theme-driven; `HudEditorScreen.extractBackground()` is untouched. This is separate from the client menu's live `BlurRenderer.backdrop(...)`; the FC27-derived GUI does not use `MenuBackdrop`.
+When `CinematicMenu` is enabled, `MenuBackdrop` delegates to the cinematic frame pack (or orbit mode) and `TitleScreenMixin` uses the full custom renderer instead. See [`CINEMATIC-MENU.md`](CINEMATIC-MENU.md). `HudEditorScreen.extractBackground()` is untouched; the FC27-derived GUI uses its own `BlurRenderer.backdrop(...)`.

@@ -4,6 +4,7 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.gui.screens.ConfigPanel;
 import dev.saturnclient.gui.screens.HudEditorScreen;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.settings.BindSetting;
 import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
@@ -367,7 +368,10 @@ public final class FcScreen extends Screen {
             renderer = created;
             ink.begin(renderer);
             renderer.opacity(opacity);
-            renderer.blur.backdrop(renderer, 0, 0, graphics.guiWidth(), graphics.guiHeight(), 4, 3, 0xB4060A0D);
+            // Opaque themed base: the ambience image and the blurred scene are only layers over it.
+            ink.rect(0, 0, graphics.guiWidth(), graphics.guiHeight(), SaturnStyle.menuBackdrop());
+            renderer.blur.backdrop(renderer, 0, 0, graphics.guiWidth(), graphics.guiHeight(), 4, 3,
+                    SaturnStyle.menuBackdrop());
 
             graphics.pose().pushMatrix();
             try {
@@ -375,7 +379,7 @@ public final class FcScreen extends Screen {
                 graphics.pose().scale(scale(), scale());
                 float mx = localX(mouseX);
                 float my = localY(mouseY);
-                ink.image("ambience", 0, 0, 2000, 1125, 2000, 1125, color(FcInk.WHITE));
+                ink.image("ambience", 0, 0, 2000, 1125, 2000, 1125, color(SaturnStyle.text()));
                 drawBranding();
                 drawTabs(mx, my);
                 if (menu.category() == Category.CONFIG) {
@@ -396,10 +400,11 @@ public final class FcScreen extends Screen {
     }
 
     private void drawBranding() {
-        ink.image("gear", 100, 88, 38, 38, 128, 128, color(FcInk.WHITE));
-        ink.rect(185, 85, 1, 44, color(0xff697173));
-        headings.draw(104, 50, "SATURN", 27, color(FcInk.WHITE));
-        label.draw(179, 59, "CLIENT MENU", 17, 1.4f, color(FcInk.MUTED));
+        ink.image("gear", 100, 88, 38, 38, 128, 128, color(SaturnStyle.text()));
+        ink.rect(185, 85, 1, 44, color(SaturnStyle.border()));
+        headings.draw(104, 50, "SATURN", 27, color(SaturnStyle.text()));
+        label.draw(179, 59, "CLIENT MENU", 17, 1.4f, color(SaturnStyle.muted()));
+        SaturnStyle.orbit(renderer, 179 + label.width("CLIENT MENU", 17, 1.4f) + 26, 70, 11);
     }
 
     private void drawConfigPanel(float mx, float my) {
@@ -407,46 +412,46 @@ public final class FcScreen extends Screen {
             configPanel = new ConfigPanel(minecraft);
         }
 
-        ink.rounded(100, 210, 832, 756, 10, color(0xff17242c));
-        ink.rounded(100, 210, 832, 5, 2, color(owner.accentColor()));
-        headings.draw(140, 258, "CONFIGURATION", 28, color(FcInk.WHITE));
+        ink.rounded(100, 210, 832, 756, 10, color(SaturnStyle.menuPanel()));
+        ink.rounded(100, 210, 832, 5, 2, color(SaturnStyle.accent()));
+        headings.draw(140, 258, "CONFIGURATION", 28, color(SaturnStyle.text()));
         body.draw(140, 316, "Presets keep your module settings, binds, and themes together.", 22,
-                color(FcInk.MUTED));
+                color(SaturnStyle.muted()));
 
-        ink.rounded(140, 390, 360, 140, 10, color(0xff213441));
-        headings.draw(165, 412, Integer.toString(configPanel.count()), 48, color(owner.accentColor()));
-        label.draw(165, 480, "SAVED PRESETS", 18, 1.2f, color(FcInk.MUTED));
-        ink.rounded(520, 390, 372, 140, 10, color(0xff213441));
-        label.draw(545, 414, "ACTIVE PRESET", 18, 1.2f, color(FcInk.MUTED));
+        ink.rounded(140, 390, 360, 140, 10, color(SaturnStyle.menuCard()));
+        headings.draw(165, 412, Integer.toString(configPanel.count()), 48, color(SaturnStyle.accent()));
+        label.draw(165, 480, "SAVED PRESETS", 18, 1.2f, color(SaturnStyle.muted()));
+        ink.rounded(520, 390, 372, 140, 10, color(SaturnStyle.menuCard()));
+        label.draw(545, 414, "ACTIVE PRESET", 18, 1.2f, color(SaturnStyle.muted()));
         String active = configPanel.loaded();
         String activeText = active.isEmpty() ? "None" : active.length() > 18 ? active.substring(0, 17) + "…" : active;
-        headings.draw(545, 452, activeText, 23, color(active.isEmpty() ? FcInk.MUTED : FcInk.WHITE));
+        headings.draw(545, 452, activeText, 23, color(active.isEmpty() ? SaturnStyle.muted() : SaturnStyle.text()));
 
         configGuide(140, 580, "1", "Name a preset", "Type a name in the field on the right.");
         configGuide(140, 690, "2", "Press Create", "Saves the client's current configuration.");
         configGuide(140, 800, "3", "Click to load", "Use Save or Delete on an existing preset.");
-        ink.rounded(140, 900, 752, 44, 8, color(0xff20333f));
+        ink.rounded(140, 900, 752, 44, 8, color(SaturnStyle.menuControl()));
         label.draw(160, 912, "Loaded presets are marked with your active theme color.", 18,
-                color(FcInk.MUTED));
+                color(SaturnStyle.muted()));
 
-        ink.rounded(DETAIL_X, 210, DETAIL_W, 824, 9, color(0xff203345));
-        headings.draw(1044, 249, "CONFIGS", 29, color(FcInk.WHITE));
+        ink.rounded(DETAIL_X, 210, DETAIL_W, 824, 9, color(SaturnStyle.menuDetail()));
+        headings.draw(1044, 249, "CONFIGS", 29, color(SaturnStyle.text()));
         body.draw(1044, 313, "Save, load, and delete Saturn Client configuration presets.", 24,
-                color(FcInk.MUTED));
-        label.draw(1044, 354, "SAVED PRESETS", 17, 1.2f, color(owner.accentColor()));
+                color(SaturnStyle.muted()));
+        label.draw(1044, 354, "SAVED PRESETS", 17, 1.2f, color(SaturnStyle.accent()));
         configPanel.shape(210, 824, 9);
         try (var scope = renderer.clips.push(1032, 380, 590, 520)) {
-            configPanel.render(renderer, 1044, 390, 565, 500, mx, my, owner.accentColor());
+            configPanel.render(renderer, 1044, 390, 565, 500, mx, my, SaturnStyle.accent());
         }
         body.draw(1044, 930, "Click a preset to load it. Create saves the current settings.", 22,
-                color(FcInk.MUTED));
+                color(SaturnStyle.muted()));
     }
 
     private void configGuide(float x, float y, String step, String title, String detail) {
-        ink.pill(x, y + 2, 38, 38, color(0xff263c4c));
-        headings.draw(x + (38 - headings.width(step, 19)) / 2, y + 11, step, 19, color(owner.accentColor()));
-        body.draw(x + 56, y, title, 22, color(FcInk.WHITE));
-        label.draw(x + 56, y + 30, detail, 17, color(FcInk.MUTED));
+        ink.pill(x, y + 2, 38, 38, color(SaturnStyle.menuControl()));
+        headings.draw(x + (38 - headings.width(step, 19)) / 2, y + 11, step, 19, color(SaturnStyle.accent()));
+        body.draw(x + 56, y, title, 22, color(SaturnStyle.text()));
+        label.draw(x + 56, y + 30, detail, 17, color(SaturnStyle.muted()));
     }
 
     private void selectionChanged() {
@@ -486,28 +491,28 @@ public final class FcScreen extends Screen {
             boolean selected = i == menu.categoryIndex();
             boolean hot = inside(mx, my, x, 87, width, 51);
             String title = category.title();
-            label.draw(x, 101, title, 25, color(selected || hot ? FcInk.WHITE : FcInk.MUTED));
+            label.draw(x, 101, title, 25, color(selected || hot ? SaturnStyle.text() : SaturnStyle.muted()));
             if (selected) {
-                ink.rect(x, 132, label.width(title, 25), 2, color(owner.accentColor()));
+                ink.rect(x, 132, label.width(title, 25), 2, color(SaturnStyle.accent()));
             }
         }
-        ink.rounded(233, 54, 29, 23, 7, color(0xff989e9f));
-        ink.rounded(275, 54, 29, 23, 7, color(0xff989e9f));
-        ink.image("arrow_left", 239, 58, 14, 14, 32, 32, color(0xff15191b));
-        ink.image("arrow", 282, 58, 14, 14, 32, 32, color(0xff15191b));
+        ink.rounded(233, 54, 29, 23, 7, color(SaturnStyle.menuControl()));
+        ink.rounded(275, 54, 29, 23, 7, color(SaturnStyle.menuControl()));
+        ink.image("arrow_left", 239, 58, 14, 14, 32, 32, color(SaturnStyle.text()));
+        ink.image("arrow", 282, 58, 14, 14, 32, 32, color(SaturnStyle.text()));
     }
 
     private void drawFilters(float mx, float my, long now) {
         if (searching || !menu.query().isEmpty()) {
             String cursor = searching && now / 500_000_000L % 2 == 0 ? "_" : "";
-            label.draw(135, 174, "Search: " + menu.query() + cursor, 21, color(FcInk.CYAN));
+            label.draw(135, 174, "Search: " + menu.query() + cursor, 21, color(SaturnStyle.accent()));
             return;
         }
         String[] labels = {"All", "Enabled", "Favorites"};
         float[] x = {135, 235, 370};
         for (int i = 0; i < labels.length; i++) {
             int base = menu.filter().ordinal() == i || inside(mx, my, x[i] - 15, 160, 110, 35)
-                    ? FcInk.WHITE : 0xff6f7a7c;
+                    ? SaturnStyle.text() : SaturnStyle.muted();
             label.draw(x[i], 176, labels[i], 18, color(base));
         }
     }
@@ -527,29 +532,30 @@ public final class FcScreen extends Screen {
                     continue;
                 }
                 if (hot > 0.004f) {
-                    ink.rounded(LEFT, y, LIST_WIDTH, 82, 7, FcInk.alpha(0xff123831, hot * 0.20f));
+                    ink.rounded(LEFT, y, LIST_WIDTH, 82, 7, FcInk.alpha(SaturnStyle.hover(), hot));
                 }
                 if (selected > 0.004f) {
-                    ink.image("selection", LEFT, y, LIST_WIDTH, 82, 1664, 164, FcInk.alpha(FcInk.WHITE, selected));
+                    ink.image("selection", LEFT, y, LIST_WIDTH, 82, 1664, 164,
+                            SaturnStyle.alpha(SaturnStyle.accent(), selected));
                 }
-                label.fit(135, y + 31, module.name, 25, 508, color(FcInk.WHITE));
+                label.fit(135, y + 31, module.name, 25, 508, color(SaturnStyle.text()));
                 if (menu.favorite(module) || i == hovered) {
-                    ink.star(676, y + 42, 8, color(menu.favorite(module) ? owner.accentColor() : FcInk.MUTED));
+                    ink.star(676, y + 42, 8, color(menu.favorite(module) ? SaturnStyle.accent() : SaturnStyle.muted()));
                 }
                 String state = module.enabled() ? "ON" : "OFF";
                 float stateX = module == menu.selected() ? 815 - headings.width(state, 26) / 2 : 899 - headings.width(state, 26);
                 headings.draw(stateX, y + 29, state, 26,
-                        detailColor(module.enabled() ? owner.accentColor() : FcInk.WHITE));
+                        detailColor(module.enabled() ? SaturnStyle.accent() : SaturnStyle.text()));
                 if (module == menu.selected()) {
-                    ink.image("arrow_left", 713, y + 29, 20, 20, 32, 32, color(FcInk.WHITE));
-                    ink.image("arrow", 881, y + 29, 20, 20, 32, 32, color(FcInk.WHITE));
+                    ink.image("arrow_left", 713, y + 29, 20, 20, 32, 32, color(SaturnStyle.text()));
+                    ink.image("arrow", 881, y + 29, 20, 20, 32, 32, color(SaturnStyle.text()));
                     dots(815, y + 59, 2, module.enabled() ? 1 : 0, false);
                 } else {
-                    ink.rect(117, y + 82, 812, 1, color(0x245c7777));
+                    ink.rect(117, y + 82, 812, 1, color(SaturnStyle.divider()));
                 }
             }
             if (modules.isEmpty()) {
-                label.draw(135, 245, "No matching modules", 25, color(FcInk.MUTED));
+                label.draw(135, 245, "No matching modules", 25, color(SaturnStyle.muted()));
             }
         }
         scrollbar(948, LIST_TOP, LIST_BOTTOM - LIST_TOP, modules.size() * ROW, listScroll);
@@ -560,8 +566,8 @@ public final class FcScreen extends Screen {
             return;
         }
         float thumb = Math.max(24, height * height / content);
-        ink.rect(x, y, 2, height, color(0x255d767b));
-        ink.rect(x, y + (height - thumb) * scroll / (content - height), 2, thumb, color(0x8ca5bec2));
+        ink.rect(x, y, 2, height, color(SaturnStyle.borderSoft()));
+        ink.rect(x, y + (height - thumb) * scroll / (content - height), 2, thumb, color(SaturnStyle.accentSoft()));
     }
 
     private float expandedHeight(FcSetting setting) {
@@ -602,23 +608,23 @@ public final class FcScreen extends Screen {
     }
 
     private void drawDetails(float mx, float my, double dt) {
-        ink.rounded(DETAIL_X, 210, DETAIL_W, 824, 9, color(0xff203345));
+        ink.rounded(DETAIL_X, 210, DETAIL_W, 824, 9, color(SaturnStyle.menuDetail()));
         FcModule module = menu.selected();
         if (module == null) {
-            headings.draw(1044, 249, "NO MODULE SELECTED", 29, color(FcInk.WHITE));
-            body.draw(1044, 313, "Select a module from the list.", 24, color(FcInk.MUTED));
+            headings.draw(1044, 249, "NO MODULE SELECTED", 29, color(SaturnStyle.text()));
+            body.draw(1044, 313, "Select a module from the list.", 24, color(SaturnStyle.muted()));
             return;
         }
-        headings.fit(1044, 249, module.name.toUpperCase(Locale.ROOT), 29, 537, detailColor(FcInk.WHITE));
+        headings.fit(1044, 249, module.name.toUpperCase(Locale.ROOT), 29, 537, detailColor(SaturnStyle.text()));
         try (var scope = renderer.clips.push(1040, 303, 545, 95)) {
-            body.wrap(1044, 313, module.description, 24, 537, detailColor(FcInk.WHITE));
+            body.wrap(1044, 313, module.description, 24, 537, detailColor(SaturnStyle.text()));
         }
-        body.draw(1044, 406, "Enabled", 24, detailColor(FcInk.WHITE));
+        body.draw(1044, 406, "Enabled", 24, detailColor(SaturnStyle.text()));
         headings.draw(1461, 405, module.enabled() ? "ON" : "OFF", 25,
-                detailColor(module.enabled() ? owner.accentColor() : FcInk.WHITE));
+                detailColor(module.enabled() ? SaturnStyle.accent() : SaturnStyle.text()));
         toggle(module.id, 1525, 403, module.enabled(), dt);
 
-        ink.rect(1044, 451, 537, 1, color(0x526e8187));
+        ink.rect(1044, 451, 537, 1, color(SaturnStyle.borderSoft()));
         try (var scope = renderer.clips.push(1028, SETTINGS_TOP, 568, SETTINGS_BOTTOM - SETTINGS_TOP)) {
             float y = SETTINGS_TOP - settingsScroll;
             for (FcSetting setting : module.settings()) {
@@ -631,7 +637,7 @@ public final class FcScreen extends Screen {
             }
             settingsHeight = y + settingsScroll - SETTINGS_TOP;
             if (module.settings().isEmpty()) {
-                body.draw(1044, y + 30, "No additional settings", 23, detailColor(FcInk.MUTED));
+                body.draw(1044, y + 30, "No additional settings", 23, detailColor(SaturnStyle.muted()));
             }
         }
         scrollbar(1600, SETTINGS_TOP, SETTINGS_BOTTOM - SETTINGS_TOP, settingsHeight, settingsScroll);
@@ -644,24 +650,24 @@ public final class FcScreen extends Screen {
         }
         boolean hot = inside(mx, my, 1032, y, 549, ROW);
         if (hot || expanded == setting.setting) {
-            ink.rounded(1032, y + 2, 549, 80, 7, color(hot ? 0x29485c68 : 0x203a4c5a));
+            ink.rounded(1032, y + 2, 549, 80, 7, color(hot ? SaturnStyle.hover() : SaturnStyle.borderSoft()));
         }
-        ink.rect(1044, y + 83, 537, 1, color(0x526e8187));
+        ink.rect(1044, y + 83, 537, 1, color(SaturnStyle.borderSoft()));
         float labelWidth = setting.kind == FcSetting.Kind.BOOLEAN ? 355 : 235;
         if (body.width(setting.name(), 23) <= labelWidth) {
-            body.draw(1044, y + 29, setting.name(), 23, detailColor(FcInk.WHITE));
+            body.draw(1044, y + 29, setting.name(), 23, detailColor(SaturnStyle.text()));
         } else {
-            body.wrap(1044, y + 17, setting.name(), 23, labelWidth, detailColor(FcInk.WHITE));
+            body.wrap(1044, y + 17, setting.name(), 23, labelWidth, detailColor(SaturnStyle.text()));
         }
         switch (setting.kind) {
             case BOOLEAN -> {
                 boolean checked = setting.setting instanceof dev.saturnclient.settings.BooleanSetting flag && flag.get();
-                headings.draw(1461, y + 28, checked ? "ON" : "OFF", 25, detailColor(FcInk.WHITE));
+                headings.draw(1461, y + 28, checked ? "ON" : "OFF", 25, detailColor(SaturnStyle.text()));
                 toggle(module.id + '/' + setting.name(), 1525, y + 26, checked, dt);
             }
             case NUMBER -> {
                 slider(setting, 1320, y + 40, 170);
-                ink.rounded(1507, y + 17, 74, 49, 8, detailColor(0xff142630));
+                ink.rounded(1507, y + 17, 74, 49, 8, detailColor(SaturnStyle.menuControl()));
                 boolean editing = editingSlider == setting.setting;
                 String value = editing ? sliderText : setting.formatted(setting.fraction());
                 float textWidth = Math.min(64, headings.width(value, 25));
@@ -670,17 +676,17 @@ public final class FcScreen extends Screen {
                 sliderInputRight = 1581;
                 sliderInputCenterY = y + 30;
                 headings.fit(textLeft, y + 30, value, 25, 64,
-                        detailColor(editing ? FcInk.CYAN : FcInk.WHITE));
+                        detailColor(editing ? SaturnStyle.accent() : SaturnStyle.text()));
                 if (editing) {
                     String before = sliderText.substring(0, Math.clamp(sliderCaret, 0, sliderText.length()));
                     float caret = textLeft + Math.min(64, headings.width(before, 25));
                     float idle = (System.nanoTime() - sliderEditedAt) * 1e-9f;
                     if (idle < 0.5f || idle % 1f < 0.5f) {
-                        ink.rect(caret, y + 22, 2, 23, detailColor(FcInk.CYAN));
+                        ink.rect(caret, y + 22, 2, 23, detailColor(SaturnStyle.accent()));
                     }
                 }
                 if (setting.setting instanceof IntSetting number && !number.typedSuffix().isEmpty()) {
-                    body.fit(1560, y + 49, number.typedSuffix(), 17, 24, detailColor(FcInk.MUTED));
+                    body.fit(1560, y + 49, number.typedSuffix(), 17, 24, detailColor(SaturnStyle.muted()));
                 }
             }
             case CHOICE -> {
@@ -689,34 +695,34 @@ public final class FcScreen extends Screen {
                 List<String> lines = headings.lines(value, size, 200);
                 float textY = y + (lines.size() > 1 ? 15 : 26);
                 for (String line : lines) {
-                    headings.draw(1440 - headings.width(line, size) / 2, textY, line, size, detailColor(FcInk.WHITE));
+                    headings.draw(1440 - headings.width(line, size) / 2, textY, line, size, detailColor(SaturnStyle.text()));
                     textY += size * 1.05f;
                 }
-                ink.image("arrow_left", 1311, y + 28, 19, 19, 32, 32, detailColor(FcInk.WHITE));
-                ink.image("arrow", 1551, y + 28, 19, 19, 32, 32, detailColor(FcInk.WHITE));
+                ink.image("arrow_left", 1311, y + 28, 19, 19, 32, 32, detailColor(SaturnStyle.text()));
+                ink.image("arrow", 1551, y + 28, 19, 19, 32, 32, detailColor(SaturnStyle.text()));
                 dots(1440, y + 59, setting.choices().size(), setting.selectedIndex(), true);
             }
             case COLOR -> {
-                ink.rounded(1440, y + 26, 74, 32, 6, detailColor(0xff142630));
+                ink.rounded(1440, y + 26, 74, 32, 6, detailColor(SaturnStyle.menuControl()));
                 String hex = setting.displayValue();
                 int swatch = hex.startsWith("#") && hex.length() == 7
-                        ? Integer.parseUnsignedInt(hex.substring(1), 16) | 0xFF000000 : FcInk.MUTED;
+                        ? Integer.parseUnsignedInt(hex.substring(1), 16) | 0xFF000000 : SaturnStyle.muted();
                 ink.rect(1445, y + 31, 64, 22, detailColor(swatch));
                 ink.image(expanded == setting.setting ? "arrow_left" : "arrow",
-                        1540, y + 29, 19, 19, 32, 32, detailColor(FcInk.WHITE));
-                body.fit(1310, y + 31, hex, 22, 90, detailColor(FcInk.WHITE));
+                        1540, y + 29, 19, 19, 32, 32, detailColor(SaturnStyle.text()));
+                body.fit(1310, y + 31, hex, 22, 90, detailColor(SaturnStyle.text()));
             }
             case BIND -> {
                 String value = setting.displayValue();
-                ink.rounded(1400, y + 22, 150, 42, 8, detailColor(0xff142630));
+                ink.rounded(1400, y + 22, 150, 42, 8, detailColor(SaturnStyle.menuControl()));
                 headings.fit(1475 - headings.width(value, 25) / 2, y + 32, value, 25, 130,
-                        detailColor(binding == setting.setting ? FcInk.CYAN : FcInk.WHITE));
+                        detailColor(binding == setting.setting ? SaturnStyle.accent() : SaturnStyle.text()));
             }
             case ACTION -> {
-                ink.rounded(1440, y + 24, 120, 40, 8, detailColor(0xff142630));
-                headings.draw(1485 - headings.width("RUN", 24) / 2, y + 33, "RUN", 24, detailColor(FcInk.WHITE));
+                ink.rounded(1440, y + 24, 120, 40, 8, detailColor(SaturnStyle.menuControl()));
+                headings.draw(1485 - headings.width("RUN", 24) / 2, y + 33, "RUN", 24, detailColor(SaturnStyle.text()));
             }
-            case TEXT -> body.fit(1320, y + 30, setting.displayValue(), 23, 240, detailColor(FcInk.WHITE));
+            case TEXT -> body.fit(1320, y + 30, setting.displayValue(), 23, 240, detailColor(SaturnStyle.text()));
         }
     }
 
@@ -737,11 +743,11 @@ public final class FcScreen extends Screen {
                 if (row < SETTINGS_TOP || row + 42 > SETTINGS_BOTTOM) {
                     continue;
                 }
-                ink.rect(1285, row, 296, 42, detailColor(0xff172c37));
+                ink.rect(1285, row, 296, 42, detailColor(SaturnStyle.menuInset()));
                 if (i == selected) {
-                    ink.rect(1285, row, 2, 42, detailColor(owner.accentColor()));
+                    ink.rect(1285, row, 2, 42, detailColor(SaturnStyle.accent()));
                 }
-                body.fit(1306, row + 13, setting.choices().get(i), 22, 254, detailColor(FcInk.WHITE));
+                body.fit(1306, row + 13, setting.choices().get(i), 22, 254, detailColor(SaturnStyle.text()));
             }
         }
     }
@@ -760,33 +766,33 @@ public final class FcScreen extends Screen {
                     COLOR_FIELD_X + 5, COLOR_FIELD_X + COLOR_FIELD_W - 5);
             float cursorY = Math.clamp(fieldY + (1 - color.brightness()) * COLOR_FIELD_H,
                     fieldY + 5, fieldY + COLOR_FIELD_H - 5);
-            ink.rounded(cursorX - 5, cursorY - 5, 10, 10, 5, detailColor(0xff14191b));
-            ink.rounded(cursorX - 3, cursorY - 3, 6, 6, 3, detailColor(FcInk.WHITE));
+            ink.rounded(cursorX - 5, cursorY - 5, 10, 10, 5, detailColor(SaturnStyle.menuBackdrop()));
+            ink.rounded(cursorX - 3, cursorY - 3, 6, 6, 3, detailColor(SaturnStyle.text()));
             float hueX = Math.clamp(COLOR_FIELD_X + color.hue() * COLOR_FIELD_W,
                     COLOR_FIELD_X + 5, COLOR_FIELD_X + COLOR_FIELD_W - 5);
-            ink.rounded(hueX - 6, hueY - 2, 12, HUE_BAR_H + 4, 6, detailColor(0xff14191b));
-            ink.rounded(hueX - 4, hueY, 8, HUE_BAR_H, 4, detailColor(FcInk.WHITE));
+            ink.rounded(hueX - 6, hueY - 2, 12, HUE_BAR_H + 4, 6, detailColor(SaturnStyle.menuBackdrop()));
+            ink.rounded(hueX - 4, hueY, 8, HUE_BAR_H, 4, detailColor(SaturnStyle.text()));
         }
     }
 
     private void drawSessionMeter() {
         int active = (int) menu.active();
         int total = catalog.size();
-        body.draw(1044, 925, "Session modules", 22, detailColor(FcInk.WHITE));
-        headings.draw(1482, 925, active + " / " + total, 24, detailColor(owner.accentColor()));
-        ink.rect(1044, 963, 537, 30, detailColor(0xffa9adaa));
-        ink.rect(1044, 963, 537f * active / Math.max(1, total), 30, detailColor(0xff91f3be));
-        ink.rect(1044, 1003, 17, 17, detailColor(0xff91f3be));
-        body.draw(1074, 999, "ENABLED", 20, detailColor(FcInk.WHITE));
+        body.draw(1044, 925, "Session modules", 22, detailColor(SaturnStyle.text()));
+        headings.draw(1482, 925, active + " / " + total, 24, detailColor(SaturnStyle.accent()));
+        ink.rect(1044, 963, 537, 30, detailColor(SaturnStyle.track()));
+        ink.rect(1044, 963, 537f * active / Math.max(1, total), 30, detailColor(SaturnStyle.ring()));
+        ink.rect(1044, 1003, 17, 17, detailColor(SaturnStyle.ring()));
+        body.draw(1074, 999, "ENABLED", 20, detailColor(SaturnStyle.text()));
     }
 
     private void dots(float center, float y, int count, int selected, boolean detail) {
         int visible = Math.min(count, 10);
         float x = center - (visible - 1) * 8;
         for (int i = 0; i < visible; i++) {
-            int base = i == selected ? FcInk.WHITE : 0xff68727b;
+            int base = i == selected ? SaturnStyle.text() : SaturnStyle.muted();
             ink.pill(x + i * 16 - 4, y, 8, 8,
-                    detail ? detailColor(base) : color(i == selected ? FcInk.WHITE : 0xff596164));
+                    detail ? detailColor(base) : color(i == selected ? SaturnStyle.text() : SaturnStyle.muted()));
         }
     }
 
@@ -794,53 +800,54 @@ public final class FcScreen extends Screen {
         float progress = FcMenuState.approach(switches.getOrDefault(id, checked ? 1f : 0f),
                 checked ? 1 : 0, 24, dt);
         switches.put(id, progress);
-        ink.pill(x, y, 56, 25, detailColor(0xff71858d));
+        ink.pill(x, y, 56, 25, detailColor(SaturnStyle.track()));
         if (progress > 0.005f) {
-            ink.pill(x, y, 56, 25, detailColor(FcInk.alpha(owner.accentColor(), progress)));
+            ink.pill(x, y, 56, 25, detailColor(FcInk.alpha(SaturnStyle.accent(), progress)));
         }
-        ink.pill(x + 1 + 31 * progress, y + 1, 23, 23, detailColor(FcInk.WHITE));
+        ink.pill(x + 1 + 31 * progress, y + 1, 23, 23, detailColor(SaturnStyle.text()));
     }
 
     private void slider(FcSetting setting, float x, float y, float width) {
-        ink.pill(x, y, width, 10, detailColor(0xff496269));
+        ink.pill(x, y, width, 10, detailColor(SaturnStyle.track()));
         float filled = setting.fraction() * width;
         if (filled >= 10) {
-            ink.pill(x, y, filled, 10, detailColor(FcInk.WHITE));
+            ink.pill(x, y, filled, 10, detailColor(SaturnStyle.accent()));
         } else {
-            ink.rect(x, y, filled, 10, detailColor(FcInk.WHITE));
+            ink.rect(x, y, filled, 10, detailColor(SaturnStyle.accent()));
         }
     }
 
     private void footerKey(float x, String key) {
-        ink.pill(x, 1071, 30, 30, color(0xffa6afb2));
-        ink.pill(x + 3, 1074, 24, 24, color(0xff141d1d));
+        ink.pill(x, 1071, 30, 30, color(SaturnStyle.border()));
+        ink.pill(x + 3, 1074, 24, 24, color(SaturnStyle.menuInset()));
         if (key.equals("ESC")) {
-            ink.pill(x + 8, 1079, 14, 14, color(0xffa6afb2));
+            ink.pill(x + 8, 1079, 14, 14, color(SaturnStyle.border()));
             return;
         }
         float size = 19;
         while (headings.width(key, size) > 24 && size > 10) {
             size--;
         }
-        headings.fit(x + (30 - headings.width(key, size)) / 2, 1080, key, size, 26, color(FcInk.WHITE));
+        headings.fit(x + (30 - headings.width(key, size)) / 2, 1080, key, size, 26, color(SaturnStyle.text()));
     }
 
     private void drawFooter() {
         footerKey(101, "ESC");
-        body.draw(141, 1077, "Back", 23, color(FcInk.WHITE));
+        body.draw(141, 1077, "Back", 23, color(SaturnStyle.text()));
         footerKey(217, "R");
-        body.draw(258, 1077, "Restore Defaults", 23, color(FcInk.WHITE));
+        body.draw(258, 1077, "Restore Defaults", 23, color(SaturnStyle.text()));
         footerKey(650, "H");
-        body.draw(691, 1077, "HUD Editor", 23, color(FcInk.WHITE));
+        body.draw(691, 1077, "HUD Editor", 23, color(SaturnStyle.text()));
         footerKey(840, owner.menuStyleKeyLabel());
-        label.draw(881, 1078, "Menu: " + owner.menuStyleLabel(), 20, color(FcInk.WHITE));
+        label.draw(881, 1078, "Menu: " + owner.menuStyleLabel(), 20, color(SaturnStyle.text()));
         footerKey(1100, owner.themeKeyLabel());
-        label.draw(1141, 1078, "Theme: " + owner.themeTitle(), 20, color(FcInk.WHITE));
-        ink.pill(1320, 1073, 34, 24, color(owner.accentColor()));
-        ink.pill(1327, 1080, 20, 10, color(owner.theme().secondary));
-        label.draw(1490, 1078, "F  Search", 20, color(FcInk.MUTED));
-        headings.draw(1748, 1077, Long.toString(menu.active()), 24, color(owner.accentColor()));
-        label.draw(1774, 1078, " / " + catalog.size(), 23, color(FcInk.WHITE));
+        label.draw(1141, 1078, "Theme: " + owner.themeTitle(), 20, color(SaturnStyle.text()));
+        ink.pill(1320, 1073, 34, 24, color(SaturnStyle.accent()));
+        ink.pill(1327, 1080, 20, 10, color(SaturnStyle.secondary()));
+        label.draw(1490, 1078, "F  Search", 20, color(SaturnStyle.muted()));
+        headings.draw(1748, 1077, Long.toString(menu.active()), 24, color(SaturnStyle.accent()));
+        label.draw(1774, 1078, " / " + catalog.size(), 23, color(SaturnStyle.text()));
+        SaturnStyle.orbit(renderer, 1910, 1086, 13);
     }
 
     private int color(int base) {

@@ -31,6 +31,12 @@ public final class AttackUtils {
             return false;
         }
 
+        // Defensive guard: callers cannot bypass friend protection by skipping target filtering.
+        if (target instanceof Player other
+                && (SaturnClient.FRIENDS.isFriend(other) || !Targets.attackable(client, other))) {
+            return false;
+        }
+
         if (player.getMainHandItem().has(DataComponents.PIERCING_WEAPON)) {
             return piercingAttack(client);
         }

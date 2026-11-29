@@ -79,6 +79,7 @@
     "MouseHandlerAccessor",
     "GuiModuleListMixin",
     "HudEffectsMixin",
+    "HudStreamProofMixin",
     "GameRendererBlockHighlightMixin",
     "LevelRendererBlockHighlightMixin",
     "FirstPersonHandViewMixin",
@@ -105,6 +106,8 @@
     "AvatarRendererCapeMixin",
     "CapeLayerGlowMixin",
     "TitleScreenMixin",
+    "TitleVanillaWidgetMixin",
+    "ServerListBackgroundMixin",
     "LevelLoadingScreenMixin"
   ],
   "injectors": {

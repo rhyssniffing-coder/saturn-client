@@ -4,8 +4,8 @@ import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.SaturnClient;
-import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -44,6 +44,7 @@ public final class RadarModule extends Module {
         var origin = camera.position();
         double yaw = Math.toRadians(camera.yRot());
         double maximumDistance = (double) range.get() * range.get();
+        int arrowTint = SaturnStyle.alpha(SaturnStyle.mix(SaturnStyle.accent(), SaturnStyle.ring(), 0.25f), 0xF2);
         var players = new ArrayList<>(client.level.players());
         players.sort(Comparator.comparingDouble((net.minecraft.world.entity.player.Player player) ->
                 player.distanceToSqr(client.player)).reversed());
@@ -66,7 +67,7 @@ public final class RadarModule extends Module {
                 try {
                     pose.translate(x, y);
                     pose.rotate((float) bearing);
-                    renderer.textures.icon(ARROW, -size / 2, -size / 2, size, AccentWave.text().color(x, y));
+                    renderer.textures.icon(ARROW, -size / 2, -size / 2, size, arrowTint);
                 } finally {
                     pose.popMatrix();
                 }

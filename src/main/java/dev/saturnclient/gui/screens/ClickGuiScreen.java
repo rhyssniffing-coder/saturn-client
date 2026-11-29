@@ -10,9 +10,9 @@ import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.GuiViewport;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
-import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.renderer.UiScale;
 import dev.saturnclient.renderer.UniformGuiFade;
 import dev.saturnclient.settings.ActionSetting;
@@ -40,7 +40,6 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.ARGB;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -321,19 +320,19 @@ public class ClickGuiScreen extends Screen {
     }
 
     private int accentColor() {
-        return ARGB.opaque(ThemeColors.primary());
+        return SaturnStyle.accent();
     }
 
     private int bodyColor() {
-        return ClickGuiStyle.PANEL_BODY;
+        return SaturnStyle.panel();
     }
 
     private int settingsColor() {
-        return ClickGuiStyle.PANEL_INSET;
+        return SaturnStyle.panelInset();
     }
 
     private int textColor() {
-        return ClickGuiStyle.MODULE_TEXT;
+        return SaturnStyle.text();
     }
 
     private float colorFieldWidth() {
@@ -370,9 +369,9 @@ public class ClickGuiScreen extends Screen {
         float baseOpacity = renderer.opacity();
         renderer.opacity(baseOpacity * reveal);
         try {
-            renderer.sdf.roundedRect(x, y + 4 * (1 - reveal), width, height, ClickGuiStyle.CARD_RADIUS - 2, ClickGuiStyle.raised());
+            renderer.sdf.roundedRect(x, y + 4 * (1 - reveal), width, height, ClickGuiStyle.CARD_RADIUS - 2, SaturnStyle.panelSoft());
             renderer.text.drawWrapped(text, x + DESCRIPTION_PAD, y + 4 * (1 - reveal) + DESCRIPTION_PAD, DESCRIPTION_FONT,
-                    DESCRIPTION_WIDTH - DESCRIPTION_PAD * 2, textColor());
+                    DESCRIPTION_WIDTH - DESCRIPTION_PAD * 2, SaturnStyle.text());
         } finally {
             renderer.opacity(baseOpacity);
         }
@@ -386,20 +385,21 @@ public class ClickGuiScreen extends Screen {
         renderer.opacity(opacity);
         try {
             renderer.sdf.roundedRect(panel.x, top, PANEL_WIDTH, height, PANEL_RADIUS, bodyColor());
-            renderer.sdf.clippedRoundedRect(panel.x, top, PANEL_WIDTH, height, PANEL_RADIUS, ClickGuiStyle.PANEL_HEADER,
+            renderer.sdf.clippedRoundedRect(panel.x, top, PANEL_WIDTH, height, PANEL_RADIUS, SaturnStyle.panelHeader(),
                     panel.x, top, panel.x + PANEL_WIDTH, panel.y);
             float centerY = top + HEADER_HEIGHT / 2;
             float iconX = panel.x + EDGE;
-            renderer.textures.icon(panel.category.icon(), iconX, centerY - CATEGORY_ICON / 2, CATEGORY_ICON, ClickGuiStyle.MODULE_TEXT);
+            renderer.textures.icon(panel.category.icon(), iconX, centerY - CATEGORY_ICON / 2, CATEGORY_ICON, SaturnStyle.text());
             renderer.text.draw(panel.category.title(), iconX + CATEGORY_ICON + CATEGORY_ICON_GAP,
-                    centerY - renderer.text.lineHeight(TITLE_FONT) / 2, TITLE_FONT, ClickGuiStyle.TITLE);
+                    centerY - renderer.text.lineHeight(TITLE_FONT) / 2, TITLE_FONT, SaturnStyle.text());
+            SaturnStyle.orbit(renderer, arrowCenter(panel.x) - 15, centerY, 3);
             drawChevron(renderer, arrowCenter(panel.x), centerY, ARROW_HALF, ARROW_RISE, ARROW_THICKNESS,
                     panel.amount, ClickGuiStyle.ARROW);
             if (body > 0.5f) {
                 try (var clip = clip(renderer, panel.x - 1, panel.y - 1, PANEL_WIDTH + 2, body + 2)) {
                     if (panel.category == Category.CONFIG) {
                         configPanel.shape(top, height, PANEL_RADIUS);
-                        configPanel.render(renderer, panel.x, panel.y, PANEL_WIDTH, body, mouseX, mouseY, accent.getAsInt());
+                        configPanel.render(renderer, panel.x, panel.y, PANEL_WIDTH, body, mouseX, mouseY, SaturnStyle.accent());
                     } else {
                         drawBody(renderer, panel, rows, body, mouseX, mouseY);
                     }
@@ -413,7 +413,7 @@ public class ClickGuiScreen extends Screen {
     private void drawBody(Renderer2D renderer, Panel panel, List<Row> rows, float body, float mouseX, float mouseY) {
         if (rows.isEmpty()) {
             label(renderer, "Empty", panel.x + EDGE, panel.y + ROW_HEIGHT / 2,
-                    MODULE_FONT_SIZE, ClickGuiStyle.muted());
+                    MODULE_FONT_SIZE, SaturnStyle.muted());
             return;
         }
         drawRowStrips(renderer, panel, rows, body);
@@ -527,7 +527,7 @@ public class ClickGuiScreen extends Screen {
         float width = PANEL_WIDTH - (MODE_BOX_INSET - 2) * 2;
         int veil = settingsColor();
         renderer.sdf.clippedRoundedRect(left, y, width, row.height(), 0,
-                ARGB.color(Math.round(255 * (1 - active)), veil), left, top, left + width, bottom);
+                SaturnStyle.alpha(veil, Math.round(255 * (1 - active))), left, top, left + width, bottom);
     }
 
     private void drawRowContent(Renderer2D renderer, Row row, float x, float y, boolean hovered,
@@ -562,7 +562,7 @@ public class ClickGuiScreen extends Screen {
                         selected ? accentColor() : mix(ClickGuiStyle.LABEL, textColor(), hover));
             } else if (setting instanceof ActionSetting) {
                 label(renderer, setting.name(), x + EDGE, y + SETTING_ROW_HEIGHT / 2,
-                        SETTING_FONT, AccentWave.text(ClickGuiStyle.text(), hover));
+                        SETTING_FONT, AccentWave.text(SaturnStyle.text(), hover));
                 label(renderer, "›", x + PANEL_WIDTH - EDGE - 5, y + SETTING_ROW_HEIGHT / 2, FONT_SIZE, AccentWave.text());
             } else {
                 drawSetting(renderer, setting, settingAnimation, x, y);
@@ -595,7 +595,7 @@ public class ClickGuiScreen extends Screen {
         float enabled = Math.clamp(animation.enabled, 0, 1);
         float hover = Math.clamp(animation.hover, 0, 1);
         float nameX = x + EDGE;
-        int color = mix(mix(textColor(), ClickGuiStyle.MODULE_HOVER, hover), accentColor(), enabled);
+        int color = mix(mix(ClickGuiStyle.MODULE_TEXT, ClickGuiStyle.MODULE_HOVER, hover), accentColor(), enabled);
         drawChevron(renderer, arrowCenter(x), centerY, ARROW_HALF, ARROW_RISE, ARROW_THICKNESS, animation.open,
                 mix(ClickGuiStyle.ARROW, accentColor(), enabled));
         float right = arrowCenter(x) - ARROW_HALF - KEY_GAP;
@@ -622,12 +622,12 @@ public class ClickGuiScreen extends Screen {
     private void drawSwitch(Renderer2D renderer, float right, float centerY, float amount) {
         float left = right - SWITCH_WIDTH;
         float on = Math.clamp(amount, 0, 1);
-        int track = mix(ClickGuiStyle.TRACK, ARGB.opaque(ThemeColors.primary()), on);
+        int track = mix(SaturnStyle.track(), SaturnStyle.accent(), on);
         renderer.sdf.roundedRect(left, centerY - SWITCH_HEIGHT / 2, SWITCH_WIDTH, SWITCH_HEIGHT, SWITCH_HEIGHT / 2, track);
         float travel = SWITCH_WIDTH - SWITCH_HEIGHT;
         float knobX = left + SWITCH_HEIGHT / 2 + travel * Math.clamp(amount, -0.1f, 1.1f);
         renderer.sdf.circle(knobX, centerY, SWITCH_HEIGHT / 2 - 1.5f,
-                mix(ClickGuiStyle.LABEL, ClickGuiStyle.TITLE, on));
+                mix(ClickGuiStyle.LABEL, SaturnStyle.text(), on));
     }
 
     private boolean chips(Setting<?> setting) {
@@ -661,7 +661,7 @@ public class ClickGuiScreen extends Screen {
                     ClickGuiStyle.CONTROL);
         }
         float highlightX = x + EDGE + Math.clamp(position, 0, options.size() - 1) * (width + CHIP_GAP);
-        renderer.sdf.roundedRect(highlightX, top, width, CHIP_HEIGHT, CHIP_RADIUS, ARGB.opaque(ThemeColors.primary()));
+        renderer.sdf.roundedRect(highlightX, top, width, CHIP_HEIGHT, CHIP_RADIUS, SaturnStyle.accent());
         for (int i = 0; i < options.size(); i++) {
             String option = options.get(i);
             float active = Math.clamp(1 - Math.abs(position - i), 0, 1);
@@ -680,7 +680,7 @@ public class ClickGuiScreen extends Screen {
         float left = x + EDGE;
         float right = x + PANEL_WIDTH - EDGE;
         int text = textColor();
-        int primary = ARGB.opaque(ThemeColors.primary());
+        int primary = SaturnStyle.accent();
         if (setting instanceof ChoiceSetting) {
             label(renderer, fitLabel(renderer, setting.name(), SETTING_FONT, right - left), left, y + MODE_LABEL / 2,
                     SETTING_FONT, ClickGuiStyle.LABEL);
@@ -704,20 +704,20 @@ public class ClickGuiScreen extends Screen {
         if (setting instanceof BooleanSetting) {
             drawSwitch(renderer, right, centerY, animation.enabled);
         } else if (setting instanceof ColorSetting color) {
-            renderer.sdf.circle(right - 4, centerY, 4, ARGB.opaque(color.get()));
+            renderer.sdf.circle(right - 4, centerY, 4, SaturnStyle.alpha(color.get(), 0xFF));
         } else if (editing) {
             drawSliderInput(renderer, right, centerY);
         } else {
             animation.valueLeft = right - valueWidth;
             label(renderer, value, animation.valueLeft, centerY, SETTING_FONT,
-                    setting instanceof BindSetting ? ClickGuiStyle.muted() : accentColor());
+                    setting instanceof BindSetting ? SaturnStyle.muted() : accentColor());
         }
         if (setting instanceof SliderSetting) {
             float width = right - left;
             float trackY = y + SLIDER_TRACK_Y;
             float fill = width * Math.clamp(animation.fraction, 0, 1);
             float half = SLIDER_TRACK / 2;
-            renderer.sdf.roundedRect(left, trackY - half, width, SLIDER_TRACK, half, ClickGuiStyle.TRACK);
+            renderer.sdf.roundedRect(left, trackY - half, width, SLIDER_TRACK, half, SaturnStyle.track());
             if (fill > 0) renderer.sdf.roundedRect(left, trackY - half, fill, SLIDER_TRACK, half, primary);
             renderer.sdf.circle(Math.clamp(left + fill, left + SLIDER_KNOB, right - SLIDER_KNOB), trackY, SLIDER_KNOB, text);
         }
@@ -753,13 +753,13 @@ public class ClickGuiScreen extends Screen {
             if (end > typed.length() || !typed.substring(cursor, end).equals(selected)) end = cursor - selected.length();
             float other = left + renderer.text.measure(typed.substring(0, end), SETTING_FONT).width();
             renderer.sdf.roundedRect(Math.min(caret, other), centerY - 8, Math.abs(other - caret), 16, 3,
-                    ARGB.color(0x50, accent.getAsInt()));
+                    SaturnStyle.accentSoft());
         }
         label(renderer, typed, left, centerY, SETTING_FONT, textColor());
         label(renderer, suffix, numberRight, centerY, SETTING_FONT, textColor());
         float idle = (System.nanoTime() - sliderEditedAt) * 1e-9f;
         if (idle < 0.5f || idle % 1 < 0.5f) {
-            renderer.sdf.roundedRect(caret, centerY - 7, 1, 14, 0.5f, accent.getAsInt());
+            renderer.sdf.roundedRect(caret, centerY - 7, 1, 14, 0.5f, SaturnStyle.accent());
         }
     }
 
@@ -773,11 +773,11 @@ public class ClickGuiScreen extends Screen {
         renderer.hueBar(left, hueTop, width, HUE_HEIGHT);
         float cursorX = Math.clamp(left + animation.saturation * width, left + 5, left + width - 5);
         float cursorY = Math.clamp(top + (1 - animation.brightness) * COLOR_FIELD_HEIGHT, top + 5, top + COLOR_FIELD_HEIGHT - 5);
-        renderer.sdf.circle(cursorX, cursorY, 4, ClickGuiStyle.header());
-        renderer.sdf.circle(cursorX, cursorY, 3, ClickGuiStyle.text());
+        renderer.sdf.circle(cursorX, cursorY, 4, SaturnStyle.ringSoft());
+        renderer.sdf.circle(cursorX, cursorY, 3, SaturnStyle.text());
         float hueX = left + animation.hue * width;
-        renderer.sdf.circle(hueX, hueTop + HUE_HEIGHT / 2, 5, ClickGuiStyle.header());
-        renderer.sdf.circle(hueX, hueTop + HUE_HEIGHT / 2, 4, ClickGuiStyle.text());
+        renderer.sdf.circle(hueX, hueTop + HUE_HEIGHT / 2, 5, SaturnStyle.ringSoft());
+        renderer.sdf.circle(hueX, hueTop + HUE_HEIGHT / 2, 4, SaturnStyle.text());
     }
 
     private void updateColor(float x, float y) {

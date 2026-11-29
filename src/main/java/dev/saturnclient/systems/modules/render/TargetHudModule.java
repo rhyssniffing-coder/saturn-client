@@ -7,6 +7,7 @@ import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.ThemeColors;
@@ -25,7 +26,6 @@ import net.minecraft.world.phys.EntityHitResult;
 import java.util.Locale;
 
 public final class TargetHudModule extends Module implements PlacedHudElement {
-    private static final int TRACK = 0xFF252529;
     private static final float MIN_WIDTH = 172;
     private static final float HEAD_SIZE = 36;
     private static final float HEAD_PANEL_WIDTH = 52;
@@ -37,7 +37,6 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
     private static final float HEALTH_SIZE = 11;
     private static final float DAMAGE_DURATION = 0.35f;
     private static final float TRAIL_HOLD = 0.3f;
-    private static final int DAMAGE_COLOR = 0xFFFF5252;
     private final SecondsSetting holdTime = addSetting(new SecondsSetting("Hold time", 10, 50));
     private AbstractClientPlayer heldTarget;
     private long lastSeen;
@@ -176,11 +175,12 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
                 HEAD_PANEL_WIDTH, ThemeColors.hudHeader(), edges);
         float headX = (HEAD_PANEL_WIDTH - HEAD_SIZE) / 2;
         float headY = (HEIGHT - HEAD_SIZE) / 2;
+        SaturnStyle.orbit(renderer, headX + HEAD_SIZE / 2, headY + HEAD_SIZE / 2, HEAD_SIZE * 0.42f);
         float hurt = 1 - FrameClock.smoothStep(Math.clamp(damageAge / DAMAGE_DURATION, 0, 1));
         float shake = 1 - Math.clamp(damageAge / 0.24f, 0, 1);
         float headOffset = (float) Math.sin(damageAge * 75) * 1.5f * shake * shake;
         float headOffsetY = (float) Math.sin(damageAge * 95) * 0.8f * shake * shake;
-        int headColor = ARGB.srgbLerp(hurt, 0xFFFFFFFF, 0xFFFF7070);
+        int headColor = ARGB.srgbLerp(hurt, SaturnStyle.text(), SaturnStyle.danger());
         var skin = player.getSkin().body().texturePath();
         renderer.textures.roundedRegion(skin, headX + headOffset, headY + headOffsetY, HEAD_SIZE, HEAD_SIZE, headRadius,
                 8f / 64, 8f / 64, 16f / 64, 16f / 64, headColor);
@@ -191,7 +191,7 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
         float nameHeight = renderer.text.lineHeight(FONT_SIZE);
         float nameY = 5;
         try (var clip = renderer.clips.push(contentX, nameY - 1, contentWidth, nameHeight + 2)) {
-            renderer.text.draw(name, contentX, nameY, FONT_SIZE, 0xFFFFFFFF);
+            renderer.text.draw(name, contentX, nameY, FONT_SIZE, SaturnStyle.text());
         }
         float barY = HEIGHT - BAR_INSET - HEALTH_BAR_HEIGHT;
         float barWidth = width - contentX - BAR_INSET;
@@ -202,26 +202,26 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
         float pulsingHeartSize = heartSize * (1 + 0.4f * beat * beat * (1 - beatProgress));
         float heartOffset = (pulsingHeartSize - heartSize) / 2;
         renderer.textures.icon(SaturnClient.id("icons/hud/heart.png"), contentX - heartOffset, heartY - heartOffset,
-                pulsingHeartSize, AccentWave.text(DAMAGE_COLOR, 1 - hurt));
+                pulsingHeartSize, AccentWave.text(SaturnStyle.danger(), 1 - hurt));
         float displayedHealth = Math.round(health * player.getMaxHealth() * 10) / 10f;
         String healthText = displayedHealth == Math.round(displayedHealth)
                 ? Integer.toString(Math.round(displayedHealth)) : String.format(Locale.ROOT, "%.1f", displayedHealth);
         healthDigits.update(renderer, healthText, delta);
         healthDigits.draw(renderer, contentX + heartSize + 4,
-                heartY + (heartSize - renderer.text.lineHeight(HEALTH_SIZE)) / 2, (glyphX, glyphY) -> 0xFFE0E0E4);
+                heartY + (heartSize - renderer.text.lineHeight(HEALTH_SIZE)) / 2, (glyphX, glyphY) -> SaturnStyle.text());
         if (health < 1) {
             renderer.sdf.roundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3,
-                    TRACK);
+                    SaturnStyle.track());
         }
         float filled = barWidth * health;
         float trailingFilled = barWidth * trailingHealth;
         if (trailingFilled > filled + 0.1f) {
-            renderer.sdf.clippedRoundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3, DAMAGE_COLOR,
+            renderer.sdf.clippedRoundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3, SaturnStyle.danger(),
                     contentX + filled, barY - 1, contentX + trailingFilled + (trailingHealth >= 1 ? 1 : 0),
                     barY + HEALTH_BAR_HEIGHT + 1);
         }
         if (filled > 0) {
-            renderer.sdf.clippedRoundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3, ThemeColors.primary(),
+            renderer.sdf.clippedRoundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3, SaturnStyle.good(),
                     contentX - 1, barY - 1, contentX + filled + (health >= 1 ? 1 : 0), barY + HEALTH_BAR_HEIGHT + 1);
         }
     }

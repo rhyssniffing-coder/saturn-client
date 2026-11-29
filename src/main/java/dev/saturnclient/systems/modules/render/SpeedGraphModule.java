@@ -7,6 +7,7 @@ import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SdfPipeline;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
@@ -23,7 +24,6 @@ import net.minecraft.client.player.LocalPlayer;
 
 import java.util.Arrays;
 import java.util.Locale;
-import net.minecraft.util.ARGB;
 
 public final class SpeedGraphModule extends Module implements PlacedHudElement {
     private static final int SAMPLES = 100;
@@ -107,13 +107,15 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
                 renderer.opacity(reveal);
                 int edges = placement.touchedEdges();
                 renderer.blur.frostedGlassWithHeader(renderer, Glass.HUD, x, y, WIDTH, HEIGHT, RADIUS, ThemeColors.hudPanel(), HEADER_HEIGHT,
-                        ThemeColors.hudHeader(), edges);
-                int accent = ThemeColors.primary();
+                        SaturnStyle.panelHeader(), edges);
+                int accent = SaturnStyle.accent();
+                SaturnStyle.orbit(renderer, x + PADDING + ICON_SIZE / 2,
+                        y + (HEADER_HEIGHT - ICON_SIZE) / 2 + ICON_SIZE / 2, ICON_SIZE * 0.28f);
                 renderer.textures.icon(SaturnClient.id("icons/hud/flash.png"), x + PADDING,
                         y + (HEADER_HEIGHT - ICON_SIZE) / 2, ICON_SIZE, AccentWave.text());
                 var title = renderer.text.withFont(TextRenderer.Font.INTER_MEDIUM);
                 title.draw("Speed", x + PADDING + ICON_SIZE + ICON_GAP,
-                        y + (HEADER_HEIGHT - title.lineHeight(15)) / 2, 15, ThemeColors.text());
+                        y + (HEADER_HEIGHT - title.lineHeight(15)) / 2, 15, SaturnStyle.text());
                 long now = System.nanoTime();
                 if (now >= nextValueUpdate) {
                     valueText = String.format(Locale.ROOT, "%.2f bps", Math.max(0, displayed));
@@ -121,7 +123,7 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
                 }
                 valueDigits.update(renderer, valueText, delta);
                 valueDigits.draw(renderer, x + WIDTH - PADDING - valueDigits.width(),
-                        y + (HEADER_HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2, (glyphX, glyphY) -> ThemeColors.text());
+                        y + (HEADER_HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2, (glyphX, glyphY) -> SaturnStyle.text());
                 drawGraph(renderer, x, y, x, y + HEADER_HEIGHT, WIDTH, GRAPH_HEIGHT, partial, top, accent, edges);
             }
         } finally {
@@ -135,7 +137,7 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
         float step = width / (SAMPLES - 2);
         float bottom = top + height;
         float right = left + width;
-        int fill = ARGB.color(0x80, accent);
+        int fill = SaturnStyle.alpha(accent, 0x80);
         float latest = count - 2 + partial;
         int first = (int) Math.max(0, Math.floor(latest - width / step));
         int whole = (int) Math.floor(latest);

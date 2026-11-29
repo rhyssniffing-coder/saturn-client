@@ -6,6 +6,7 @@ import dev.saturnclient.gui.screens.HudEditorScreen;
 import dev.saturnclient.renderer.BlurRenderer;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.hud.HudOrder;
+import dev.saturnclient.systems.modules.client.StreamProofModule;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -43,7 +44,7 @@ public abstract class GuiModuleListMixin {
             target = "Lnet/minecraft/client/gui/Hud;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
             shift = At.Shift.AFTER))
     private void saturn$moduleList(CallbackInfo ci) {
-        if (minecraft.player == null || minecraft.level == null) return;
+        if (minecraft.player == null || minecraft.level == null || StreamProofModule.hideHud()) return;
         var window = minecraft.getWindow();
         var graphics = new GuiGraphicsExtractor(minecraft, guiRenderState,
                 (int) minecraft.mouseHandler.getScaledXPos(window), (int) minecraft.mouseHandler.getScaledYPos(window));

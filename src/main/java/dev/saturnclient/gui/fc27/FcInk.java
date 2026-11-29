@@ -9,11 +9,6 @@ import dev.saturnclient.renderer.Renderer2D;
 
 /** Drawing helpers that map FC27's primitives onto Saturn Client's renderer. */
 final class FcInk {
-    static final int WHITE = 0xfff5f5f7;
-    static final int MUTED = 0xff8f9598;
-    static final int OLIVE = 0xff32e991;
-    static final int CYAN = 0xff00d8e2;
-
     private Renderer2D renderer;
 
     void begin(Renderer2D renderer) {

@@ -6,6 +6,7 @@ import dev.saturnclient.events.PacketSentEvent;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.systems.hud.PlacedHudElement;
@@ -21,7 +22,6 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.util.Mth;
-import net.minecraft.util.ARGB;
 
 
 public final class KeystrokesModule extends Module implements PlacedHudElement {
@@ -171,8 +171,8 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
     private void drawKey(Renderer2D renderer, String label, float x, float y, float width, float height, float size, int key) {
         float amount = Math.clamp(keys[key].value(), 0, 1);
         renderer.blur.hudGlass(renderer, x, y, width, height, KEY_RADIUS, ThemeColors.hudPanel());
-        renderer.sdf.roundedRect(x, y, width, height, KEY_RADIUS, ARGB.color(amount, ThemeColors.primary()));
-        renderer.text.centeredInBox(label, x, y, width, height, size, ThemeColors.text());
+        renderer.sdf.roundedRect(x, y, width, height, KEY_RADIUS, SaturnStyle.alpha(SaturnStyle.accent(), amount));
+        renderer.text.centeredInBox(label, x, y, width, height, size, SaturnStyle.text());
     }
 
     private void updateTrail(float delta) {
@@ -189,7 +189,7 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
         renderer.blur.hudGlass(renderer, x, y, KEY_SIZE, KEY_SIZE, KEY_RADIUS, ThemeColors.hudPanel());
         float center = KEY_SIZE / 2;
         float range = center - DOT_SIZE / 2 - 3;
-        int color = ThemeColors.primary();
+        int color = SaturnStyle.ring();
         float length = 0;
         for (int i = 1; i < trailCount; i++) {
             int a = Math.floorMod(trailHead - trailCount + i - 1, TRAIL_SAMPLES);
@@ -216,7 +216,7 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
                     float fade = FrameClock.smoothStep(life);
                     float size = DOT_SIZE * (0.45f + 0.55f * fade);
                     drawDot(renderer, x + center + Mth.lerp(f, ax, bx), y + center + Mth.lerp(f, ay, by), size,
-                            ARGB.color(Math.clamp(fade * TRAIL_STRENGTH * (step / TRAIL_STEP), 0, 1), color));
+                            SaturnStyle.alpha(color, Math.clamp(fade * TRAIL_STRENGTH * (step / TRAIL_STEP), 0, 1)));
                 }
                 t += step;
             }

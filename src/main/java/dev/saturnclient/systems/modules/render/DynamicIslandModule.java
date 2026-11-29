@@ -9,11 +9,13 @@ import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
+import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.utils.hud.HudPlacement;
@@ -40,7 +42,6 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
     private static final float BAR_RADIUS = RADIUS - BAR_INSET;
     private static final float BAR_HEIGHT = BAR_RADIUS * 2;
     private static final float BAR_TOP = EXPANDED_HEIGHT - BAR_INSET - BAR_HEIGHT;
-    private static final int BAR_TRACK = 0xFF38383D;
     private static final float COUNTER_SPEED = 1000;
     private static final long FINISHED_LINGER = 150_000_000L;
     private static final long DURATION = 1_000_000_000L;
@@ -153,6 +154,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
 
     @Override
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
+        if (StreamProofModule.hideNotifications()) return;
         if (!super.isEnabled()) setEnabled(true);
         draw(client, graphics);
     }
@@ -250,8 +252,9 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
             float baseline = titleTop + title.ascent(FONT_SIZE);
             float logoX = x + PADDING;
             float logoY = baseline - LOGO_HEIGHT;
+            SaturnStyle.orbit(renderer, logoX + logoWidth / 2, logoY + LOGO_HEIGHT / 2, LOGO_HEIGHT * 0.38f);
             renderer.textures.iconRegion(LOGO, logoX, logoY, logoWidth, LOGO_HEIGHT,
-                    LOGO_U0, LOGO_V0, LOGO_U1, LOGO_V1, ThemeColors.primary());
+                    LOGO_U0, LOGO_V0, LOGO_U1, LOGO_V1, SaturnStyle.accent());
 
             float left = x + contentLeft;
             float right = x + panelWidth - PADDING;
@@ -263,14 +266,14 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
                     renderer.opacity(opacity * base);
                     var notice = layer.notice;
                     if (notice == null) {
-                        title.draw(BRAND_TEXT, left, titleTop + shift, FONT_SIZE, ThemeColors.text());
+                        title.draw(BRAND_TEXT, left, titleTop + shift, FONT_SIZE, SaturnStyle.text());
                         continue;
                     }
-                    title.draw(notice.title, left, titleTop + shift, FONT_SIZE, ThemeColors.text());
+                    title.draw(notice.title, left, titleTop + shift, FONT_SIZE, SaturnStyle.text());
                     if (notice.timed) {
-                        notice.digits.drawRight(renderer, right, textTop + shift, (glyphX, glyphY) -> ThemeColors.text());
+                        notice.digits.drawRight(renderer, right, textTop + shift, (glyphX, glyphY) -> SaturnStyle.text());
                     } else {
-                        int color = ThemeColors.primary();
+                        int color = SaturnStyle.accent();
                         float detailWidth = renderer.text.measure(notice.detail, FONT_SIZE).width();
                         renderer.text.drawColored(notice.detail, right - detailWidth, textTop + shift, FONT_SIZE,
                                 AccentWave.text(color, notice.accent ? 1 : 0));
@@ -287,11 +290,11 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
                     if (notice == null || !notice.timed || opacity <= 0.001f) continue;
                     renderer.opacity(opacity * base);
                     float barY = y + BAR_TOP + (1 - expanded) * -4;
-                    renderer.sdf.roundedRect(trackX, barY, trackWidth, BAR_HEIGHT, BAR_RADIUS, BAR_TRACK);
+                    renderer.sdf.roundedRect(trackX, barY, trackWidth, BAR_HEIGHT, BAR_RADIUS, SaturnStyle.track());
                     float progress = Math.clamp(notice.progress.value(), 0, 1);
                     float fill = trackWidth * progress;
                     if (fill > 0.5f) {
-                        renderer.sdf.clippedRoundedRect(trackX, barY, trackWidth, BAR_HEIGHT, BAR_RADIUS, ThemeColors.primary(),
+                        renderer.sdf.clippedRoundedRect(trackX, barY, trackWidth, BAR_HEIGHT, BAR_RADIUS, SaturnStyle.ring(),
                                 trackX - 1, barY - 1, trackX + fill + (progress >= 1 ? 1 : 0), barY + BAR_HEIGHT + 1);
                     }
                 }

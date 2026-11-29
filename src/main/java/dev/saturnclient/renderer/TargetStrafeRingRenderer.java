@@ -21,7 +21,8 @@ public final class TargetStrafeRingRenderer {
         var center = target.getPosition(state.worldPartialTicks).subtract(state.cameraRenderState.pos).add(0, 0.035, 0);
         float radius = module.orbitRadius();
         float halfWidth = Math.clamp(radius * 0.008f, 0.012f, 0.035f);
-        int primary = ThemeColors.primary();
+        int orbitColor = SaturnStyle.mix(SaturnStyle.accent(), SaturnStyle.ring(), 0.6f);
+        int color = SaturnStyle.alpha(orbitColor, 0xE6);
         collector.submitCustomGeometry(pose, RenderTypes.debugQuads(), (transform, vertices) -> {
             for (int i = 0; i < SEGMENTS; i++) {
                 for (int corner = 0; corner < 4; corner++) {
@@ -29,7 +30,7 @@ public final class TargetStrafeRingRenderer {
                     double angle = index * Math.PI * 2 / SEGMENTS;
                     float edge = radius + (corner == 0 || corner == 3 ? -halfWidth : halfWidth);
                     vertices.addVertex(transform.pose(), (float) (center.x + Math.cos(angle) * edge),
-                            (float) center.y, (float) (center.z + Math.sin(angle) * edge)).setColor(primary);
+                            (float) center.y, (float) (center.z + Math.sin(angle) * edge)).setColor(color);
                 }
             }
         });

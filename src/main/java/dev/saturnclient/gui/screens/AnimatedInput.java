@@ -1,12 +1,12 @@
 package dev.saturnclient.gui.screens;
 
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import net.minecraft.client.gui.components.EditBox;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.util.ARGB;
 
 final class AnimatedInput {
     private final List<Glyph> glyphs = new ArrayList<>();
@@ -74,7 +74,7 @@ final class AnimatedInput {
             float presence = placeholderMotion.update(value.isEmpty() && !focused ? 1 : 0, 18, delta);
             if (presence > 0.001f) {
                 renderer.opacity(baseOpacity * presence);
-                label(renderer, placeholder, x + 1, centerY - 2 * (1 - presence), ClickGuiStyle.muted());
+                label(renderer, placeholder, x + 1, centerY - 2 * (1 - presence), SaturnStyle.muted());
                 renderer.opacity(baseOpacity);
             }
             int cursor = input.getCursorPosition();
@@ -105,7 +105,7 @@ final class AnimatedInput {
             if (selectionAlpha > 0.001f) {
                 renderer.opacity(baseOpacity * selectionAlpha);
                 renderer.sdf.roundedRect(x + 1 + selectionStart.value() - offset, centerY - 9,
-                        Math.max(0, selectionEnd.value() - selectionStart.value()), 18, 3, ARGB.color(0x50, accent));
+                        Math.max(0, selectionEnd.value() - selectionStart.value()), 18, 3, SaturnStyle.accentSoft());
                 renderer.opacity(baseOpacity);
             }
             int index = 0;
@@ -114,13 +114,13 @@ final class AnimatedInput {
                 float visible = glyph.presence.update(1, 20, delta);
                 float rise = glyph.y.update(0, 20, delta);
                 renderer.opacity(baseOpacity * visible);
-                int color = colors != null && index < colors.length ? colors[index] : ClickGuiStyle.text();
+                int color = colors != null && index < colors.length ? colors[index] : SaturnStyle.text();
                 label(renderer, glyph.text, x + 1 + glyph.x - offset, centerY + rise, color);
                 index += glyph.text.length();
             }
             if (!ghost.isEmpty() && cursor == value.length()) {
                 renderer.opacity(baseOpacity);
-                label(renderer, ghost, x + 1 + positionOf(cursor) - offset, centerY, ClickGuiStyle.muted());
+                label(renderer, ghost, x + 1 + positionOf(cursor) - offset, centerY, SaturnStyle.muted());
             }
             for (var iterator = removed.iterator(); iterator.hasNext();) {
                 Glyph glyph = iterator.next();
@@ -131,7 +131,7 @@ final class AnimatedInput {
                 }
                 float rise = glyph.y.update(-4, 20, delta);
                 renderer.opacity(baseOpacity * visible);
-                label(renderer, glyph.text, x + 1 + glyph.x - offset, centerY + rise, ClickGuiStyle.text());
+                label(renderer, glyph.text, x + 1 + glyph.x - offset, centerY + rise, SaturnStyle.text());
             }
             renderer.opacity(baseOpacity);
             float cursorX = caretPosition.update(Math.clamp(caret - offset, 0, Math.max(0, width - 2)), 26, 1, delta);
@@ -140,7 +140,7 @@ final class AnimatedInput {
                 float idle = Math.max(0, (System.nanoTime() - editedAt) * 1e-9f - 0.5f);
                 float blink = 0.65f + 0.35f * (float) Math.cos(idle * Math.PI * 2);
                 renderer.opacity(baseOpacity * blink * cursorAlpha);
-                renderer.sdf.roundedRect(x + 1 + cursorX, centerY - 7, 1, 14, 0.5f, accent);
+                renderer.sdf.roundedRect(x + 1 + cursorX, centerY - 7, 1, 14, 0.5f, SaturnStyle.accent());
             }
         } finally {
             renderer.opacity(baseOpacity);

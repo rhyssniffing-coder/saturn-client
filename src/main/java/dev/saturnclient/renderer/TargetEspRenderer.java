@@ -30,7 +30,6 @@ import org.joml.Vector3f;
 import java.util.Optional;
 
 public final class TargetEspRenderer {
-    private static final int HURT_COLOR = 0xFFFF5252;
     private static final Identifier CROSSHAIR = SaturnClient.id("icons/hud/crosshair.png");
     private static final RenderType CROSSHAIR_RENDER_TYPE = RenderType.create("saturn_target_crosshair",
             RenderSetup.builder(RenderPipeline.builder()
@@ -78,7 +77,7 @@ public final class TargetEspRenderer {
         var center = target.getPosition(state.worldPartialTicks)
                 .add(0, target.getBbHeight() * 0.55, 0).subtract(state.cameraRenderState.pos);
         double time = snapshot.time();
-        int color = hurtColor(target, ThemeColors.primary(), state.worldPartialTicks);
+        int color = hurtColor(target, SaturnStyle.accent(), state.worldPartialTicks);
         if (snapshot.mode().equals("Crosshair")) {
             crosshair(snapshot, pose, state, collector, center, time, color);
             return;
@@ -109,7 +108,7 @@ public final class TargetEspRenderer {
                     glow(vertices, transform.pose(), position, right, up, particleSize, color, alpha);
                     if (index == 0) {
                         glow(vertices, transform.pose(), position, right, up, particleSize * 0.45f,
-                                ARGB.srgbLerp(0.55f, color, 0xFFFFFFFF), snapshot.opacity() * 0.8f);
+                                ARGB.srgbLerp(0.55f, color, SaturnStyle.ring()), snapshot.opacity() * 0.8f);
                     }
                 }
             }
@@ -124,7 +123,7 @@ public final class TargetEspRenderer {
             pose.rotate(state.cameraRenderState.orientation);
             pose.rotateDegrees(Axis.ZP, (float) (180 * (1 - Math.cos(time * 1.6))));
             float halfSize = snapshot.size() * (0.9f + snapshot.opacity() * 0.1f) * 0.5f;
-            int tint = ARGB.multiplyAlpha(color, snapshot.opacity());
+            int tint = ARGB.multiplyAlpha(ARGB.srgbLerp(0.35f, color, SaturnStyle.ring()), snapshot.opacity());
             collector.submitCustomGeometry(pose, CROSSHAIR_RENDER_TYPE, (transform, vertices) -> {
                 texturedVertex(vertices, transform.pose(), -halfSize, halfSize, 0, 0, tint);
                 texturedVertex(vertices, transform.pose(), -halfSize, -halfSize, 0, 1, tint);
@@ -165,7 +164,8 @@ public final class TargetEspRenderer {
                     ringVertex(vertices, matrix, base, radius, second, nearY, nearColor);
                 }
             }
-            ribbon(vertices, matrix, base, y, radius, RING_WIDTH * scale, ARGB.multiplyAlpha(color, opacity));
+            int ribbonColor = ARGB.srgbLerp(0.5f, color, SaturnStyle.ring());
+            ribbon(vertices, matrix, base, y, radius, RING_WIDTH * scale, ARGB.multiplyAlpha(ribbonColor, opacity));
         });
     }
 
@@ -209,7 +209,7 @@ public final class TargetEspRenderer {
     public static int hurtColor(Entity target, int color, float partialTicks) {
         if (!(target instanceof LivingEntity living) || living.hurtTime <= 0 || living.hurtDuration <= 0) return color;
         float hurt = Math.clamp((living.hurtTime - partialTicks) / living.hurtDuration, 0, 1);
-        return ARGB.srgbLerp(hurt, color, HURT_COLOR);
+        return ARGB.srgbLerp(hurt, color, SaturnStyle.danger());
     }
 
     private static void texturedVertex(VertexConsumer vertices, Matrix4f matrix, float x, float y,
@@ -237,7 +237,7 @@ public final class TargetEspRenderer {
 
     private static int glowColor(int color, float distance, float alpha) {
         float falloff = (float) ((Math.exp(-5 * distance * distance) - Math.exp(-5)) / (1 - Math.exp(-5)));
-        int tint = ARGB.srgbLerp((1 - distance) * 0.3f, color, 0xFFFFFFFF);
+        int tint = ARGB.srgbLerp((1 - distance) * 0.3f, color, SaturnStyle.text());
         return ARGB.multiplyAlpha(tint, alpha * falloff);
     }
 

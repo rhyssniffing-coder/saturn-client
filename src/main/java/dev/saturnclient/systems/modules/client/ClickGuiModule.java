@@ -2,8 +2,8 @@ package dev.saturnclient.systems.modules.client;
 
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.gui.fc27.FcScreen;
-import dev.saturnclient.gui.screens.ClickGuiScreen;
 import dev.saturnclient.gui.screens.HudEditorScreen;
+import dev.saturnclient.gui.screens.OgModernScreen;
 import dev.saturnclient.renderer.Theme;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.ModeSetting;
@@ -39,7 +39,7 @@ public class ClickGuiModule extends Module {
             OG_MENU, MODERN_MENU));
     private final BooleanSetting menuBackground = addSetting(new BooleanSetting("MenuBackground", false));
     private final FcScreen modernScreen;
-    private final ClickGuiScreen ogScreen;
+    private final OgModernScreen ogScreen;
     private final ModuleManager manager;
     private boolean returning;
     private boolean switchingStyle;
@@ -48,7 +48,8 @@ public class ClickGuiModule extends Module {
         super("ClickGUI", "Opens the Saturn Client menu to browse, configure, toggle, and search modules.", Category.CLIENT);
         this.manager = manager;
         modernScreen = new FcScreen(manager, this);
-        ogScreen = new ClickGuiScreen(manager, this, this::accentColor);
+        ogScreen = new OgModernScreen(manager, this);
+        StreamProofModule.setCloseGuiHandler(this::closeFromStreamProof);
         bind().bind(InputConstants.KEY_RSHIFT);
     }
 
@@ -63,6 +64,10 @@ public class ClickGuiModule extends Module {
     }
 
     public void openHudEditor() {
+        if (StreamProofModule.hideGui()) {
+            StreamProofModule.requestCloseGui();
+            return;
+        }
         var gui = Minecraft.getInstance().gui;
         var current = gui.screen();
         if (current == modernScreen) {
@@ -77,6 +82,10 @@ public class ClickGuiModule extends Module {
 
     @Override
     protected void onEnable() {
+        if (StreamProofModule.hideGui()) {
+            setEnabled(false);
+            return;
+        }
         var gui = Minecraft.getInstance().gui;
         var current = gui.screen();
         if (current instanceof HudEditorScreen editor && !returning) {
@@ -99,7 +108,7 @@ public class ClickGuiModule extends Module {
             modern.returnTo(behind);
             modern.cleanViewBackground(behind);
             if (carry) modern.carryWindow();
-        } else if (target instanceof ClickGuiScreen og) {
+        } else if (target instanceof OgModernScreen og) {
             og.returnTo(behind);
             og.cleanViewBackground(behind);
             if (carry) og.carryWindow();
@@ -108,7 +117,7 @@ public class ClickGuiModule extends Module {
 
     private static boolean reopen(Screen screen) {
         return screen instanceof FcScreen modern ? modern.reopen()
-                : screen instanceof ClickGuiScreen og && og.reopen();
+                : screen instanceof OgModernScreen og && og.reopen();
     }
 
     public boolean canOpenOver(Screen current) {
@@ -130,6 +139,18 @@ public class ClickGuiModule extends Module {
         }
         if (ogScreen.isOpen() && gui.screen() == ogScreen) {
             ogScreen.onClose();
+        }
+    }
+
+    private void closeFromStreamProof() {
+        var gui = Minecraft.getInstance().gui;
+        Screen current = gui.screen();
+        if (current == modernScreen && modernScreen.isOpen()) {
+            modernScreen.closeNow();
+        } else if (current == ogScreen && ogScreen.isOpen()) {
+            ogScreen.closeNow();
+        } else if (current instanceof HudEditorScreen editor) {
+            editor.exit();
         }
     }
 
@@ -159,11 +180,11 @@ public class ClickGuiModule extends Module {
         }
         var gui = Minecraft.getInstance().gui;
         var current = gui.screen();
-        boolean fromMenu = current instanceof FcScreen || current instanceof ClickGuiScreen;
+        boolean fromMenu = current instanceof FcScreen || current instanceof OgModernScreen;
         Screen behind = null;
         if (current instanceof FcScreen modern) {
             behind = modern.returnTo();
-        } else if (current instanceof ClickGuiScreen og) {
+        } else if (current instanceof OgModernScreen og) {
             behind = og.returnTo();
         }
         menuStyle.cycle();
@@ -178,7 +199,7 @@ public class ClickGuiModule extends Module {
         try {
             if (current instanceof FcScreen modern) {
                 modern.closeNow();
-            } else if (current instanceof ClickGuiScreen og) {
+            } else if (current instanceof OgModernScreen og) {
                 og.closeNow();
             }
             prepare(target, behind, false);
@@ -221,7 +242,7 @@ public class ClickGuiModule extends Module {
         if (current instanceof FcScreen modern) {
             return modern.isBinding();
         }
-        if (current instanceof ClickGuiScreen og) {
+        if (current instanceof OgModernScreen og) {
             return og.isBinding();
         }
         return HudEditorScreen.isBinding();
@@ -232,7 +253,7 @@ public class ClickGuiModule extends Module {
         if (current instanceof FcScreen modern) {
             return modern.isTyping();
         }
-        if (current instanceof ClickGuiScreen og) {
+        if (current instanceof OgModernScreen og) {
             return og.isTyping();
         }
         return HudEditorScreen.isTyping();
@@ -240,7 +261,7 @@ public class ClickGuiModule extends Module {
 
     private static Screen currentMenuScreen() {
         Screen current = Minecraft.getInstance().gui.screen();
-        return current instanceof FcScreen || current instanceof ClickGuiScreen ? current : null;
+        return current instanceof FcScreen || current instanceof OgModernScreen ? current : null;
     }
 
     public void tickAnimations() {

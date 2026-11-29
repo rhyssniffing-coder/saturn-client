@@ -8,6 +8,7 @@ import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.mixin.EntityEventPacketAccessor;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
@@ -18,7 +19,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Matrix3x2fStack;
@@ -34,7 +34,6 @@ public final class BrutalModule extends Module {
     private static final float FLASH_ALPHA = 0.45f;
     private static final float COUNTER_HEIGHT = 0.3f;
     private static final float COUNTER_MARGIN = 0.03f;
-    private static final int BLOOD = 0xFFE00000;
     private static int kills;
 
     private final IntSetting size = addSetting(new IntSetting("Logo size", 45, 10, 100));
@@ -91,8 +90,9 @@ public final class BrutalModule extends Module {
         try (var renderer = new Renderer2D(graphics, TextRenderer.Font.INTER_MEDIUM)) {
             float flash = 1 - FrameClock.smoothStep(Math.min(sinceKill / FLASH_TIME, 1));
             if (flash > 0) {
-                renderer.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(),
-                        ARGB.color(Math.round(255 * FLASH_ALPHA * flash), BLOOD));
+                int flashColor = SaturnStyle.alpha(SaturnStyle.mix(SaturnStyle.danger(), SaturnStyle.panelInset(), 0.7f),
+                        Math.round(255 * FLASH_ALPHA * flash));
+                renderer.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), flashColor);
             }
             float logoSize = graphics.guiHeight() * size.get() / 100f;
             if (opacity.get() > 0 && logoSize > 0) {
@@ -101,7 +101,7 @@ public final class BrutalModule extends Module {
                     pose.translate(centerX, centerY);
                     pose.rotate((float) Math.toRadians(angle));
                     renderer.textures.icon(LOGO, -logoSize / 2, -logoSize / 2, logoSize,
-                            ARGB.color(Math.round(255 * opacity.get() / 100f), BLOOD));
+                            SaturnStyle.alpha(SaturnStyle.ring(), Math.round(255 * opacity.get() / 100f)));
                 } finally {
                     pose.popMatrix();
                 }
@@ -122,8 +122,8 @@ public final class BrutalModule extends Module {
         try {
             pose.translate(left, centerY);
             pose.scale(scale);
-            renderer.text.draw(text, shadow, -lineHeight / 2 + shadow, size, 0x99000000);
-            renderer.text.draw(text, 0, -lineHeight / 2, size, BLOOD);
+            renderer.text.draw(text, shadow, -lineHeight / 2 + shadow, size, SaturnStyle.alpha(0x000000, 0x99));
+            renderer.text.draw(text, 0, -lineHeight / 2, size, SaturnStyle.danger());
         } finally {
             pose.popMatrix();
         }

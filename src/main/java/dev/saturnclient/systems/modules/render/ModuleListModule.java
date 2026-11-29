@@ -5,6 +5,7 @@ import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.BlurRenderer;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.renderer.ThemeColors;
@@ -202,8 +203,8 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
             for (var released : releasedRows) {
                 visibleRows.add(released);
             }
-            int primary = ThemeColors.primary();
-            int secondary = ThemeColors.secondary();
+            int primary = SaturnStyle.accent();
+            int secondary = SaturnStyle.secondary();
             float phase = ThemeColors.wavePhase();
             float seam = 1f / Math.max(Math.abs(pose.m11()) * client.getWindow().getGuiScale(), 0.0001f);
             var drawOrder = new ArrayList<Integer>(total);
@@ -236,7 +237,7 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
                     float suffixX = left ? textX : textX + row.nameWidth();
                     renderer.text.drawColored(row.name(), nameX, textY, FONT_SIZE,
                             (glyphX, glyphY) -> ThemeColors.wave(primary, secondary, glyphY - originY, phase));
-                    renderer.text.draw(row.suffix(), suffixX, textY, FONT_SIZE, 0xFFB8B7BE);
+                    renderer.text.draw(row.suffix(), suffixX, textY, FONT_SIZE, SaturnStyle.muted());
                 }
             }
             if (border.get()) drawBorder(renderer, visibleRows.subList(0, count), originY, primary, secondary, phase);

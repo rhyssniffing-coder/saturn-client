@@ -7,6 +7,7 @@ import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.renderer.ThemeColors;
@@ -42,7 +43,6 @@ public final class EffectsModule extends Module implements PlacedHudElement {
     private static final float FONT_SIZE = 13;
     private static final float TITLE_SIZE = 15;
     private static final float CORNER_RADIUS = 10;
-    private static final int MUTED_TEXT = 0xFFB8B7BE;
     private final HudPlacement placement = new HudPlacement(1, 0.35f, false).withCenterSnap();
     private final SpringAnimation visibility = new SpringAnimation();
     private final SpringAnimation widthMotion = new SpringAnimation();
@@ -138,12 +138,14 @@ public final class EffectsModule extends Module implements PlacedHudElement {
             HudPopAnimation.pop(pose, reveal, x, y, width, height, placement.touchedEdges());
             int edges = placement.touchedEdges();
             renderer.blur.frostedGlassWithHeader(renderer, Glass.HUD, x, y, width, height, CORNER_RADIUS,
-                    ThemeColors.hudPanel(), HEADER_HEIGHT, ThemeColors.hudHeader(), edges);
+                    ThemeColors.hudPanel(), HEADER_HEIGHT, SaturnStyle.panelHeader(), edges);
             try (var panelClip = renderer.clips.push(x, y, width, height)) {
+                SaturnStyle.orbit(renderer, x + PADDING + ICON_SIZE / 2,
+                        y + (HEADER_HEIGHT - ICON_SIZE) / 2 + ICON_SIZE / 2, ICON_SIZE * 0.28f);
                 renderer.textures.icon(SaturnClient.id("icons/hud/effect.png"), x + PADDING,
                         y + (HEADER_HEIGHT - ICON_SIZE) / 2, ICON_SIZE, AccentWave.text());
                 title.draw("Effects", x + PADDING + ICON_SIZE + ICON_GAP,
-                        y + (HEADER_HEIGHT - title.lineHeight(TITLE_SIZE)) / 2, TITLE_SIZE, ThemeColors.text());
+                        y + (HEADER_HEIGHT - title.lineHeight(TITLE_SIZE)) / 2, TITLE_SIZE, SaturnStyle.text());
 
                 float rowY = y + HEADER_HEIGHT + listPadding;
                 for (var animation : rows) {
@@ -165,7 +167,8 @@ public final class EffectsModule extends Module implements PlacedHudElement {
                         }
                         try {
                             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(row.effect().getEffect()),
-                                    0, 0, (int) ICON_SIZE, (int) ICON_SIZE, Math.round(opacity * reveal * 255) << 24 | 0xFFFFFF);
+                                    0, 0, (int) ICON_SIZE, (int) ICON_SIZE,
+                                    SaturnStyle.alpha(SaturnStyle.text(), Math.round(opacity * reveal * 255)));
                         } finally {
                             pose.popMatrix();
                         }
@@ -177,13 +180,13 @@ public final class EffectsModule extends Module implements PlacedHudElement {
                         float nameX = x + PADDING + ICON_SIZE + ICON_GAP;
                         try (var nameClip = renderer.clips.push(nameX, rowY, Math.max(1, nameWidth), rowHeight)) {
                             renderer.text.centeredInBox(row.name(), nameX,
-                                    contentY, nameTextWidth, ROW_HEIGHT, nameSize, ThemeColors.text());
+                                    contentY, nameTextWidth, ROW_HEIGHT, nameSize, SaturnStyle.text());
                         }
                         float timerRight = x + width - PADDING;
                         try (var timerClip = renderer.clips.push(timerRight - timerColumnWidth, rowY, timerColumnWidth, rowHeight)) {
                             animation.timer.update(renderer, row.timer(), delta);
                             animation.timer.drawRight(renderer, timerRight,
-                                    renderer.text.topInBox(contentY, ROW_HEIGHT, FONT_SIZE), (glyphX, glyphY) -> MUTED_TEXT);
+                                    renderer.text.topInBox(contentY, ROW_HEIGHT, FONT_SIZE), (glyphX, glyphY) -> SaturnStyle.muted());
                         }
                     }
                     rowY += rowHeight;

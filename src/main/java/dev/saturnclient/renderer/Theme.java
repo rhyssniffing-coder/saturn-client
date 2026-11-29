@@ -9,8 +9,8 @@ public enum Theme {
     CANDY("Candy", 0xFFFF2D95, 0xFFFF6A13),
     FROST("Frost", 0xFF7DD3FC, 0xFF1D4ED8);
 
-    private static final int BASE = 0xFF101010;
-    private static final int TEXT = 0xFFF2F1F5;
+    private static final int BASE = 0xFF0B0812;
+    private static final int TEXT = 0xFFF6F2FF;
 
     public final String title;
     public final int primary;
@@ -34,7 +34,7 @@ public enum Theme {
         raised = layer(base, text, 0.18f);
         disabled = layer(base, text, 0.4f);
         muted = layer(base, text, 0.7f);
-        hudPanel = base & 0xFFFFFF | 0xDC000000;
+        hudPanel = base & 0xFFFFFF | 0xF2000000;
         hudHeader = layer(base, text, 0.04f);
     }
 

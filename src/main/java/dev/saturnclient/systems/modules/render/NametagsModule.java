@@ -7,7 +7,7 @@ import dev.saturnclient.renderer.DistanceScale;
 import dev.saturnclient.renderer.BlurRenderer;
 import dev.saturnclient.renderer.HudBackdrop;
 import dev.saturnclient.renderer.Renderer2D;
-import dev.saturnclient.renderer.ThemeColors;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
@@ -118,7 +118,7 @@ public final class NametagsModule extends Module {
     private static List<Segment> segments(Component component) {
         var segments = new ArrayList<Segment>();
         component.visit((style, string) -> {
-            int color = style.getColor() == null ? 0xFFFFFF : style.getColor().getValue();
+            int color = style.getColor() == null ? SaturnStyle.text() : style.getColor().getValue();
             var text = new StringBuilder();
             for (int i = 0; i < string.length(); i++) {
                 char c = string.charAt(i);
@@ -129,7 +129,7 @@ public final class NametagsModule extends Module {
                     if (legacy != null || format == ChatFormatting.RESET) {
                         add(segments, text.toString(), color);
                         text.setLength(0);
-                        color = legacy == null ? 0xFFFFFF : legacy.getValue();
+                        color = legacy == null ? SaturnStyle.text() : legacy.getValue();
                     }
                     continue;
                 }
@@ -143,7 +143,7 @@ public final class NametagsModule extends Module {
 
     private static void add(List<Segment> segments, String text, int color) {
         if (text.isEmpty()) return;
-        int argb = 0xFF000000 | color;
+        int argb = SaturnStyle.alpha(color, 0xFF);
         if (!segments.isEmpty() && segments.getLast().color() == argb) {
             segments.set(segments.size() - 1, new Segment(segments.getLast().text() + text, argb));
         } else {
@@ -189,7 +189,7 @@ public final class NametagsModule extends Module {
                 left = -contentWidth / 2 - PADDING;
                 drawPanel(renderer, left, -HEIGHT, contentWidth + PADDING * 2);
                 animation.draw(renderer, left + PADDING + ICON_SIZE + ICON_GAP,
-                        -HEIGHT + (HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2, (x, y) -> ThemeColors.text());
+                        -HEIGHT + (HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2, (x, y) -> SaturnStyle.text());
             }
             graphics.nextStratum();
             pose.pushMatrix();
@@ -207,7 +207,7 @@ public final class NametagsModule extends Module {
         if (shadows.get()) {
             HudBackdrop.draw(renderer, List.of(new HudBackdrop.Background(left, top, width, HEIGHT, CORNER_RADIUS)));
         }
-        renderer.blur.hudGlass(renderer, left, top, width, HEIGHT, CORNER_RADIUS, ThemeColors.hudPanel());
+        renderer.blur.hudGlass(renderer, left, top, width, HEIGHT, CORNER_RADIUS, SaturnStyle.panel());
     }
 
     @EventHandler(priority = 30)

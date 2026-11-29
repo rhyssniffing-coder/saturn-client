@@ -6,6 +6,7 @@ import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.renderer.DistanceScale;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
@@ -51,16 +52,18 @@ public final class HealthIndicatorsModule extends Module {
     private static final float BAR_HEIGHT = 7;
     private static final float BAR_RADIUS = 3;
     private static final float NUMBER_SIZE = 12;
-    private static final int TRACK = 0xD4101217;
-    private static final int BORDER = 0x99000000;
-    private static final int DAMAGE_COLOR = 0xFFF05252;
-    private static final int POISON_COLOR = 0xFF78CB4E;
-    private static final int WITHER_COLOR = 0xFF2A2A31;
-    private static final int FROZEN_COLOR = 0xFF8ADCF5;
-    private static final int ABSORPTION_COLOR = 0xFFFFD65A;
-    private static final int HARDCORE_COLOR = 0xFFE5484D;
+    private static final int HEART_WIDTH = 7;
+    private static final int HEART_HEIGHT = 6;
+    private static final String[] HEART_PIXELS = {
+            ".##.##.",
+            "#######",
+            "#######",
+            ".#####.",
+            "..###..",
+            "...#..."
+    };
 
-    private final ModeSetting display = addSetting(new ModeSetting("Display", "Bar", "Bar", "Number", "Both"));
+    private final ModeSetting display = addSetting(new ModeSetting("Display", "Bar", "Bar", "Number", "Both", "Hearts"));
     private final BooleanSetting players = addSetting(new BooleanSetting("Players", true));
     private final BooleanSetting passive = addSetting(new BooleanSetting("Passive mobs", true));
     private final BooleanSetting hostile = addSetting(new BooleanSetting("Hostile mobs", true));
@@ -78,6 +81,10 @@ public final class HealthIndicatorsModule extends Module {
     private final IntSetting distance = addSetting(new IntSetting("Distance", 64, 4, 256));
     private final PercentSetting size = addSetting(new PercentSetting("Size", 100));
     private final IntSetting offset = addSetting(new IntSetting("Offset", 10, 0, 48));
+    private final IntSetting heartSize = addSetting(new IntSetting("Heart size", 1, 1, 4));
+    private final IntSetting heartSpacing = addSetting(new IntSetting("Heart spacing", 1, 0, 6));
+    private final IntSetting maxHearts = addSetting(new IntSetting("Max hearts", 10, 1, 20));
+    private final BooleanSetting absorptionHearts = addSetting(new BooleanSetting("Absorption hearts", true));
     private final IntSetting decimals = addSetting(new IntSetting("Decimals", 1, 0, 2));
     private final BooleanSetting statusColors = addSetting(new BooleanSetting("Status colors", true));
     private final BooleanSetting hardcore = addSetting(new BooleanSetting("Hardcore style", false));
@@ -103,13 +110,24 @@ public final class HealthIndicatorsModule extends Module {
     }
 
     public HealthIndicatorsModule() {
-        super("Health Indicators", "Shows floating health bars and numbers above entities", Category.RENDER);
+        super("Health Indicators", "Shows floating health bars, hearts and numbers above entities", Category.RENDER);
         maxHealthPercent.visibleWhen(damagedOnly::get);
         attackTime.visibleWhen(afterAttack::get);
         reach.visibleWhen(lookingAt::get);
         distance.visibleWhen(withinDistance::get);
-        decimals.visibleWhen(() -> !display.get().equals("Bar"));
+        decimals.visibleWhen(() -> display.get().equals("Number") || display.get().equals("Both"));
+        hardcore.visibleWhen(() -> !heartsMode());
+        statusColors.visibleWhen(() -> !heartsMode());
+        damageTrail.visibleWhen(() -> !heartsMode());
+        heartSize.visibleWhen(this::heartsMode);
+        heartSpacing.visibleWhen(this::heartsMode);
+        maxHearts.visibleWhen(this::heartsMode);
+        absorptionHearts.visibleWhen(this::heartsMode);
         directionTime.visibleWhen(attackDirection::get);
+    }
+
+    private boolean heartsMode() {
+        return display.get().equals("Hearts");
     }
 
     @Override
@@ -187,10 +205,12 @@ public final class HealthIndicatorsModule extends Module {
                 if (!projected.isFinite() || projected.w <= 0.001f) continue;
                 float centerX = (projected.x / projected.w + 1) * viewportWidth / 2;
                 float centerY = (1 - projected.y / projected.w) * viewportHeight / 2 - offset.get();
-                if (centerX < -BAR_WIDTH || centerX > viewportWidth + BAR_WIDTH
+                float indicatorScale = DistanceScale.atDepth(DistanceScale.depth(projected.w, matrix), 1.25f)
+                        * size.get() / 100f;
+                float margin = heartsMode() ? heartRowWidth() * indicatorScale : BAR_WIDTH;
+                if (centerX < -margin || centerX > viewportWidth + margin
                         || centerY < -32 || centerY > viewportHeight + 32) continue;
-                drawIndicator(renderer, entity, centerX, centerY,
-                        DistanceScale.atDepth(DistanceScale.depth(projected.w, matrix), 1.25f) * size.get() / 100f, delta);
+                drawIndicator(renderer, entity, centerX, centerY, indicatorScale, delta);
             }
             if (attackDirection.get()) drawDamageDirection(renderer, viewportWidth / 2, viewportHeight / 2);
         } finally {
@@ -243,11 +263,12 @@ public final class HealthIndicatorsModule extends Module {
         float health = Math.clamp(healthFraction(entity), 0, 1);
         float absorption = Math.clamp(entity.getAbsorptionAmount() / Math.max(1, entity.getMaxHealth()), 0, 1);
         String mode = display.get();
-        boolean bar = mode.equals("Bar") || mode.equals("Both");
-        boolean number = mode.equals("Number") || mode.equals("Both");
+        boolean hearts = mode.equals("Hearts");
+        boolean bar = !hearts && (mode.equals("Bar") || mode.equals("Both"));
+        boolean number = !hearts && (mode.equals("Number") || mode.equals("Both"));
         float textHeight = renderer.text.lineHeight(NUMBER_SIZE);
-        float width = BAR_WIDTH;
-        float height = BAR_HEIGHT;
+        float width = hearts ? heartRowWidth() : BAR_WIDTH;
+        float height = hearts ? HEART_HEIGHT * heartSize.get() : BAR_HEIGHT;
         if (number && !bar) {
             width = Math.max(28, renderer.text.measure(healthText(entity), NUMBER_SIZE).width() + 8);
             height = textHeight + 2;
@@ -261,40 +282,89 @@ public final class HealthIndicatorsModule extends Module {
             pose.scale(scale);
             left = -width / 2;
             top = -height;
-            if (bar && number) {
-                renderer.text.draw(healthText(entity), -renderer.text.measure(healthText(entity), NUMBER_SIZE).width() / 2,
-                        top - textHeight - 2, NUMBER_SIZE, textColor(entity), true);
-            } else if (number) {
-                renderer.text.draw(healthText(entity), left + 4, top + 1, NUMBER_SIZE, textColor(entity), true);
-            }
-            if (bar) {
-                float barTop = number ? top + textHeight + 3 : top;
-                float radius = hardcore.get() ? 0 : BAR_RADIUS;
-                renderer.sdf.shadow(left, barTop, width, BAR_HEIGHT, radius, 5, 0x99000000);
-                renderer.sdf.roundedRect(left, barTop, width, BAR_HEIGHT, radius, TRACK);
-                renderer.sdf.border(left, barTop, width, BAR_HEIGHT, radius, 1, BORDER);
-                float innerWidth = width - 2;
-                float filled = innerWidth * health;
-                float trailing = trailingHealth(entity, health, delta) * innerWidth;
-                if (damageTrail.get() && trailing > filled + 0.2f) {
-                    renderer.sdf.clippedRoundedRect(left + 1, barTop + 1, innerWidth, BAR_HEIGHT - 2, radius, DAMAGE_COLOR,
-                            left + filled, barTop, left + trailing + 1, barTop + BAR_HEIGHT);
+            if (hearts) {
+                drawHearts(renderer, left, top, health, absorption);
+            } else {
+                if (bar && number) {
+                    renderer.text.draw(healthText(entity), -renderer.text.measure(healthText(entity), NUMBER_SIZE).width() / 2,
+                            top - textHeight - 2, NUMBER_SIZE, textColor(entity), true);
+                } else if (number) {
+                    renderer.text.draw(healthText(entity), left + 4, top + 1, NUMBER_SIZE, textColor(entity), true);
                 }
-                if (filled > 0) {
-                    renderer.sdf.clippedRoundedRect(left + 1, barTop + 1, innerWidth, BAR_HEIGHT - 2, radius,
-                            healthColor(entity, health), left, barTop, left + filled + 1, barTop + BAR_HEIGHT);
-                }
-                if (absorption > 0) {
-                    float start = innerWidth * health;
-                    float end = Math.min(innerWidth, start + innerWidth * absorption);
-                    if (end > start) {
+                if (bar) {
+                    float barTop = number ? top + textHeight + 3 : top;
+                    float radius = hardcore.get() ? 0 : BAR_RADIUS;
+                    renderer.sdf.shadow(left, barTop, width, BAR_HEIGHT, radius, 5,
+                            SaturnStyle.alpha(SaturnStyle.track(), 0x99));
+                    renderer.sdf.roundedRect(left, barTop, width, BAR_HEIGHT, radius, SaturnStyle.track());
+                    renderer.sdf.border(left, barTop, width, BAR_HEIGHT, radius, 1, SaturnStyle.borderSoft());
+                    float innerWidth = width - 2;
+                    float filled = innerWidth * health;
+                    float trailing = trailingHealth(entity, health, delta) * innerWidth;
+                    if (damageTrail.get() && trailing > filled + 0.2f) {
                         renderer.sdf.clippedRoundedRect(left + 1, barTop + 1, innerWidth, BAR_HEIGHT - 2, radius,
-                                ABSORPTION_COLOR, left + start, barTop, left + end, barTop + BAR_HEIGHT);
+                                SaturnStyle.danger(), left + filled, barTop, left + trailing + 1, barTop + BAR_HEIGHT);
+                    }
+                    if (filled > 0) {
+                        renderer.sdf.clippedRoundedRect(left + 1, barTop + 1, innerWidth, BAR_HEIGHT - 2, radius,
+                                healthColor(entity, health), left, barTop, left + filled + 1, barTop + BAR_HEIGHT);
+                    }
+                    if (absorption > 0) {
+                        float start = innerWidth * health;
+                        float end = Math.min(innerWidth, start + innerWidth * absorption);
+                        if (end > start) {
+                            renderer.sdf.clippedRoundedRect(left + 1, barTop + 1, innerWidth, BAR_HEIGHT - 2, radius,
+                                    SaturnStyle.absorption(), left + start, barTop, left + end, barTop + BAR_HEIGHT);
+                        }
                     }
                 }
             }
         } finally {
             pose.popMatrix();
+        }
+    }
+
+    private float heartRowWidth() {
+        int count = Math.max(1, maxHearts.get());
+        float cell = Math.max(1, heartSize.get());
+        return (count * HEART_WIDTH + (count - 1) * heartSpacing.get()) * cell;
+    }
+
+    private void drawHearts(Renderer2D renderer, float left, float top, float health, float absorption) {
+        int count = Math.max(1, maxHearts.get());
+        float cell = Math.max(1, heartSize.get());
+        float pitch = cell * (HEART_WIDTH + heartSpacing.get());
+        int filledHalves = Math.round(health * count * 2);
+        int totalHalves = Math.min(count * 2, filledHalves
+                + (absorptionHearts.get() ? Math.round(absorption * count * 2) : 0));
+        for (int i = 0; i < count; i++) {
+            float x = left + i * pitch;
+            int filled = Math.clamp(filledHalves - i * 2, 0, 2);
+            drawHeartPixels(renderer, x, top, cell, 0, 2, SaturnStyle.track());
+            if (filled > 0) drawHeartPixels(renderer, x, top, cell, 0, filled, SaturnStyle.danger());
+            int gold = Math.clamp(totalHalves - i * 2 - filled, 0, 2);
+            if (gold > 0) drawHeartPixels(renderer, x, top, cell, filled, filled + gold, SaturnStyle.absorption());
+        }
+    }
+
+    private void drawHeartPixels(Renderer2D renderer, float x, float y, float cell,
+                                 int fromHalf, int toHalf, int color) {
+        int split = (HEART_WIDTH + 1) / 2;
+        int fromColumn = fromHalf <= 0 ? 0 : split;
+        int toColumn = toHalf >= 2 ? HEART_WIDTH : split;
+        for (int row = 0; row < HEART_HEIGHT; row++) {
+            String pixels = HEART_PIXELS[row];
+            int column = fromColumn;
+            while (column < toColumn) {
+                if (pixels.charAt(column) != '#') {
+                    column++;
+                    continue;
+                }
+                int end = column;
+                while (end < toColumn && pixels.charAt(end) == '#') end++;
+                renderer.fill(x + column * cell, y + row * cell, (end - column) * cell, cell, color);
+                column = end;
+            }
         }
     }
 
@@ -323,37 +393,37 @@ public final class HealthIndicatorsModule extends Module {
     }
 
     private int healthColor(LivingEntity entity, float fraction) {
-        if (hardcore.get()) return HARDCORE_COLOR;
+        if (hardcore.get()) return SaturnStyle.danger();
         if (statusColors.get()) {
-            if (entity.hasEffect(MobEffects.WITHER)) return WITHER_COLOR;
-            if (entity.hasEffect(MobEffects.POISON)) return POISON_COLOR;
-            if (entity.isFullyFrozen()) return FROZEN_COLOR;
+            if (entity.hasEffect(MobEffects.WITHER)) return SaturnStyle.panelInset();
+            if (entity.hasEffect(MobEffects.POISON)) return SaturnStyle.poison();
+            if (entity.isFullyFrozen()) return SaturnStyle.frozen();
         }
-        int low = 0xFFE5484D;
-        int middle = 0xFFFFC447;
-        int high = 0xFF63D67A;
+        int low = SaturnStyle.danger();
+        int middle = SaturnStyle.caution();
+        int high = SaturnStyle.good();
         int color = fraction < 0.5f ? ARGB.srgbLerp(fraction * 2, low, middle)
                 : ARGB.srgbLerp((fraction - 0.5f) * 2, middle, high);
         if (statusColors.get() && entity.hasEffect(MobEffects.REGENERATION)) {
             float pulse = 0.5f + 0.5f * (float) Math.sin(System.nanoTime() / 110_000_000.0);
-            color = ARGB.srgbLerp(pulse * 0.35f, color, 0xFFFFFFFF);
+            color = ARGB.srgbLerp(pulse * 0.35f, color, SaturnStyle.ring());
         }
         return color;
     }
 
     private int textColor(LivingEntity entity) {
-        if (!statusColors.get()) return 0xFFFFFFFF;
-        if (entity.hasEffect(MobEffects.POISON)) return POISON_COLOR;
-        if (entity.hasEffect(MobEffects.WITHER)) return 0xFFB9B9C2;
-        if (entity.isFullyFrozen()) return FROZEN_COLOR;
-        return 0xFFFFFFFF;
+        if (!statusColors.get()) return SaturnStyle.text();
+        if (entity.hasEffect(MobEffects.POISON)) return SaturnStyle.poison();
+        if (entity.hasEffect(MobEffects.WITHER)) return SaturnStyle.muted();
+        if (entity.isFullyFrozen()) return SaturnStyle.frozen();
+        return SaturnStyle.text();
     }
 
     private void drawDamageDirection(Renderer2D renderer, float centerX, float centerY) {
         float duration = (float) directionTime.seconds();
         if (directionAge >= duration) return;
         int alpha = Math.round(255 * (1 - directionAge / duration));
-        int color = alpha << 24 | 0xFF5C5C;
+        int color = SaturnStyle.alpha(SaturnStyle.danger(), alpha);
         float angle = (float) Math.toRadians(directionAngle);
         float radius = 54;
         float tipX = centerX + (float) Math.cos(angle) * radius;

@@ -4,9 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class HudBackdrop {
-    private static final List<Shadow> SHADOWS = List.of(
-            new Shadow(12, 0x94000000),
-            new Shadow(4, 0x88000000));
     private static final float PADDING = 56;
 
     private HudBackdrop() {
@@ -44,8 +41,12 @@ public final class HudBackdrop {
                 outside = remaining;
             }
         }
+        int shadowBase = SaturnStyle.mix(0xFF000000, ThemeColors.secondary(), 0.16f);
+        List<Shadow> shadows = List.of(
+                new Shadow(12, SaturnStyle.alpha(shadowBase, 0x94)),
+                new Shadow(4, SaturnStyle.alpha(shadowBase, 0x88)));
         for (Region region : outside) {
-            for (Shadow shadow : SHADOWS) {
+            for (Shadow shadow : shadows) {
                 renderer.sdf.clippedBackdropShadow(background.x, background.y, background.width, background.height,
                         background.radius, shadow.sigma, shadow.color, region.left, region.top, region.right, region.bottom);
             }

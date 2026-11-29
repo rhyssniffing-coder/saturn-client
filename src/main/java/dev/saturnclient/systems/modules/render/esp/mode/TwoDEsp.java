@@ -2,6 +2,7 @@ package dev.saturnclient.systems.modules.render.esp.mode;
 
 import dev.saturnclient.renderer.EspProjection;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.PercentSetting;
@@ -11,7 +12,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import org.joml.Matrix4f;
-import net.minecraft.util.ARGB;
 
 public final class TwoDEsp extends EspMode {
     private final IntSetting thickness = add(new IntSetting("Box width", 1, 1, 4));
@@ -44,16 +44,23 @@ public final class TwoDEsp extends EspMode {
     }
 
     public void drawBox(Renderer2D renderer, float x, float y, float width, float height, float healthFraction) {
-        int color = module.color();
+        int color = SaturnStyle.mix(module.color(), SaturnStyle.ring(), 0.55f);
         if (fill.get() > 0) {
-            renderer.fill(x, y, width, height, ARGB.color(Math.round(255 * fill.get() / 100f), color));
+            renderer.fill(x, y, width, height,
+                    SaturnStyle.alpha(color, Math.round(255 * fill.get() / 100f)));
         }
-        renderer.sdf.border(x - 1, y - 1, width + 2, height + 2, 0, thickness.get() + 2, 0xCC101014);
+        renderer.sdf.border(x - 1, y - 1, width + 2, height + 2, 0, thickness.get() + 2,
+                SaturnStyle.alpha(SaturnStyle.panelInset(), 0xCC));
+        renderer.sdf.border(x - 1, y - 1, width + 2, height + 2, 0, 1, SaturnStyle.borderSoft());
         renderer.sdf.border(x, y, width, height, 0, thickness.get(), color);
         if (health.get()) {
             float amount = Math.clamp(healthFraction, 0, 1);
-            renderer.fill(x - 6, y - 1, 4, height + 2, 0xDD101014);
-            int healthColor = 0xFF000000 | (Math.round(255 * (1 - amount)) << 16) | (Math.round(255 * amount) << 8);
+            renderer.fill(x - 6, y - 1, 4, height + 2,
+                    SaturnStyle.alpha(SaturnStyle.panelInset(), 0xDD));
+            int healthy = SaturnStyle.mix(SaturnStyle.good(), SaturnStyle.ring(), 0.35f);
+            int healthColor = amount < 0.5f
+                    ? SaturnStyle.mix(SaturnStyle.danger(), SaturnStyle.caution(), amount * 2f)
+                    : SaturnStyle.mix(SaturnStyle.caution(), healthy, (amount - 0.5f) * 2f);
             renderer.fill(x - 5, y + height * (1 - amount), 2, height * amount, healthColor);
         }
     }

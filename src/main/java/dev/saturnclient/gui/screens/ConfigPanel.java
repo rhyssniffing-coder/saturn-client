@@ -7,15 +7,14 @@ import static dev.saturnclient.gui.screens.ClickGuiDraw.mix;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
-import dev.saturnclient.renderer.ThemeColors;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.ARGB;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -37,7 +36,6 @@ public final class ConfigPanel {
     private static final float ACTION_FONT = 10;
     private static final float STATUS_FONT = 11;
     private static final float STATUS_HEIGHT = 22;
-    private static final int DELETE_COLOR = 0xFFFF6B6B;
     private static final String[] ACTIONS = {"Save", "Delete"};
     private final AnimatedInput text = new AnimatedInput();
     private final SpringAnimation scrollMotion = new SpringAnimation();
@@ -141,7 +139,7 @@ public final class ConfigPanel {
     }
 
     private int textColor() {
-        return ClickGuiStyle.MODULE_TEXT;
+        return SaturnStyle.text();
     }
 
     private void drawCreateRow(Renderer2D renderer, float mouseX, float mouseY, int accent) {
@@ -152,21 +150,22 @@ public final class ConfigPanel {
         float[] createBox = buttonBounds("Create", x + width - BUTTON_INSET, y);
         float hover = hover("create", canCreate && contains(mouseX, mouseY,
                 createBox[0], createBox[1], createBox[2], createBox[3]));
-        int fill = mix(ClickGuiStyle.CONTROL_DARK,
-                canCreate ? mix(ClickGuiStyle.CONTROL_DARK, ARGB.color(0x66, accent), 0.45f) : ClickGuiStyle.CONTROL,
+        int base = SaturnStyle.panelInset();
+        int fill = mix(base,
+                canCreate ? mix(base, SaturnStyle.accentSoft(), 0.45f) : SaturnStyle.panelSoft(),
                 canCreate ? hover : 0);
         card(renderer, y + 2, CARD_HEIGHT, fill, 6);
 
         float iconX = x + CARD_INSET + 8;
-        renderer.sdf.clippedRoundedRect(iconX, y + 8, 12, 12, 4, ARGB.color(0x38, accent),
+        renderer.sdf.clippedRoundedRect(iconX, y + 8, 12, 12, 4, SaturnStyle.accentSoft(),
                 x, shapeTop, x + width, shapeTop + shapeHeight);
-        renderer.fill(iconX + 4, y + 10, 4, 8, canCreate ? accent : ClickGuiStyle.disabled());
-        renderer.fill(iconX + 2, y + 12, 8, 4, canCreate ? accent : ClickGuiStyle.disabled());
+        renderer.fill(iconX + 4, y + 10, 4, 8, canCreate ? SaturnStyle.accent() : ClickGuiStyle.disabled());
+        renderer.fill(iconX + 2, y + 12, 8, 4, canCreate ? SaturnStyle.accent() : ClickGuiStyle.disabled());
 
         createBounds = button(renderer, "Create", x + width - BUTTON_INSET, y,
-                canCreate ? mix(ClickGuiStyle.CONTROL, ARGB.color(0x44, accent), 0.4f) : ClickGuiStyle.CONTROL_DARK,
-                ARGB.color(0x99, accent),
-                canCreate ? mix(textColor(), accent, 0.35f + 0.65f * hover) : ClickGuiStyle.disabled(), hover);
+                canCreate ? mix(SaturnStyle.panelSoft(), SaturnStyle.accentSoft(), 0.4f) : SaturnStyle.panelInset(),
+                SaturnStyle.accentSoft(),
+                canCreate ? mix(textColor(), SaturnStyle.accent(), 0.35f + 0.65f * hover) : ClickGuiStyle.disabled(), hover);
         nameBounds = new float[] {x, y, Math.max(0, createBounds[0] - x), ROW_HEIGHT};
         float textX = iconX + 18;
         text.draw(renderer, name, "New config", focused, textX, y + 4,
@@ -178,20 +177,21 @@ public final class ConfigPanel {
         boolean hovered = contains(mouseX, mouseY, x, rowY, width, ROW_HEIGHT);
         float hover = hover("row:" + config, hovered);
         boolean active = config.equals(loaded);
-        int rowFill = mix(ClickGuiStyle.CONTROL_DARK,
-                active ? mix(ClickGuiStyle.CONTROL_DARK, ARGB.color(0x55, accent), 0.6f) : ClickGuiStyle.CONTROL,
+        int base = SaturnStyle.panelInset();
+        int rowFill = mix(base,
+                active ? mix(base, SaturnStyle.accentSoft(), 0.6f) : SaturnStyle.panelSoft(),
                 hover);
         card(renderer, rowY + 2, CARD_HEIGHT, rowFill, 6);
         if (active) {
-            renderer.sdf.clippedRoundedRect(x + CARD_INSET + 1, rowY + 5, 3, ROW_HEIGHT - 10, 1.5f, accent,
+            renderer.sdf.clippedRoundedRect(x + CARD_INSET + 1, rowY + 5, 3, ROW_HEIGHT - 10, 1.5f, SaturnStyle.accent(),
                     x, shapeTop, x + width, shapeTop + shapeHeight);
         }
 
         float iconX = x + CARD_INSET + 10;
         renderer.sdf.clippedRoundedRect(iconX, rowY + 8, 12, 12, 4,
-                active ? ARGB.color(0x55, accent) : ClickGuiStyle.TRACK,
+                active ? SaturnStyle.accentSoft() : SaturnStyle.track(),
                 x, shapeTop, x + width, shapeTop + shapeHeight);
-        renderer.fill(iconX + 3, rowY + 13, 6, 2, active ? accent : ClickGuiStyle.muted());
+        renderer.fill(iconX + 3, rowY + 13, 6, 2, active ? SaturnStyle.accent() : SaturnStyle.muted());
 
         float right = x + width - CARD_INSET - BUTTON_INSET;
         for (int i = ACTIONS.length - 1; i >= 0; i--) {
@@ -201,9 +201,10 @@ public final class ConfigPanel {
                     + BUTTON_PAD + BUTTON_INSET);
             float[] projected = buttonBounds(action, right, rowY);
             float[] bounds = button(renderer, action, right, rowY,
-                    mix(ClickGuiStyle.CONTROL_DARK, ClickGuiStyle.CONTROL, 0.35f),
-                    danger ? DELETE_COLOR : ARGB.color(0x99, accent),
-                    mix(mix(textColor(), danger ? DELETE_COLOR : accent, 0.4f), ClickGuiStyle.TITLE, 0.65f),
+                    mix(SaturnStyle.panelInset(), SaturnStyle.panelSoft(), 0.35f),
+                    danger ? SaturnStyle.danger() : SaturnStyle.accentSoft(),
+                    mix(mix(textColor(), danger ? SaturnStyle.danger() : SaturnStyle.accent(), 0.4f),
+                            SaturnStyle.text(), 0.65f),
                     hover(action + ":" + config, contains(mouseX, mouseY,
                             projected[0], projected[1], projected[2], projected[3])));
             actionBounds.put(action + ":" + config, bounds);
@@ -212,7 +213,7 @@ public final class ConfigPanel {
 
         float nameLeft = iconX + 18;
         float nameWidth = Math.max(10, right - 4 - nameLeft);
-        int color = active ? accent : mix(textColor(), ClickGuiStyle.MODULE_HOVER, hover);
+        int color = active ? SaturnStyle.accent() : mix(SaturnStyle.muted(), SaturnStyle.text(), hover);
         label(renderer, fitLabel(renderer, config, FONT, nameWidth), nameLeft, rowY + ROW_HEIGHT / 2, FONT, color);
     }
 
@@ -240,28 +241,28 @@ public final class ConfigPanel {
         if (boxHeight < 48) return;
         float boxY = listY + 12;
         renderer.sdf.clippedRoundedRect(x + CARD_INSET + 8, boxY, width - (CARD_INSET + 8) * 2, boxHeight, 8,
-                ClickGuiStyle.CONTROL_DARK, x, shapeTop, x + width, shapeTop + shapeHeight);
-        renderer.sdf.clippedRoundedRect(x + width / 2 - 14, boxY + 16, 28, 28, 8, ARGB.color(0x44, accent),
+                SaturnStyle.panelInset(), x, shapeTop, x + width, shapeTop + shapeHeight);
+        renderer.sdf.clippedRoundedRect(x + width / 2 - 14, boxY + 16, 28, 28, 8, SaturnStyle.accentSoft(),
                 x, shapeTop, x + width, shapeTop + shapeHeight);
-        renderer.fill(x + width / 2 - 2, boxY + 22, 4, 16, accent);
-        renderer.fill(x + width / 2 - 8, boxY + 28, 16, 4, accent);
+        renderer.fill(x + width / 2 - 2, boxY + 22, 4, 16, SaturnStyle.accent());
+        renderer.fill(x + width / 2 - 8, boxY + 28, 16, 4, SaturnStyle.accent());
         label(renderer, "No saved configs", x + width / 2 - renderer.text.measure("No saved configs", FONT).width() / 2,
-                boxY + boxHeight - 34, FONT, ClickGuiStyle.text());
+                boxY + boxHeight - 34, FONT, SaturnStyle.text());
         String hint = "Type a name above and press Create.";
         label(renderer, hint, x + width / 2 - renderer.text.measure(hint, STATUS_FONT).width() / 2,
-                boxY + boxHeight - 16, STATUS_FONT, ClickGuiStyle.muted());
+                boxY + boxHeight - 16, STATUS_FONT, SaturnStyle.muted());
     }
 
     private void drawStatus(Renderer2D renderer, int accent) {
         float toastWidth = Math.min(width - 8, renderer.text.measure(status, STATUS_FONT).width() + 22);
         float left = x + (width - toastWidth) / 2;
         float top = y + height - STATUS_HEIGHT + 2;
-        int fill = mix(ClickGuiStyle.CONTROL_DARK, error ? DELETE_COLOR : ARGB.color(0x55, accent), 0.25f);
+        int fill = mix(SaturnStyle.panelInset(), error ? SaturnStyle.danger() : SaturnStyle.accentSoft(), 0.25f);
         renderer.sdf.clippedRoundedRect(left, top, toastWidth, STATUS_HEIGHT - 4, 6, fill,
                 x, shapeTop, x + width, shapeTop + shapeHeight);
         label(renderer, fitLabel(renderer, status, STATUS_FONT, toastWidth - 14),
                 left + (toastWidth - Math.min(renderer.text.measure(status, STATUS_FONT).width(), toastWidth - 14)) / 2,
-                top + (STATUS_HEIGHT - 4) / 2, STATUS_FONT, error ? DELETE_COLOR : ClickGuiStyle.text());
+                top + (STATUS_HEIGHT - 4) / 2, STATUS_FONT, error ? SaturnStyle.danger() : SaturnStyle.text());
     }
 
     private float hover(String id, boolean hovered) {

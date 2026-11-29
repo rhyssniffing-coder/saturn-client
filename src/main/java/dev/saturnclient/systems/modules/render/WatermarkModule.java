@@ -9,6 +9,7 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.HudBackdrop;
 import dev.saturnclient.renderer.HudRevealAnimation;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.renderer.ThemeColors;
@@ -126,7 +127,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
             }
             placement.updateAnchored(client, width, height, HEIGHT);
             enablePop.apply(renderer, placement.x(), placement.y(), width, height, placement.touchedEdges());
-            TextRenderer.ColorFunction colors = (x, y) -> ThemeColors.text();
+            TextRenderer.ColorFunction colors = (x, y) -> SaturnStyle.text();
 
             var badges = new ArrayList<Badge>();
             badgeBounds.clear();
@@ -167,7 +168,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                 if (separatorOpacity > 0 && amount > 0) {
                     float separatorX = slot.x() - BOX_GAP * preceding * amount / 2;
                     renderer.opacity(separatorOpacity * enablePop.value());
-                    renderer.sdf.roundedRect(separatorX - 0.5f, y + 7, 1, HEIGHT - 14, 0.5f, 0xFF38383D);
+                    renderer.sdf.roundedRect(separatorX - 0.5f, y + 7, 1, HEIGHT - 14, 0.5f, SaturnStyle.divider());
                     renderer.opacity(enablePop.value());
                 }
                 preceding = Math.max(preceding, amount);
@@ -186,14 +187,15 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                         renderer.opacity(amount * enablePop.value());
                         if (segment.icon.equals(draggedBadge)) {
                             renderer.sdf.roundedRect(box.x() + 2, box.y() + 3, Math.max(0, box.width() - 4), HEIGHT - 6,
-                                    CORNER_RADIUS - 3, 0xFF1C1C20);
+                                    CORNER_RADIUS - 3, SaturnStyle.panelInset());
                         }
                         try (var clip = renderer.clips.push(box.x(), box.y(), box.width(), HEIGHT)) {
                             float iconSize = segment.iconSize();
                             float iconX = box.x() + PADDING;
                             float iconY = box.y() + (HEIGHT - iconSize) / 2;
+                            SaturnStyle.orbit(renderer, iconX + iconSize / 2, iconY + iconSize / 2, iconSize * 0.38f);
                             renderer.textures.icon(SaturnClient.id("icons/hud/" + segment.icon + ".png"),
-                                    iconX, iconY, iconSize, AccentWave.text());
+                                    iconX, iconY, iconSize, AccentWave.text(SaturnStyle.accent(), 1));
                             float textX = iconX + iconSize + ICON_GAP;
                             if (segment.icon.equals("fps")) {
                                 fpsDigits.draw(renderer, textX, textY, colors);

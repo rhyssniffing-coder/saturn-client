@@ -91,7 +91,7 @@ Lower `@EventHandler` priority numbers run first. `EventBus` sorts by `(priority
 
 `ModuleManager`:
 
-- `init()` is idempotent. It pre-constructs several instances for cross-module access (`velocity`, `esp`, `criticals`, `shieldBreaker`, `spearSwap`, `autoMace`, `autoCrystal`, `autoDrain`, `autoWeb`, `spinbot`, `omnisprint`, `rotationVisuals`, `clickGui`, `targetHud`, `watermark`) before calling `register(new XModule())` for all **85** modules.
+- `init()` is idempotent. It pre-constructs several instances for cross-module access (`velocity`, `esp`, `criticals`, `shieldBreaker`, `spearSwap`, `autoMace`, `autoCrystal`, `autoDrain`, `autoWeb`, `spinbot`, `omnisprint`, `rotationVisuals`, `clickGui`, `targetHud`, `watermark`) before calling `register(new XModule())` for all **92** modules.
 - Registration order is canonical for GUI listing and `tick()` order. `get(Class<T>)` throws `IllegalArgumentException` for unregistered classes; there is no name lookup.
 - `handleBinds`: `HOLD` enables on press edge and disables on release/unfocus; `TOGGLE` toggles on press edge. Binds are suppressed while typing, in chat/sign/book screens, or while the menu is capturing a bind.
 - `canUseBind`: window must be focused; blocks when `FcScreen.isTyping()`, `ChatScreen`, sign/book screens or a focused `EditBox`.
@@ -165,7 +165,7 @@ Interfaces `SliderSetting` (`fraction()`/`setFraction(float)`) and `ChoiceSettin
 - Two-phase load: collect plans → mute notifications → disable affected modules (except `ClickGuiModule`) → apply settings/placements → restore enabled flags → unmute.
 - HUD placement bounds: horizontal `[0,1]`, vertical `[-1,1]`, size `[0.5,2.5]`.
 
-`Friends` stores lowercase keys in a `TreeMap` in `<gameDir>/Saturn Client/friends.json`; `isFriend(Player)`, `toggle(Player)`, `list()`.
+`Friends` stores lowercase keys in a `TreeMap` in `<gameDir>/Saturn Client/friends.json`; `isFriend(Player)`, `toggle(Player)`, `list()`. `FriendsModule` exposes a persisted `Friend key` action edge (default G) and writes through this backend; `Targets.attackable(...)` and `TargetFinder.eligible(...)` read it for all target filtering.
 
 `HudElement`/`PlacedHudElement` + `HudPlacement` implement draggable, scalable, edge-snapped HUD widgets. `HudOrder.raise(element)` moves a widget to the top; `GuiModuleListMixin` renders `HudOrder.ordered(modules)` each frame.
 
@@ -189,8 +189,8 @@ Observed priority bands: `AutoExp -100`, `GrimSpeed -3`, `Omnisprint -2`, `Spinb
 
 Two independent submission paths:
 
-1. **2D HUD** — `GuiModuleListMixin` at `Gui.extractRenderState` (after `Hud`): posts `OverlayRenderEvent`, then renders all `HudElement` modules in `HudOrder`. `GuiRendererMixin` splits draw ranges around blur/fade capture markers.
-2. **World overlays** — `LevelRendererOverlaysMixin` at `submitEntities` TAIL submits, in order: `TrajectoryRenderer`, `TargetStrafeRingRenderer`, `TargetEspRenderer`, `CombatLagRenderer`, `EspModule.submitWorld`, `PlaceModule.submit`.
+1. **2D HUD** — `GuiModuleListMixin` at `Gui.extractRenderState` (after `Hud`): posts `OverlayRenderEvent`, then renders all `HudElement` modules in `HudOrder`. `GuiRendererMixin` splits draw ranges around blur/fade capture markers. `StreamProofModule.hideHud()` suppresses this whole pass; `hideNotifications()` separately gates `DynamicIslandModule`. `HudStreamProofMixin` hides even the vanilla HUD in `All client visuals` mode.
+2. **World overlays** — `LevelRendererOverlaysMixin` at `submitEntities` TAIL submits, in order: `TrajectoryRenderer`, `TargetStrafeRingRenderer`, `TargetEspRenderer`, `CombatLagRenderer`, `EspModule.submitWorld`, `PlaceModule.submit`. `hideHud()` suppresses the first group and `hideEsp()` suppresses ESP boxes/glow.
 
 Key APIs:
 
@@ -200,15 +200,15 @@ Key APIs:
 - `PostEffectUtils.writeUniform`, `ShaderKernels.configureBlur`, `GlowSettings.configure`, `PostChainAccessor`/`PostPassAccessor` — post-chain uniform plumbing. `FogPass` coordinates fog/ambience chain swaps and deferred geometry. `HandShaderRenderer` handles mask → post → composite for hands/highlights.
 - Animation: `FrameClock.nextDelta/approach/smoothStep`, `SpringAnimation`, `HudPopAnimation`, `HudRevealAnimation`, `DigitAnimation`, `AccentWave`.
 - Themes: `Theme` (SATURN, HAUNT, COFFEE, SAKURA, GOON, CANDY, FROST) and `ThemeColors`; the GUI reads the theme from `ClickGuiModule`.
-- Client menu: `dev.saturnclient.gui.fc27.FcScreen` is the only screen opened by `ClickGuiModule` (Right Shift). It ports the FC27 layout, atlas typography and input/scroll/clip behaviour into MC 26.3, but is bound to live `ModuleManager.modules()` and `Setting<?>` objects through `FcCatalog`/`FcModule`/`FcSetting`/`FcMenuState`. The inert FC27 demo `catalog.json` was deliberately not copied. Visible branding is `SATURN` / `CLIENT MENU`.
+- Client menu: `ClickGuiModule` (Right Shift) opens `dev.saturnclient.gui.fc27.FcScreen` for `Menu Style = Modern Saturn Client` (default) and `dev.saturnclient.gui.screens.OgModernScreen` for `OG Saturn Client`. Both are bound to live `ModuleManager.modules()` and `Setting<?>` objects; the modern screen uses `FcCatalog`/`FcModule`/`FcSetting`/`FcMenuState`, while the OG screen is a warm brown/gold fixed-layout panel with category rail, module list and inline settings. The inert FC27 demo `catalog.json` was deliberately not copied. Visible branding is `SATURN` / `CLIENT MENU` in Modern and `SATURN CLIENT` in OG.
 - FC27 visual plumbing: `FcAssets` loads only font atlas JSON from `assets/saturnclient/fc27/`; `FcInk`/`FcType` submit through `Renderer2D`, `SdfPipeline` and `TexturePipeline`; `FcPipelines` adapts the glyph shader to `POSITION_TEX_COLOR` (`UV0` at location 1, `Color` at location 2). The live background uses `BlurRenderer.backdrop(...)` with a flat dark fallback when post-processing is inactive. Fonts, atlases, TTFs, `OFL.txt`, `provenance.json`, shaders and notices are retained under `assets/saturnclient/...` and `licenses/fc27/`.
-- GUI screen stack: `FcScreen` handles the client menu (tabs, filters, search, favorites, selection, inspector scrolling, setting edits, bind capture, HUD editor shortcut, resize, Escape). `ClickGuiScreen` remains only as the embedded HUD-only panel inside `HudEditorScreen`; `HudChatOverlay`, `ConfigPanel` and `MenuText` are unchanged.
+- GUI screen stack: `FcScreen` and `OgModernScreen` handle their respective client-menu styles (tabs/rail, search, favorites, selection, setting edits, bind capture, HUD editor shortcut, resize, Escape). `ClickGuiScreen` remains only as the embedded HUD-only panel inside `HudEditorScreen`; `HudChatOverlay`, `ConfigPanel` and `MenuText` are unchanged.
 
 ---
 
 ## 8. Mixin conventions
 
-`saturnclient.client.mixins.json` currently lists 103 mixin/accessor/invoker classes. Every injection must match at least one site (`defaultRequire: 1`), so the mapping and descriptor are effectively pinned to 26.3.
+`saturnclient.client.mixins.json` currently lists 107 mixin/accessor/invoker classes. Every injection must match at least one site (`defaultRequire: 1`), so the mapping and descriptor are effectively pinned to 26.3.
 
 Four gating styles:
 

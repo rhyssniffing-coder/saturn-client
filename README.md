@@ -7,7 +7,9 @@
 [Issues](https://github.com/rhyssniffing-coder/saturn-client/issues)
 </div>
 
-Saturn Client is a free and open-source mixin-based utility client for Minecraft **26.3**, built on Fabric.
+Saturn Client is a free and open-source mixin-based utility client for Minecraft **26.3**, built on Fabric. It is still in beta.
+
+Original client foundation by Paradox.
 
 ## Installation
 

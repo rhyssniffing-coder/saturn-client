@@ -1,8 +1,8 @@
 package dev.saturnclient.gui.screens;
 
-import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.GuiViewport;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
@@ -16,7 +16,6 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.ARGB;
 
 import java.util.function.IntSupplier;
 
@@ -78,8 +77,8 @@ public final class HudEditorScreen extends Screen {
         float scale = HudPlacement.scale(client);
         var viewport = GuiViewport.atScale(client, scale);
         float line = 1 / Math.max(client.getWindow().getGuiScale() * scale, 0.0001f);
-        int minor = ARGB.color(18, 255, 255, 255);
-        int major = ARGB.color(40, SaturnClient.MODULES.get(ClickGuiModule.class).accentColor());
+        int minor = SaturnStyle.divider();
+        int major = SaturnStyle.alpha(SaturnStyle.accent(), 0x28);
         int columns = (int) Math.ceil(viewport.width() / HudPlacement.GRID);
         int rows = (int) Math.ceil(viewport.height() / HudPlacement.GRID);
         graphics.pose().pushMatrix();

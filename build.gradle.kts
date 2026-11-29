@@ -8,6 +8,10 @@ dependencies {
 	implementation("net.fabricmc:fabric-loader:${providers.gradleProperty("loader_version").get()}")
 
 	implementation("net.fabricmc.fabric-api:fabric-api:${providers.gradleProperty("fabric_api_version").get()}")
+
+	// Pure-Java MP3 decoding for the cinematic menu soundtrack.
+	implementation("javazoom:jlayer:1.0.1")
+	include("javazoom:jlayer:1.0.1")
 }
 
 tasks.processResources {

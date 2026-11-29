@@ -70,7 +70,12 @@ public final class TexturePipeline {
     }
 
     public void image(GpuTextureView texture, GpuSampler sampler, float x, float y, float width, float height, int tint) {
-        quad(RenderPipelines.GUI_TEXTURED, texture, sampler, x, y, width, height, 0, 0, 1, 1, tint);
+        image(texture, sampler, x, y, width, height, 0, 0, 1, 1, tint);
+    }
+
+    public void image(GpuTextureView texture, GpuSampler sampler, float x, float y, float width, float height,
+                      float u0, float v0, float u1, float v1, int tint) {
+        quad(RenderPipelines.GUI_TEXTURED, texture, sampler, x, y, width, height, u0, v0, u1, v1, tint);
     }
 
     public void roundedRegion(Identifier texture, float x, float y, float width, float height, float radius,

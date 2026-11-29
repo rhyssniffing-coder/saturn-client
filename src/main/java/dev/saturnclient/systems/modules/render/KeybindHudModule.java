@@ -6,6 +6,7 @@ import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.renderer.ThemeColors;
@@ -111,13 +112,15 @@ public final class KeybindHudModule extends Module implements PlacedHudElement {
             renderer.opacity(reveal);
             HudPopAnimation.pop(pose, reveal, x, y, width, height, placement.touchedEdges());
             int edges = placement.touchedEdges();
-            renderer.blur.frostedGlassWithHeader(renderer, Glass.HUD, x, y, width, height, RADIUS, ThemeColors.hudPanel(), HEADER_HEIGHT, ThemeColors.hudHeader(),
+            renderer.blur.frostedGlassWithHeader(renderer, Glass.HUD, x, y, width, height, RADIUS, ThemeColors.hudPanel(), HEADER_HEIGHT, SaturnStyle.panelHeader(),
                     edges);
             try (var panelClip = renderer.clips.push(x, y, width, height)) {
+                SaturnStyle.orbit(renderer, x + PADDING + ICON_SIZE / 2,
+                        y + (HEADER_HEIGHT - ICON_SIZE) / 2 + ICON_SIZE / 2, ICON_SIZE * 0.28f);
                 renderer.textures.icon(SaturnClient.id("icons/hud/keybind.png"), x + PADDING,
                         y + (HEADER_HEIGHT - ICON_SIZE) / 2, ICON_SIZE, AccentWave.text());
                 title.draw("Keybinds", x + PADDING + ICON_SIZE + ICON_GAP,
-                        y + (HEADER_HEIGHT - title.lineHeight(TITLE_SIZE)) / 2, TITLE_SIZE, ThemeColors.text());
+                        y + (HEADER_HEIGHT - title.lineHeight(TITLE_SIZE)) / 2, TITLE_SIZE, SaturnStyle.text());
                 float rowY = y + HEADER_HEIGHT;
                 for (var entry : rows) {
                     var module = entry.getKey();
@@ -139,10 +142,10 @@ public final class KeybindHudModule extends Module implements PlacedHudElement {
                         try (var nameClip = renderer.clips.push(nameX, rowY, nameWidth, rowHeight)) {
                             renderer.text.centeredColoredInBox(module.name(), nameX, contentY,
                                     renderer.text.measure(module.name(), nameSize).width(), ROW_HEIGHT, nameSize,
-                                    AccentWave.text(ThemeColors.text(), animation.enabled.value()));
+                                    AccentWave.text(SaturnStyle.text(), animation.enabled.value()));
                         }
                         renderer.text.centeredInBox(animation.bind, x + width - PADDING - bindWidth,
-                                contentY, bindWidth, ROW_HEIGHT, bindSize, 0xFFB8B7BE);
+                                contentY, bindWidth, ROW_HEIGHT, bindSize, SaturnStyle.muted());
                     }
                     rowY += rowHeight;
                 }

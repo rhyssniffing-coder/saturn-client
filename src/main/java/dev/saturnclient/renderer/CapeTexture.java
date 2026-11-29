@@ -37,7 +37,7 @@ public final class CapeTexture {
     private static final int RIM_RADIUS = PAINT_SCALE / 6;
     private static final float GLOW_STRENGTH = 1.3f;
     private static final String LOGO = "icons/saturn-logo.png";
-    private static final int LOGO_SIZE = 1024;
+    private static final float LOGO_CANVAS_SIZE = 1024f;
     private static final int LOGO_X = 92;
     private static final int LOGO_Y = 253;
     private static final int LOGO_WIDTH = 840;
@@ -78,10 +78,10 @@ public final class CapeTexture {
         return new ClientAsset.ResourceTexture(id, id);
     }
 
-    private static int[] logoPixels() {
+    private static Logo logoPixels() {
         try (var input = Minecraft.getInstance().getResourceManager().open(SaturnClient.id(LOGO));
              var image = NativeImage.read(input)) {
-            return image.getPixels();
+            return new Logo(image.getPixels(), image.getWidth(), image.getHeight());
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
@@ -119,7 +119,7 @@ public final class CapeTexture {
         return new ClientAsset.ResourceTexture(id, id);
     }
 
-    static int[] paint(Theme theme, int[] logo) {
+    static int[] paint(Theme theme, Logo logo) {
         int[] pixels = new int[PAINT_WIDTH * PAINT_HEIGHT];
         Arrays.fill(pixels, theme.header);
         paintFace(pixels, 1, 1, 10, 16, theme, logo);
@@ -131,7 +131,7 @@ public final class CapeTexture {
     }
 
     private static void paintFace(int[] pixels, int faceX, int faceY, int faceWidth, int faceHeight,
-                                  Theme theme, int[] logo) {
+                                  Theme theme, Logo logo) {
         int width = faceWidth * PAINT_SCALE;
         int height = faceHeight * PAINT_SCALE;
         float[] mark = new float[width * height];
@@ -161,26 +161,35 @@ public final class CapeTexture {
         }
     }
 
-    private static void drawLogo(float[] mask, int width, int height, int[] logo, float left, float top,
+    private static void drawLogo(float[] mask, int width, int height, Logo logo, float left, float top,
                                  float logoWidth, float logoHeight) {
         float step = LOGO_WIDTH / logoWidth;
+        float scaleX = logo.width() / LOGO_CANVAS_SIZE;
+        float scaleY = logo.height() / LOGO_CANVAS_SIZE;
         int endX = Math.min(width, (int) Math.ceil(left + logoWidth));
         int endY = Math.min(height, (int) Math.ceil(top + logoHeight));
         for (int y = Math.max(0, (int) top); y < endY; y++) {
             for (int x = Math.max(0, (int) left); x < endX; x++) {
-                mask[x + y * width] = logoCoverage(logo, LOGO_X + (x - left) * step, LOGO_Y + (y - top) * step, step);
+                float sourceX = (LOGO_X + (x - left) * step) * scaleX;
+                float sourceY = (LOGO_Y + (y - top) * step) * scaleY;
+                mask[x + y * width] = logoCoverage(logo, sourceX, sourceY, step * scaleX, step * scaleY);
             }
         }
     }
 
-    private static float logoCoverage(int[] logo, float x, float y, float size) {
-        int endX = Math.min(LOGO_SIZE, (int) Math.ceil(x + size));
-        int endY = Math.min(LOGO_SIZE, (int) Math.ceil(y + size));
+    private static float logoCoverage(Logo logo, float x, float y, float width, float height) {
+        int imageWidth = logo.width();
+        int imageHeight = logo.height();
+        int startX = Math.max(0, (int) x);
+        int startY = Math.max(0, (int) y);
+        int endX = Math.min(imageWidth, (int) Math.ceil(x + width));
+        int endY = Math.min(imageHeight, (int) Math.ceil(y + height));
+        int[] pixels = logo.pixels();
         float sum = 0;
         int count = 0;
-        for (int row = Math.max(0, (int) y); row < endY; row++) {
-            for (int column = Math.max(0, (int) x); column < endX; column++) {
-                sum += (logo[column + row * LOGO_SIZE] >>> 24) / 255f;
+        for (int row = startY; row < endY; row++) {
+            for (int column = startX; column < endX; column++) {
+                sum += (pixels[column + row * imageWidth] >>> 24) / 255f;
                 count++;
             }
         }
@@ -231,6 +240,8 @@ public final class CapeTexture {
         }
         return half;
     }
+
+    private record Logo(int[] pixels, int width, int height) { }
 
     private static final class MippedTexture extends AbstractTexture {
         private MippedTexture(Identifier id, int[] pixels, int width, int height) {
