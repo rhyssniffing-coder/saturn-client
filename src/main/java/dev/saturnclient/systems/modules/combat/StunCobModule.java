@@ -34,6 +34,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 public final class StunCobModule extends Module {
     private static final int ROTATION_PRIORITY = 8;
     private static final double GRAVITY = 0.08;
@@ -43,6 +45,7 @@ public final class StunCobModule extends Module {
     private final IntSetting range = addSetting(new IntSetting("Range", 3, 1, 6));
     private final BooleanSetting shieldCheck = addSetting(new BooleanSetting("Shield check", true));
     private final MillisecondsSetting doubleClickDelay = addSetting(new MillisecondsSetting("Double-click delay", 50, 0, 500));
+    private final MillisecondsSetting shieldBreakDelay = addSetting(new MillisecondsSetting("Shield break delay", 150, 0, 1000));
     private final MillisecondsSetting liftTime = addSetting(new MillisecondsSetting("Lift time", 400, 0, 2000));
     private final MillisecondsSetting webDelay = addSetting(new MillisecondsSetting("Web delay", 250, 0, 2000));
     private final MillisecondsSetting cooldown = addSetting(new MillisecondsSetting("Cooldown", 500, 0, 5000));
@@ -135,7 +138,7 @@ public final class StunCobModule extends Module {
             if (phase == Phase.FIRST) {
                 if (!swing(client)) return;
                 phase = Phase.SECOND;
-                nextAttackTick = ticks + ticks(doubleClickDelay.get());
+                nextAttackTick = ticks + shieldBreakTicks();
             } else if (ticks >= nextAttackTick) {
                 if (!swing(client)) return;
                 startLift(client);
@@ -254,6 +257,8 @@ public final class StunCobModule extends Module {
 
     private WebTarget webPlacement(Minecraft client, BlockPos pos) {
         var eyes = client.player.getEyePosition();
+        WebTarget best = null;
+        double bestDistance = Double.POSITIVE_INFINITY;
         for (var direction : Direction.values()) {
             var support = pos.relative(direction);
             var state = client.level.getBlockState(support);
@@ -262,12 +267,17 @@ public final class StunCobModule extends Module {
                     direction.getStepY() * 0.5, direction.getStepZ() * 0.5);
             var hit = RotationRaycast.blocks(RotationUtils.lookAt(eyes, aim),
                     client.player.blockInteractionRange(), ClipContext.Fluid.NONE, support);
-            if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(support)
-                    && hit.getBlockPos().relative(hit.getDirection()).equals(pos)) {
-                return new WebTarget(pos.immutable(), hit, hit.getLocation());
+            if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(support)
+                    || !hit.getBlockPos().relative(hit.getDirection()).equals(pos)) {
+                continue;
+            }
+            double distance = eyes.distanceToSqr(hit.getLocation());
+            if (distance < bestDistance) {
+                best = new WebTarget(pos.immutable(), hit, hit.getLocation());
+                bestDistance = distance;
             }
         }
-        return null;
+        return best;
     }
 
     private void placeWeb(Minecraft client) {
@@ -385,6 +395,13 @@ public final class StunCobModule extends Module {
     private boolean allowManualUse(Minecraft client) {
         return phase == Phase.IDLE || client.player == null
                 || !SlotSelection.owns(this, client.player.getInventory());
+    }
+
+    private long shieldBreakTicks() {
+        int base = ticks(doubleClickDelay.get()) + ticks(shieldBreakDelay.get());
+        int jitter = ticks(80);
+        int offset = jitter > 0 ? ThreadLocalRandom.current().nextInt(-jitter, jitter + 1) : 0;
+        return Math.max(1L, base + offset);
     }
 
     private static int ticks(int milliseconds) {
