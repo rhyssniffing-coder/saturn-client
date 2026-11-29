@@ -221,7 +221,12 @@ public final class StunCobModule extends Module {
     private WebTarget findWebTarget(Minecraft client) {
         if (lift == null || InventoryUtils.findHotbar(client.player.getInventory(), Items.COBWEB) < 0) return null;
         var eyes = client.player.getEyePosition();
-        var path = WebCatchPrediction.path(lift.box(), lift.velocity(), GRAVITY, lift.peakTicks());
+        // Catch the cell the target's feet fall into. Predicting from the full body box lets a
+        // head-height cell intersect the path, which makes the web go above the target.
+        var body = lift.box();
+        var feetBox = new AABB(body.minX, body.minY, body.minZ,
+                body.maxX, body.minY + 0.05, body.maxZ);
+        var path = WebCatchPrediction.path(feetBox, lift.velocity(), GRAVITY, lift.peakTicks());
         WebTarget best = null;
         double bestDistance = Double.POSITIVE_INFINITY;
         for (int index = 0; index < Math.min(3, path.size()); index++) {
