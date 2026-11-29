@@ -64,10 +64,6 @@ public class ClickGuiModule extends Module {
     }
 
     public void openHudEditor() {
-        if (StreamProofModule.hideGui()) {
-            StreamProofModule.requestCloseGui();
-            return;
-        }
         var gui = Minecraft.getInstance().gui;
         var current = gui.screen();
         if (current == modernScreen) {
@@ -82,10 +78,6 @@ public class ClickGuiModule extends Module {
 
     @Override
     protected void onEnable() {
-        if (StreamProofModule.hideGui()) {
-            setEnabled(false);
-            return;
-        }
         var gui = Minecraft.getInstance().gui;
         var current = gui.screen();
         if (current instanceof HudEditorScreen editor && !returning) {

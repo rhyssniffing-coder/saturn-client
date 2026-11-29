@@ -25,7 +25,6 @@ public final class StreamProofModule extends Module {
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", SATURN_ONLY, SATURN_ONLY, ALL_VISUALS));
     private final BooleanSetting hideHud = addSetting(new BooleanSetting("Hide HUD", true));
     private final BooleanSetting hideEsp = addSetting(new BooleanSetting("Hide ESP", true));
-    private final BooleanSetting hideGui = addSetting(new BooleanSetting("Hide ClickGUI", true));
     private final BooleanSetting hideNotifications = addSetting(new BooleanSetting("Hide Notifications", true));
     private final BooleanSetting closeGuiOnPanic = addSetting(new BooleanSetting("Close GUI on panic", true));
     private final BindSetting panicKey = addSetting(new PanicKeySetting());
@@ -33,7 +32,7 @@ public final class StreamProofModule extends Module {
     private boolean panicHeld;
 
     public StreamProofModule() {
-        super("Stream Proof", "Hides client overlays on demand for clean streams.", Category.CLIENT);
+        super("Stream Proof", "Hides client overlays on demand for clean streams. The ClickGUI stays visible to you.", Category.CLIENT);
     }
 
     @Override
@@ -103,11 +102,6 @@ public final class StreamProofModule extends Module {
     public static boolean hideEsp() {
         StreamProofModule module = module();
         return module != null && module.isEnabled() && module.hideEsp.get();
-    }
-
-    public static boolean hideGui() {
-        StreamProofModule module = module();
-        return module != null && module.isEnabled() && module.hideGui.get();
     }
 
     public static boolean hideNotifications() {

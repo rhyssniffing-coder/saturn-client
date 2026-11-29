@@ -489,8 +489,8 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Reinterpret:* persistent overlay GUI with saved layout; split `MenuBackground` into a standalone menu-skin module.
 
 ### `StreamProofModule` — manual clean-stream cloak
-- *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide ClickGUI`, `Hide Notifications`, `Close GUI on panic`, `Panic key` (default P, rebindable).
-- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and optionally closes the open Saturn GUI through a handler installed by `ClickGuiModule`. Static gates (`hideHud()`, `hideEsp()`, `hideGui()`, `hideNotifications()`) are read by the HUD/ESP/GUI/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode.
+- *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide Notifications`, `Close GUI on panic`, `Panic key` (default P, rebindable).
+- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and optionally closes the open Saturn GUI through a handler installed by `ClickGuiModule`. Static gates (`hideHud()`, `hideEsp()`, `hideNotifications()`) are read by the HUD/ESP/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode. The ClickGUI is deliberately not gated, so it stays visible to the local player. A Minecraft mod cannot hide only from a screen-capture viewer while still drawing to the local window; true viewer-only hiding requires an external overlay or capture exclusion outside this client.
 - *Wiring:* the panic key is separate from the module toggle bind and ignores key presses while binding/typing or unfocused. When disabled, every gate returns false.
 - *Reinterpret:* presentation-mode profile switcher; per-overlay visibility presets.
 
