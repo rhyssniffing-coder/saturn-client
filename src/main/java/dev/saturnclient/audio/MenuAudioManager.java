@@ -24,7 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 
-/** Pure-Java menu audio: optional explicit soundtrack, synthesized rain, and scheduled thunder. */
+/** Pure-Java menu audio: optional explicit soundtrack, scheduled thunder, and bus soundscape. */
 public final class MenuAudioManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(MenuAudioManager.class);
     private static final int SAMPLE_RATE = 44100;
@@ -132,7 +132,6 @@ public final class MenuAudioManager {
         byte[] output = new byte[4096 * 4];
         int frames = output.length / 4;
         float low = 0;
-        float mid = 0;
         float rumble = 0;
         float thunder = 0;
         float lastPulse = 0;
@@ -146,7 +145,6 @@ public final class MenuAudioManager {
                 for (int i = 0; i < frames; i++) {
                     float white = random.nextFloat() * 2 - 1;
                     low = low * 0.997f + white * 0.003f;
-                    mid = mid * 0.95f + white * 0.05f;
                     rumble = rumble * 0.998f + white * 0.002f;
 
                     float pulse = module.thunderPulse();
@@ -181,11 +179,9 @@ public final class MenuAudioManager {
                     }
                     float doorSample = white * door * busGain * 0.05f;
 
-                    float rainGain = module.rainVolume() / 100f * 0.22f;
                     float thunderGain = module.thunderVolume() / 100f * 0.85f;
-                    float rain = (low * 1.1f + mid * 0.18f) * rainGain;
                     float boom = (rumble * 2f + low * thunder * 0.45f) * thunder * thunderGain;
-                    float sample = Math.clamp(rain + boom + engineSample + doorSample + footSample, -1, 1);
+                    float sample = Math.clamp(boom + engineSample + doorSample + footSample, -1, 1);
 
                     int value = Math.round(sample * Short.MAX_VALUE);
                     int index = i * 4;

@@ -3,7 +3,7 @@
 	"id": "saturnclient",
 	"version": "${version}",
 	"name": "Saturn Client",
-	"description": "Saturn Client",
+	"description": "Saturn Client beta - original foundation by Paradox",
 	"license": "GPL-3.0-only",
 	"icon": "assets/saturnclient/icons/saturn-logo.png",
 	"environment": "client",

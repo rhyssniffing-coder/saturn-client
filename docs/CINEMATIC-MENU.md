@@ -36,7 +36,7 @@ powershell -ExecutionPolicy Bypass -File tools/export-cinematic.ps1 `
   -BusClip -BusStart 12 -BusEnd 17
 ```
 
-Frame filenames are sorted lexicographically, so zero-padded names are required. `bus_frames` is optional; without it the random bus pass is skipped. Music is opt-in via `Music` and only reads `menu.mp3` or `menu_music.mp3`; with music off the menu remains silent apart from the very quiet, separately toggleable rain/thunder layer. The `Frame pack` setting also accepts `Cinematic`, which reads the same layout from `cinematic/cinematic/...`.
+Frame filenames are sorted lexicographically, so zero-padded names are required. `bus_frames` is optional; without it the random bus pass is skipped. Music is opt-in via `Music` and only reads `menu.mp3` or `menu_music.mp3`; with music off the menu plays only the restrained thunder and bus soundscape — rain is visible in the frames but has no synthesized audio. The `Frame pack` setting also accepts `Cinematic`, which reads the same layout from `cinematic/cinematic/...`.
 
 If a composited MP4 preview is available, its frames can replace `frames/` directly. Add a `preview.txt` marker in the pack folder to tell the client that the bus is already baked into those frames: the separate `bus_frames` overlay is then skipped, while engine/door/footstep audio stays synced to the clip's own loop position. The installed default pack is a 60-second loop (3600 frames at 60 fps) built from the full 9-second `bus_preview2.mp4`; the 9-second version and the original layered pack are kept as backups in `frames_9s_baked/` and `frames_procedural_ambient/`. To reproduce a baked pack, run `tools/export-cinematic.ps1` with `-BakedPreview` and `-LoopSeconds 60`.
 
@@ -53,7 +53,7 @@ The intended scene is an original blend of the supplied references:
 ## Controls and visuals
 
 - Hovering an earphone icon reveals a volume slider. Clicking it changes `Music volume`; the slider position is configurable with `Earphone X`/`Earphone Y` if it overlaps your scene.
-- Rain streaks, thunder flashes, and their sounds are procedural and follow `Rain volume`, `Thunder volume`, and `Thunder interval`.
+- Rain streaks and thunder flashes are procedural in the frame pack. `Rain volume` controls only the drawn streaks; rain audio is disabled, while thunder follows `Thunder volume` and `Thunder interval`.
 - The bus clip approaches, idles while the doors open and passengers walk away, then pulls out. Its synthesized engine, brake hiss, door note, and soft footsteps follow `Engine volume` and the exact clip position; no audio file is required.
 - The custom GUI uses the existing Saturn orbit glass/SDF shader stack. `Glass opacity`, `Blur radius`, `Grain`, `Hover glow`, and `Hover bloom` are live module settings.
 - The title screen applies a cool full-screen indigo/navy gradient over the frame pack with a restrained pale-pink lower-right highlight; the bus-stop loop and Saturn sky remain visible.
@@ -64,11 +64,11 @@ The intended scene is an original blend of the supplied references:
 - The server list screen draws the same background behind vanilla text and widgets; no server-list text or widget behaviour is changed. Toggle it with `Server list background`.
 - Essential compatibility: the real `TitleScreen` instance, its widget list, `init`, `super.extractRenderState`, and normal mouse/keyboard dispatch are preserved. Only vanilla `net.minecraft.*` widget drawing is visually suppressed and redrawn; Essential's own menu proxies and Elementa overlays continue to render and receive input. No Essential classes are compiled against or required.
 
-Weather defaults are intentionally restrained: `Rain volume` 18%, `Thunder volume` 12%, and `Thunder interval` 42s. The synthesized rain is heavily low-pass filtered and thunder is a soft rumble without a sharp crack.
+Weather defaults are intentionally restrained: `Rain volume` 18% (visual only), `Thunder volume` 12%, and `Thunder interval` 42s. Thunder is a soft rumble without a sharp crack; the rain stays visible but is silent.
 
 ## Module settings
 
-`Background` (Cinematic/Orbit/Vanilla), `Frame pack` (Bus Stop/Cinematic), `Target FPS`, `Bus events`, `Bus interval min`/`max`, `Engine volume`, `Glass opacity`, `Blur radius`, `Grain`, `Hover glow`, `Hover bloom`, `Audio`, `Music` (Off by default), `Loop music`, `Music volume`, `Rain volume`, `Thunder volume`, `Thunder interval`, `Sky Saturn`, `Server list background`, `Earphone slider`, `Earphone X`, `Earphone Y`, `Reload frames`.
+`Background` (Cinematic/Orbit/Vanilla), `Frame pack` (Bus Stop/Cinematic), `Target FPS`, `Bus events`, `Bus interval min`/`max`, `Engine volume`, `Glass opacity`, `Blur radius`, `Grain`, `Hover glow`, `Hover bloom`, `Audio`, `Music` (Off by default), `Loop music`, `Music volume`, `Rain volume` (visual only), `Thunder volume`, `Thunder interval`, `Sky Saturn`, `Server list background`, `Earphone slider`, `Earphone X`, `Earphone Y`, `Reload frames`.
 
 ## Third-party audio decoder
 

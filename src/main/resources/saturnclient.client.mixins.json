@@ -80,6 +80,7 @@
     "GuiModuleListMixin",
     "HudEffectsMixin",
     "HudStreamProofMixin",
+    "DebugScreenOverlayStreamProofMixin",
     "GameRendererBlockHighlightMixin",
     "LevelRendererBlockHighlightMixin",
     "FirstPersonHandViewMixin",

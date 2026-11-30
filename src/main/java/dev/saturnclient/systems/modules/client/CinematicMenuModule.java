@@ -313,6 +313,7 @@ public final class CinematicMenuModule extends Module {
         return musicVolume.get();
     }
 
+    /** Visual rain density only; the menu rain sound has been removed. */
     public int rainVolume() {
         return rainVolume.get();
     }

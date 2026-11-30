@@ -1,6 +1,7 @@
 package dev.saturnclient.systems.modules.combat;
 
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
@@ -15,6 +16,7 @@ import dev.saturnclient.utils.combat.ShieldBlockUtils;
 import dev.saturnclient.utils.combat.TargetFinder;
 import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.combat.WebCatchPrediction;
+import dev.saturnclient.utils.player.AttributeSwap;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
@@ -71,16 +73,20 @@ public final class StunCobModule extends Module {
     private int originalSlot = -1;
     private int selectedSlot = -1;
     private long ticks;
+    private long tickBoundary;
     private long nextAttackTick;
     private long webAtTick;
     private long webReadyTick;
     private long webSwitchTick = -1;
     private long nextStartTick;
+    private long placementBoundary = -1;
     private boolean restorePending;
+    private boolean attackSwapFailed;
 
     public StunCobModule() {
         super("Stun Cob", "Breaks a shielding target's guard with a quick double axe hit, then traps the lifted target in a cobweb.", Category.COMBAT);
         friendSafe.visibleWhen(() -> false);
+        pauseOtherTraps.visibleWhen(() -> false);
     }
 
     @Override
@@ -169,9 +175,7 @@ public final class StunCobModule extends Module {
         target = candidate;
         swappedPlayer = player;
         originalSlot = inventory.getSelectedSlot();
-        selectedSlot = axe;
-        SlotSelection.select(this, inventory, axe);
-        SlotSelection.syncCarriedItem(client);
+        selectedSlot = -1;
         phase = Phase.FIRST;
         SaturnClient.TARGETS.report(target);
         requestAim(client, aimPoint(client, target));
@@ -198,9 +202,36 @@ public final class StunCobModule extends Module {
         }, candidate -> TargetFinder.hitboxDistanceSqr(eyes, candidate));
     }
 
+    // Mirrors Shieldbreaker: swap to the axe on the attack packet itself, not several ticks early.
+    private void beforeAttack(Minecraft client, int entityId) {
+        if (target == null || entityId != target.getId()
+                || phase != Phase.FIRST && phase != Phase.SECOND) {
+            return;
+        }
+        if (!ownsSelection(client)) {
+            attackSwapFailed = true;
+            return;
+        }
+        var inventory = client.player.getInventory();
+        int axe = InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.AXES));
+        if (axe < 0 || !AttributeSwap.swap(client, axe)) {
+            attackSwapFailed = true;
+            return;
+        }
+        selectedSlot = axe;
+        if (inventory.getSelectedSlot() != axe || !SlotSelection.owns(this, inventory)) {
+            attackSwapFailed = true;
+        }
+    }
+
     private boolean swing(Minecraft client) {
+        attackSwapFailed = false;
         if (!validTarget(client) || !AttackUtils.attack(client, target)) {
             reset(client);
+            return false;
+        }
+        if (attackSwapFailed) {
+            reset(client, true);
             return false;
         }
         SaturnClient.TARGETS.report(target);
@@ -225,13 +256,8 @@ public final class StunCobModule extends Module {
         webAtTick = ticks + peak;
         phase = Phase.LIFT;
 
-        if (pauseOtherTraps.get()) {
-            // Holding SlotSelection ownership is what pauses AutoWeb/AutoTrap while the lift resolves.
-            int web = InventoryUtils.findHotbar(player.getInventory(), Items.COBWEB);
-            selectedSlot = web >= 0 ? web : selectedSlot;
-        } else {
-            restore(client);
-        }
+        // Ownership stays with this module through the web placement so AutoWeb/AutoTrap
+        // cannot change the held item between the two axe hits and the cobweb.
     }
 
     private WebTarget findWebTarget(Minecraft client) {
@@ -303,7 +329,10 @@ public final class StunCobModule extends Module {
         }
         var player = client.player;
         var inventory = player.getInventory();
-        if (inventory.getSelectedSlot() != selectedSlot) return;
+        if (inventory.getSelectedSlot() != selectedSlot || !SlotSelection.owns(this, inventory)) {
+            reset(client);
+            return;
+        }
         if (webSwitchTick >= 0 && ticks - webSwitchTick < switchDelay.get()) return;
         if (ticks < webReadyTick) return;
         var rotation = SaturnClient.ROTATIONS.packetRotation();
@@ -325,25 +354,22 @@ public final class StunCobModule extends Module {
                 player.itemUsed(InteractionHand.MAIN_HAND);
             }
         }
-        reset(client);
+        // A use-item packet was actually sent. Restore only after the next tick boundary.
+        reset(client, true);
     }
 
     private boolean ensureWebSlot(Minecraft client) {
+        if (!ownsSelection(client)) return false;
         var inventory = client.player.getInventory();
         int web = InventoryUtils.findHotbar(inventory, Items.COBWEB);
         if (web < 0) return false;
-        if (!SlotSelection.owns(this, inventory)) {
-            if (SlotSelection.isOwned() || !SlotSelection.begin(this, inventory)) return false;
-            swappedPlayer = client.player;
-            originalSlot = inventory.getSelectedSlot();
-        }
         selectedSlot = web;
         if (inventory.getSelectedSlot() != web) {
             SlotSelection.select(this, inventory, web);
             SlotSelection.syncCarriedItem(client);
             webSwitchTick = ticks;
         }
-        return ownsSelection(client);
+        return inventory.getSelectedSlot() == web && SlotSelection.owns(this, inventory);
     }
 
     private boolean matches(WebTarget target, BlockHitResult hit) {
@@ -397,10 +423,14 @@ public final class StunCobModule extends Module {
     }
 
     private void reset(Minecraft client) {
-        // Swapping the held item back in the same tick as the placement trips post-tick item-change
-        // checks. Let the placement packet settle across a tick boundary first.
-        if (phase == Phase.WEB && client.player != null && client.level != null
-                && SlotSelection.owns(this, client.player.getInventory())) {
+        reset(client, false);
+    }
+
+    private void reset(Minecraft client, boolean deferRestore) {
+        // Swapping the held item back in the same tick as a sent packet trips post-tick item-change
+        // checks. Let the packet settle across a tick boundary before restoring.
+        if (deferRestore && originalSlot >= 0 && ownsSelection(client)) {
+            placementBoundary = tickBoundary;
             restorePending = true;
         } else {
             restore(client);
@@ -418,6 +448,7 @@ public final class StunCobModule extends Module {
         webAtTick = 0;
         webReadyTick = 0;
         webSwitchTick = -1;
+        attackSwapFailed = false;
         SaturnClient.ROTATIONS.clear();
     }
 
@@ -446,6 +477,7 @@ public final class StunCobModule extends Module {
     private void onPreTick(PreTickEvent event) {
         ticks++;
         if (!friendSafe.get()) friendSafe.setValue(true);
+        if (!pauseOtherTraps.get()) pauseOtherTraps.setValue(true);
         if (isEnabled() && phase != Phase.IDLE && event.client().player != null && !active(event.client())) {
             reset(event.client());
         }
@@ -453,7 +485,13 @@ public final class StunCobModule extends Module {
 
     @EventHandler(priority = 70)
     private void onTickBoundary(TickBoundaryEvent event) {
-        if (restorePending) restore(Minecraft.getInstance());
+        tickBoundary++;
+        if (restorePending && tickBoundary > placementBoundary) restore(Minecraft.getInstance());
+    }
+
+    @EventHandler(priority = 65)
+    private void onAttack(AttackEvent event) {
+        beforeAttack(event.client(), event.entityId());
     }
 
     @EventHandler(priority = 30)
