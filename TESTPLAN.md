@@ -4,13 +4,13 @@
 > claimed; combat and movement changes are described as reducing mechanical mismatches locally.
 > The maintainer does not run runtime/game tests unless explicitly asked. The user tests and reports bugs.
 
-Applies to version line `1.1.6-beta` (Minecraft 26.3, Java 25).
+Applies to version line `1.1.7-beta` (Minecraft 26.3, Java 25).
 
 ## Offline checks (maintainer, no game launch)
 
-1. `./gradlew clean build "-Pversion=1.1.6-beta" --no-daemon` — clean compile and jar assembly.
-2. `./gradlew jarChecksums "-Pversion=1.1.6-beta" --no-daemon` — record SHA-256 for both jars.
-3. Inspect `fabric.mod.json` inside the binary jar: version is `1.1.6-beta`; description is
+1. `./gradlew clean build "-Pversion=1.1.7-beta" --no-daemon` — clean compile and jar assembly.
+2. `./gradlew jarChecksums "-Pversion=1.1.7-beta" --no-daemon` — record SHA-256 for both jars.
+3. Inspect `fabric.mod.json` inside the binary jar: version is `1.1.7-beta`; description is
    `Saturn Client beta - original foundation by Paradox`.
 4. Confirm `SECURITY.md` states no login/HWID/telemetry/admin requirement, and `CREDITS.md` keeps
    GPL-3.0 plus the FC27/Genuise MIT notice.
@@ -33,6 +33,9 @@ Run only the beta jar that matches the published SHA-256, on a throwaway world/s
   Stun Slam; BlockHit; clicker/burst timing; combat lab shows action, tick phase, target, slot and restore state.
 - **Movement/world:** scaffold techniques; fly/long-jump default off and local-only; waypoints import/export;
   minimap north indicator/chunk memory/fog of war; crosshair editor; ESP presets and friend/enemy colours.
+- **Ambience:** enable it in a real world and confirm no "Can't use a closed render pass" crash; keep a fresh
+  log if any rendering artifact appears. The post-chain now runs at the fog injection point without closing
+  or replacing the frame graph's render pass.
 - **Audio:** rain noise is removed from the menu only; visual rain, in-game rain, thunder, engine, door and
   footstep audio are unchanged.
 - **Loader:** `SaturnLoader.exe` About tab shows/copies SHA-256, `Verify files` passes with the local manifest,

@@ -3,7 +3,7 @@
 > **Saturn Client beta.** Original client foundation by **Paradox**. No guaranteed anticheat bypass is claimed;
 > gameplay modules are described as reducing mechanical mismatches locally.
 
-Snapshot: 2026-11-30 · Version line `1.1.6-beta` · Minecraft 26.3 · Java 25.
+Snapshot: 2026-11-30 · Version line `1.1.7-beta` · Minecraft 26.3 · Java 25.
 
 "Checked" means present and reviewed in this checkout or verified with an offline command. "Unchecked" means it
 needs a real in-game beta test by the user. The assistant does not run runtime tests unless explicitly asked.
@@ -23,6 +23,7 @@ needs a real in-game beta test by the user. The assistant does not run runtime t
 - [x] Beta bug report template asks for SHA-256, Java version, Minecraft version, fresh log, and reproduction steps.
 - [x] Release-notes template with beta label, Paradox credit, changes, limitations, and checksums.
 - [x] `TESTPLAN.md` separates offline checks from the user's manual in-game checklist.
+- [x] Ambience no longer closes or replaces the frame graph's render pass; the post-chain is applied at the existing fog injection point.
 
 ## Unchecked / needs user in-game testing
 
@@ -33,6 +34,7 @@ needs a real in-game beta test by the user. The assistant does not run runtime t
 - [ ] Cross-version config migration with an existing populated game directory.
 - [ ] Reproducible builds across machines; the checksum task records toolchain outputs but does not guarantee byte-for-byte parity.
 - [ ] Performance, FPS, and long-session stability on the tester's machine.
+- [ ] Ambience stability in a real world with a fresh log (the render-pass closure crash is fixed in code but needs user verification).
 
 ## Known limitations
 

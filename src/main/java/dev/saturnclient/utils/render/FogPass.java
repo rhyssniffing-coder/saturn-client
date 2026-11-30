@@ -12,7 +12,6 @@ import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
-import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.saturnclient.mixin.PreparedFrameInvoker;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -28,7 +27,6 @@ import java.util.Set;
 public final class FogPass {
     private static final Identifier CHAIN = SaturnClient.id("accent_fog");
     private static final Identifier AMBIENCE = SaturnClient.id("ambience");
-    private static final Identifier AMBIENCE_TRANSLUCENT = SaturnClient.id("ambience_translucent");
     private static CameraRenderState camera;
     private static final Matrix4f projection = new Matrix4f();
     private static CrossFrameResourcePool pool;
@@ -108,60 +106,6 @@ public final class FogPass {
     public static void applyAmbience(PostChain chain, RenderTarget target) {
         process(chain, target);
     }
-
-    private static SwitchingRenderPass split;
-    private static RenderTarget splitTarget;
-    private static boolean splitPending;
-    private static boolean translucentPending;
-
-    public static RenderPass beginSplit(RenderPass pass, RenderTarget target) {
-        split = new SwitchingRenderPass(pass);
-        splitTarget = target;
-        splitPending = true;
-        return split.proxy();
-    }
-
-    public static void splitIfPending() {
-        if (!splitPending || split == null) return;
-        splitPending = false;
-        split.target().close();
-        var chain = ambience();
-        if (chain != null) {
-            applyAmbience(chain, splitTarget);
-            translucentPending = true;
-        }
-        var reopened = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Saturn Client translucent after ambience", splitTarget.getColorTextureView(), Optional.empty(),
-                splitTarget.getDepthTextureView(), OptionalDouble.empty());
-        RenderSystem.bindDefaultUniforms(reopened);
-        split.target(reopened);
-    }
-
-    public static void endSplit(RenderPass original) {
-        if (split == null) return;
-        if (splitPending) {
-            splitPending = false;
-            split.target().close();
-            var chain = ambience();
-            if (chain != null) {
-                applyAmbience(chain, splitTarget);
-                translucentPending = true;
-            }
-        } else if (split.target() != original) {
-            split.target().close();
-        }
-        if (translucentPending) {
-            translucentPending = false;
-            var translucent = Minecraft.getInstance().getShaderManager()
-                    .getPostChain(AMBIENCE_TRANSLUCENT, Set.of(PostChain.MAIN_TARGET_ID));
-            if (translucent != null && SaturnClient.MODULES.get(AmbienceModule.class).configure(translucent, camera, projection, true)) {
-                process(translucent, splitTarget);
-            }
-        }
-        split = null;
-        splitTarget = null;
-    }
-
 
     private static void process(PostChain chain, RenderTarget target) {
         var previousProjection = RenderSystem.getProjectionMatrixBuffer();
