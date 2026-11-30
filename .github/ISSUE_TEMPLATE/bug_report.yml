@@ -1,13 +1,57 @@
 name: Bug report
-description: Something in Saturn Client is broken
+description: Something in the Saturn beta build is broken
 title: "[Bug] "
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the **Saturn Client beta**. Original client foundation by Paradox.
+        Please do not include account tokens or passwords. No bypass is guaranteed; describe what
+        the module did locally, not what you expected an anticheat to allow.
+
   - type: input
     id: version
     attributes:
-      label: Saturn Client version
-      placeholder: e.g. 1.0.0
+      label: Saturn Client beta version
+      placeholder: e.g. 1.1.5-beta
+    validations:
+      required: true
+
+  - type: input
+    id: game_version
+    attributes:
+      label: Minecraft version
+      placeholder: e.g. 26.3
+    validations:
+      required: true
+
+  - type: input
+    id: checksum
+    attributes:
+      label: SHA-256 of the jar you ran
+      description: Run `./gradlew jarChecksums`, or copy the checksum from the release notes.
+      placeholder: 64 hexadecimal characters
+    validations:
+      required: true
+
+  - type: input
+    id: java_version
+    attributes:
+      label: Java version
+      placeholder: e.g. OpenJDK 25.0.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Numbered steps from a clean launch, including the modules and settings involved.
+      placeholder: |
+        1. Launch with Java 25 and the beta jar ...
+        2. Enable ...
+        3. Press ...
     validations:
       required: true
 
@@ -20,7 +64,31 @@ body:
       required: true
 
   - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      placeholder: Describe local behaviour only; no guaranteed anticheat bypass is claimed.
+    validations:
+      required: false
+
+  - type: textarea
     id: logs
     attributes:
-      label: Crash report or log
+      label: Fresh crash report or log
+      description: Copy the newest `latest.log` / crash report from this exact beta run. Redact paths and usernames.
       render: shell
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: fresh_log
+    attributes:
+      label: Log freshness
+      options:
+        - label: This log comes from the current beta build listed above, not an older client.
+          required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        Beta software; original client foundation by Paradox. Logs from older builds cannot be diagnosed reliably.

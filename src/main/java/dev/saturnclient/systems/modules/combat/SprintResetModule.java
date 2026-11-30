@@ -19,23 +19,26 @@ import net.minecraft.world.entity.player.Input;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class SprintResetModule extends Module {
-    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "SprintTap", "SprintTap", "WTap"));
+    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "SprintTap", "SprintTap", "WTap", "STap"));
     private final PercentSetting chance = addSetting(new PercentSetting("Chance", 100));
     private final IntSetting hurtTime = addSetting(new IntSetting("Hurt time", 10, 0, 10));
     private final IntSetting resprint = addSetting(new IntSetting("Resprint ticks", 0, 0, 10));
     private final IntSetting delay = addSetting(new IntSetting("Delay ticks", 0, 0, 10));
     private final IntSetting release = addSetting(new IntSetting("Release ticks", 1, 1, 10));
+    private final IntSetting sTapTicks = addSetting(new IntSetting("S tap ticks", 1, 1, 10));
     private final BooleanSetting onlyForward = addSetting(new BooleanSetting("Only forward", true));
     private final BooleanSetting onlyGround = addSetting(new BooleanSetting("Only on ground", false));
     private final BooleanSetting notInWater = addSetting(new BooleanSetting("Not in water", true));
     private int blockFrom = Integer.MAX_VALUE;
     private int blockUntil = Integer.MIN_VALUE;
+    private int tapUntil = Integer.MIN_VALUE;
 
     public SprintResetModule() {
-        super("SprintReset", "Resets sprint between attacks to keep critical hit timing consistent.", Category.COMBAT);
-        resprint.visibleWhen(() -> mode.get().equals("SprintTap"));
+        super("SprintReset", "No packet writes: local Input simulation only. W-Tap / S-Tap / SprintTap windows for consistent critical timing.", Category.COMBAT);
+        resprint.visibleWhen(() -> mode.get().equals("SprintTap") || mode.get().equals("STap"));
         delay.visibleWhen(() -> mode.get().equals("WTap"));
         release.visibleWhen(() -> mode.get().equals("WTap"));
+        sTapTicks.visibleWhen(() -> mode.get().equals("STap"));
     }
 
     private void attacked(Minecraft client, int entityId) {
@@ -52,9 +55,15 @@ public final class SprintResetModule extends Module {
         if (mode.get().equals("SprintTap")) {
             blockFrom = next;
             blockUntil = next + 1 + resprint.get();
+            tapUntil = Integer.MIN_VALUE;
+        } else if (mode.get().equals("STap")) {
+            blockFrom = next;
+            tapUntil = next + sTapTicks.get();
+            blockUntil = tapUntil + resprint.get();
         } else {
             blockFrom = next + delay.get();
             blockUntil = blockFrom + release.get();
+            tapUntil = Integer.MIN_VALUE;
         }
     }
 
@@ -63,18 +72,24 @@ public final class SprintResetModule extends Module {
     }
 
     public boolean blocksSprint(LocalPlayer player) {
-        return isEnabled() && mode.get().equals("SprintTap") && active(player);
+        return isEnabled() && (mode.get().equals("SprintTap") || mode.get().equals("STap")) && active(player);
     }
 
     private Input prepareInput(Minecraft client, Input input) {
         LocalPlayer player = client.player;
-        if (!isEnabled() || player == null || !mode.get().equals("WTap") || !active(player)) return input;
+        if (!isEnabled() || player == null || !active(player)) return input;
+        if (mode.get().equals("STap")) {
+            if (player.tickCount >= tapUntil) return input;
+            return new Input(false, true, false, false, input.jump(), input.shift(), false);
+        }
+        if (!mode.get().equals("WTap")) return input;
         return new Input(false, false, false, false, input.jump(), input.shift(), input.sprint());
     }
 
     private void reset() {
         blockFrom = Integer.MAX_VALUE;
         blockUntil = Integer.MIN_VALUE;
+        tapUntil = Integer.MIN_VALUE;
     }
 
     @Override

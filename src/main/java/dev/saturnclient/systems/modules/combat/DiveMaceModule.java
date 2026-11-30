@@ -43,6 +43,18 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.function.Predicate;
 
+/**
+ * Documented state machine (no bypass claims):
+ * <ol>
+ *   <li>IDLE: no target or slot ownership; wait for a valid dive setup.</li>
+ *   <li>TAKEOFF: fire the rocket and confirm climb conditions.</li>
+ *   <li>CLIMB: gain the configured altitude margin above the target.</li>
+ *   <li>DIVE: line up with the target and descend fast enough for a smash.</li>
+ *   <li>STRIKE: swap to the mace, attack, and release slot ownership.</li>
+ *   <li>RECOVER: verify {@link SlotSelection} restore and return to IDLE.</li>
+ * </ol>
+ * Every state has a timeout or target-loss path that unwinds to IDLE.
+ */
 public final class DiveMaceModule extends Module {
     private enum State {
         IDLE, TAKEOFF, CLIMB, DIVE, STRIKE, RECOVER

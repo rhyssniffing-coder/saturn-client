@@ -5,6 +5,10 @@ import dev.saturnclient.gui.screens.ConfigPanel;
 import dev.saturnclient.gui.screens.HudEditorScreen;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
+import dev.saturnclient.systems.beta.BetaBuildInfo;
+import dev.saturnclient.systems.beta.FeedbackReporter;
+import dev.saturnclient.systems.beta.ModuleProfile;
+import dev.saturnclient.systems.beta.SafeDefaults;
 import dev.saturnclient.settings.BindSetting;
 import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
@@ -22,6 +26,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -92,6 +97,12 @@ public final class FcScreen extends Screen {
     private boolean searching;
     private boolean details = true;
     private boolean draggingHue;
+    private boolean feedbackSubjectFocused;
+    private boolean feedbackDetailsFocused;
+    private String feedbackSubject = "";
+    private String feedbackDetails = "";
+    private String betaStatus = "";
+    private long betaStatusUntil;
 
     public FcScreen(ModuleManager manager, ClickGuiModule owner) {
         super(Component.literal("Saturn Client Menu"));
@@ -107,7 +118,8 @@ public final class FcScreen extends Screen {
     }
 
     public float scale() {
-        return Math.min(width / 2000f, height / 1125f) * zoom;
+        float preferred = owner == null ? 1 : owner.guiScale();
+        return Math.min(width / 2000f, height / 1125f) * zoom * preferred;
     }
 
     public float originX() {
@@ -155,6 +167,8 @@ public final class FcScreen extends Screen {
         capturedBindKey = -1;
         draggingHue = false;
         searching = false;
+        feedbackSubjectFocused = false;
+        feedbackDetailsFocused = false;
         details = true;
         zoom = 1;
         listTarget = 0;
@@ -203,6 +217,8 @@ public final class FcScreen extends Screen {
         binding = null;
         draggingHue = false;
         searching = false;
+        feedbackSubjectFocused = false;
+        feedbackDetailsFocused = false;
         stopEditingSlider(false);
         if (configPanel != null) {
             configPanel.unfocus();
@@ -238,6 +254,8 @@ public final class FcScreen extends Screen {
         capturedBindKey = -1;
         draggingHue = false;
         searching = false;
+        feedbackSubjectFocused = false;
+        feedbackDetailsFocused = false;
         stopEditingSlider(false);
         if (configPanel != null) {
             configPanel.unfocus();
@@ -268,6 +286,7 @@ public final class FcScreen extends Screen {
 
     public boolean isTyping() {
         return searching || binding != null || capturedBindKey != -1 || editingSlider != null
+                || feedbackSubjectFocused || feedbackDetailsFocused
                 || menu.category() == Category.CONFIG && configPanel != null && configPanel.focused();
     }
 
@@ -302,6 +321,8 @@ public final class FcScreen extends Screen {
         draggingHue = false;
         stopEditingSlider(false);
         searching = false;
+        feedbackSubjectFocused = false;
+        feedbackDetailsFocused = false;
         if (configPanel != null) {
             configPanel.unfocus();
         }
@@ -342,24 +363,26 @@ public final class FcScreen extends Screen {
         long now = System.nanoTime();
         double dt = Math.min(0.05, (now - lastFrame) / 1e9);
         lastFrame = now;
-        opacity = FcMenuState.approach(opacity, closing ? 0 : 1, closing ? 30 : 24, dt);
+        double fadeRate = rate(closing ? 30 : 24);
+        if (reducedMotion() && !closing) opacity = 1;
+        opacity = FcMenuState.approach(opacity, closing ? 0 : 1, fadeRate, dt);
         if (closing && opacity < 0.015f) {
             finishClose();
             return;
         }
 
         selectionChanged();
-        detailOpacity = FcMenuState.approach(detailOpacity, 1, 26, dt);
+        detailOpacity = reducedMotion() ? 1 : FcMenuState.approach(detailOpacity, 1, 26, dt);
         List<FcModule> modules = menu.visible();
         listTarget = Math.clamp(listTarget, 0, Math.max(0, modules.size() * ROW - LIST_BOTTOM + LIST_TOP));
-        listScroll = FcMenuState.approach(listScroll, listTarget, 22, dt);
-        if (Math.abs(listScroll - listTarget) < 0.05f) {
+        listScroll = FcMenuState.approach(listScroll, listTarget, rate(22), dt);
+        if (Math.abs(listScroll - listTarget) < 0.05f || reducedMotion()) {
             listScroll = listTarget;
         }
         settingsHeight = calculateSettingsHeight();
         settingsTarget = Math.clamp(settingsTarget, 0, Math.max(0, settingsHeight - SETTINGS_BOTTOM + SETTINGS_TOP));
-        settingsScroll = FcMenuState.approach(settingsScroll, settingsTarget, 22, dt);
-        if (Math.abs(settingsScroll - settingsTarget) < 0.05f) {
+        settingsScroll = FcMenuState.approach(settingsScroll, settingsTarget, rate(22), dt);
+        if (Math.abs(settingsScroll - settingsTarget) < 0.05f || reducedMotion()) {
             settingsScroll = settingsTarget;
         }
 
@@ -391,7 +414,10 @@ public final class FcScreen extends Screen {
                         drawDetails(mx, my, dt);
                     }
                 }
-                drawFooter();
+                drawFooter(now);
+                if (owner != null && owner.scanlines()) {
+                    drawScanlines();
+                }
             } finally {
                 graphics.pose().popMatrix();
                 renderer = null;
@@ -402,6 +428,7 @@ public final class FcScreen extends Screen {
     private void drawBranding() {
         ink.image("gear", 100, 88, 38, 38, 128, 128, color(SaturnStyle.text()));
         ink.rect(185, 85, 1, 44, color(SaturnStyle.border()));
+        afterimage(104, 50, "SATURN", 27, 0, color(SaturnStyle.text()));
         headings.draw(104, 50, "SATURN", 27, color(SaturnStyle.text()));
         label.draw(179, 59, "CLIENT MENU", 17, 1.4f, color(SaturnStyle.muted()));
         SaturnStyle.orbit(renderer, 179 + label.width("CLIENT MENU", 17, 1.4f) + 26, 70, 11);
@@ -418,6 +445,8 @@ public final class FcScreen extends Screen {
         body.draw(140, 316, "Presets keep your module settings, binds, and themes together.", 22,
                 color(SaturnStyle.muted()));
 
+        actionButton(140, 344, 752, 42, "S  SAFE DEFAULTS  -  RESTORE CONSERVATIVE SETTINGS", mx, my);
+
         ink.rounded(140, 390, 360, 140, 10, color(SaturnStyle.menuCard()));
         headings.draw(165, 412, Integer.toString(configPanel.count()), 48, color(SaturnStyle.accent()));
         label.draw(165, 480, "SAVED PRESETS", 18, 1.2f, color(SaturnStyle.muted()));
@@ -427,12 +456,20 @@ public final class FcScreen extends Screen {
         String activeText = active.isEmpty() ? "None" : active.length() > 18 ? active.substring(0, 17) + "…" : active;
         headings.draw(545, 452, activeText, 23, color(active.isEmpty() ? SaturnStyle.muted() : SaturnStyle.text()));
 
-        configGuide(140, 580, "1", "Name a preset", "Type a name in the field on the right.");
-        configGuide(140, 690, "2", "Press Create", "Saves the client's current configuration.");
-        configGuide(140, 800, "3", "Click to load", "Use Save or Delete on an existing preset.");
-        ink.rounded(140, 900, 752, 44, 8, color(SaturnStyle.menuControl()));
-        label.draw(160, 912, "Loaded presets are marked with your active theme color.", 18,
+        label.draw(140, 566, "BETA FEEDBACK (LOCAL ONLY)", 17, 1.2f, color(SaturnStyle.accent()));
+        body.draw(140, 594, "Writes a report under the game directory. Nothing is uploaded.", 18,
                 color(SaturnStyle.muted()));
+        drawTextField(140, 626, 752, 44, feedbackSubjectFocused, "Subject", feedbackSubject, mx, my, 20);
+        drawTextField(140, 682, 752, 132, feedbackDetailsFocused, "Details (what happened?)", feedbackDetails, mx, my, 19);
+        actionButton(140, 826, 222, 42, "WRITE LOCAL REPORT", mx, my);
+        actionButton(372, 826, 222, 42, "COPY DIAGNOSTICS", mx, my);
+        actionButton(604, 826, 288, 42, "COPY BUILD LINE", mx, my);
+        String status = betaStatus(System.nanoTime());
+        body.fit(140, 884, status.isEmpty()
+                        ? "No telemetry. Diagnostics redact paths and usernames."
+                        : status, 18, 752,
+                color(status.isEmpty() ? SaturnStyle.muted() : SaturnStyle.accent()));
+        drawScaleTestCard(140, 916, 752, 38);
 
         ink.rounded(DETAIL_X, 210, DETAIL_W, 824, 9, color(SaturnStyle.menuDetail()));
         headings.draw(1044, 249, "CONFIGS", 29, color(SaturnStyle.text()));
@@ -452,6 +489,44 @@ public final class FcScreen extends Screen {
         headings.draw(x + (38 - headings.width(step, 19)) / 2, y + 11, step, 19, color(SaturnStyle.accent()));
         body.draw(x + 56, y, title, 22, color(SaturnStyle.text()));
         label.draw(x + 56, y + 30, detail, 17, color(SaturnStyle.muted()));
+    }
+
+    private void actionButton(float x, float y, float width, float height, String text, float mx, float my) {
+        boolean hot = inside(mx, my, x, y, width, height);
+        ink.rounded(x, y, width, height, 8,
+                color(hot ? FcInk.alpha(SaturnStyle.accent(), 0.35f) : SaturnStyle.menuControl()));
+        label.fit(x + 14, y + (height - 18) / 2, text, 18, width - 28,
+                color(hot ? SaturnStyle.text() : SaturnStyle.text()));
+    }
+
+    private void drawTextField(float x, float y, float width, float height, boolean focused,
+                               String placeholder, String value, float mx, float my, float size) {
+        boolean hot = inside(mx, my, x, y, width, height);
+        ink.rounded(x, y, width, height, 8,
+                color(focused ? FcInk.alpha(SaturnStyle.accent(), 0.22f) : SaturnStyle.menuInset()));
+        if (focused || hot) {
+            ink.outline(x, y, width, height,
+                    FcInk.alpha(focused ? SaturnStyle.accent() : SaturnStyle.border(), 0.8f));
+        }
+        String text = value.isEmpty() ? placeholder : value;
+        int base = value.isEmpty() ? SaturnStyle.muted() : SaturnStyle.text();
+        boolean caret = focused && System.nanoTime() / 500_000_000L % 2 == 0;
+        String shown = caret ? text + "_" : text;
+        if (height <= 50) {
+            label.fit(x + 14, y + (height - size) / 2, shown, size, width - 28, color(base));
+        } else {
+            try (var scope = renderer.clips.push(x + 10, y + 8, width - 20, height - 16)) {
+                body.wrap(x + 14, y + 12, shown, size, width - 28, color(base));
+            }
+        }
+    }
+
+    private void drawScaleTestCard(float x, float y, float width, float height) {
+        ink.rounded(x, y, width, height, 6, color(SaturnStyle.menuInset()));
+        headings.draw(x + 14, y + 7, "Aa 123", 24, color(SaturnStyle.text()));
+        label.draw(x + 130, y + 14, "GUI scale test card", 16, color(SaturnStyle.muted()));
+        String scale = owner == null ? "100%" : Math.round(owner.guiScale() * 100) + "%";
+        label.draw(x + width - 70 - label.width(scale, 16), y + 14, scale, 16, color(SaturnStyle.accent()));
     }
 
     private void selectionChanged() {
@@ -490,10 +565,14 @@ public final class FcScreen extends Screen {
             Category category = catalog.categories.get(i);
             boolean selected = i == menu.categoryIndex();
             boolean hot = inside(mx, my, x, 87, width, 51);
+            boolean dimmed = owner != null && owner.focusMode() && expanded != null && !selected;
             String title = category.title();
-            label.draw(x, 101, title, 25, color(selected || hot ? SaturnStyle.text() : SaturnStyle.muted()));
+            int base = dimmed ? SaturnStyle.borderSoft()
+                    : selected || hot ? SaturnStyle.text() : SaturnStyle.muted();
+            renderer.textures.icon(category.icon(), x, 88, 18, color(base));
+            label.draw(x + 24, 101, title, 25, color(base));
             if (selected) {
-                ink.rect(x, 132, label.width(title, 25), 2, color(SaturnStyle.accent()));
+                ink.rect(x + 24, 132, label.width(title, 25), 2, color(SaturnStyle.accent()));
             }
         }
         ink.rounded(233, 54, 29, 23, 7, color(SaturnStyle.menuControl()));
@@ -505,13 +584,15 @@ public final class FcScreen extends Screen {
     private void drawFilters(float mx, float my, long now) {
         if (searching || !menu.query().isEmpty()) {
             String cursor = searching && now / 500_000_000L % 2 == 0 ? "_" : "";
-            label.draw(135, 174, "Search: " + menu.query() + cursor, 21, color(SaturnStyle.accent()));
+            label.fit(135, 174, "Search: " + menu.query() + cursor + "   cat: / tag: / new", 21, 780,
+                    color(SaturnStyle.accent()));
             return;
         }
-        String[] labels = {"All", "Enabled", "Favorites"};
-        float[] x = {135, 235, 370};
+        String[] labels = {"All", "Enabled", "Favorites", "New in beta"};
+        float[] x = {135, 235, 370, 520};
+        float[] widths = {110, 110, 110, 140};
         for (int i = 0; i < labels.length; i++) {
-            int base = menu.filter().ordinal() == i || inside(mx, my, x[i] - 15, 160, 110, 35)
+            int base = menu.filter().ordinal() == i || inside(mx, my, x[i] - 15, 160, widths[i], 35)
                     ? SaturnStyle.text() : SaturnStyle.muted();
             label.draw(x[i], 176, labels[i], 18, color(base));
         }
@@ -523,8 +604,8 @@ public final class FcScreen extends Screen {
             for (int i = 0; i < modules.size(); i++) {
                 FcModule module = modules.get(i);
                 float selected = FcMenuState.approach(selection.getOrDefault(module, 0f),
-                        module == menu.selected() ? 1 : 0, 26, dt);
-                float hot = FcMenuState.approach(hover.getOrDefault(module, 0f), i == hovered ? 1 : 0, 24, dt);
+                        module == menu.selected() ? 1 : 0, rate(26), dt);
+                float hot = FcMenuState.approach(hover.getOrDefault(module, 0f), i == hovered ? 1 : 0, rate(24), dt);
                 selection.put(module, selected);
                 hover.put(module, hot);
                 float y = LIST_TOP + i * ROW - listScroll;
@@ -535,10 +616,16 @@ public final class FcScreen extends Screen {
                     ink.rounded(LEFT, y, LIST_WIDTH, 82, 7, FcInk.alpha(SaturnStyle.hover(), hot));
                 }
                 if (selected > 0.004f) {
+                    if (owner != null && owner.afterimages() && !reducedMotion()) {
+                        ink.rounded(LEFT + 3, y + 3, LIST_WIDTH, 82, 7,
+                                FcInk.alpha(SaturnStyle.accent(), selected * 0.18f));
+                    }
                     ink.image("selection", LEFT, y, LIST_WIDTH, 82, 1664, 164,
                             SaturnStyle.alpha(SaturnStyle.accent(), selected));
                 }
-                label.fit(135, y + 31, module.name, 25, 508, color(SaturnStyle.text()));
+                boolean dimmed = owner != null && owner.focusMode() && expanded != null && module != menu.selected();
+                int textBase = dimmed ? SaturnStyle.borderSoft() : SaturnStyle.text();
+                label.fit(135, y + 31, module.name, 25, 508, color(textBase));
                 if (menu.favorite(module) || i == hovered) {
                     ink.star(676, y + 42, 8, color(menu.favorite(module) ? SaturnStyle.accent() : SaturnStyle.muted()));
                 }
@@ -559,6 +646,28 @@ public final class FcScreen extends Screen {
             }
         }
         scrollbar(948, LIST_TOP, LIST_BOTTOM - LIST_TOP, modules.size() * ROW, listScroll);
+        if (hovered >= 0 && !draggingMode()) {
+            drawModuleTooltip(modules.get(hovered), mx, my);
+        }
+    }
+
+    private boolean draggingMode() {
+        return dragging != null || editingSlider != null || binding != null;
+    }
+
+    private void drawModuleTooltip(FcModule module, float mx, float my) {
+        ModuleProfile.Info info = ModuleProfile.of(module.module);
+        String text = ModuleProfile.tooltip(module.module);
+        float width = Math.max(340, Math.min(560, body.width(text, 18) * 0.6f + 40));
+        float height = 100;
+        float x = Math.min(mx + 18, 2000 - width - 20);
+        float y = Math.min(my + 16, 1125 - height - 20);
+        ink.rounded(x, y, width, height, 8, FcInk.alpha(SaturnStyle.menuBackdrop(), 0.97f));
+        ink.outline(x, y, width, height, FcInk.alpha(SaturnStyle.border(), 0.9f));
+        body.wrap(x + 14, y + 12, text, 18, width - 28, color(SaturnStyle.text()));
+        label.fit(x + 14, y + 75, "Tag: " + info.tag() + "  |  " + info.status()
+                + (info.newInBeta() ? "  |  NEW IN BETA" : ""), 15, width - 28,
+                color(SaturnStyle.muted()));
     }
 
     private void scrollbar(float x, float y, float height, float content, float scroll) {
@@ -615,6 +724,7 @@ public final class FcScreen extends Screen {
             body.draw(1044, 313, "Select a module from the list.", 24, color(SaturnStyle.muted()));
             return;
         }
+        afterimageFit(1044, 249, module.name.toUpperCase(Locale.ROOT), 29, 537, detailColor(SaturnStyle.text()));
         headings.fit(1044, 249, module.name.toUpperCase(Locale.ROOT), 29, 537, detailColor(SaturnStyle.text()));
         try (var scope = renderer.clips.push(1040, 303, 545, 95)) {
             body.wrap(1044, 313, module.description, 24, 537, detailColor(SaturnStyle.text()));
@@ -624,7 +734,11 @@ public final class FcScreen extends Screen {
                 detailColor(module.enabled() ? SaturnStyle.accent() : SaturnStyle.text()));
         toggle(module.id, 1525, 403, module.enabled(), dt);
 
+        ModuleProfile.Info profile = ModuleProfile.of(module.module);
         ink.rect(1044, 451, 537, 1, color(SaturnStyle.borderSoft()));
+        label.fit(1044, 457, "Writes: " + profile.writes() + "  |  " + profile.status() + "  |  "
+                + profile.tag() + (profile.newInBeta() ? "  |  NEW" : ""), 15, 537,
+                detailColor(SaturnStyle.muted()));
         try (var scope = renderer.clips.push(1028, SETTINGS_TOP, 568, SETTINGS_BOTTOM - SETTINGS_TOP)) {
             float y = SETTINGS_TOP - settingsScroll;
             for (FcSetting setting : module.settings()) {
@@ -798,7 +912,7 @@ public final class FcScreen extends Screen {
 
     private void toggle(String id, float x, float y, boolean checked, double dt) {
         float progress = FcMenuState.approach(switches.getOrDefault(id, checked ? 1f : 0f),
-                checked ? 1 : 0, 24, dt);
+                checked ? 1 : 0, rate(24), dt);
         switches.put(id, progress);
         ink.pill(x, y, 56, 25, detailColor(SaturnStyle.track()));
         if (progress > 0.005f) {
@@ -831,7 +945,7 @@ public final class FcScreen extends Screen {
         headings.fit(x + (30 - headings.width(key, size)) / 2, 1080, key, size, 26, color(SaturnStyle.text()));
     }
 
-    private void drawFooter() {
+    private void drawFooter(long now) {
         footerKey(101, "ESC");
         body.draw(141, 1077, "Back", 23, color(SaturnStyle.text()));
         footerKey(217, "R");
@@ -848,6 +962,60 @@ public final class FcScreen extends Screen {
         headings.draw(1748, 1077, Long.toString(menu.active()), 24, color(SaturnStyle.accent()));
         label.draw(1774, 1078, " / " + catalog.size(), 23, color(SaturnStyle.text()));
         SaturnStyle.orbit(renderer, 1910, 1086, 13);
+
+        actionButton(100, 1036, 226, 22, "S  SAFE DEFAULTS", -1, -1);
+        ink.rounded(338, 1036, 154, 22, 6, color(SaturnStyle.accent()));
+        label.fit(348, 1041, "BETA - PARADOX", 15, 134, color(SaturnStyle.menuInset()));
+        String status = betaStatus(now);
+        String line = status.isEmpty() ? BetaBuildInfo.footerLine() + "   (click to copy)" : status;
+        label.fit(508, 1041, line, 16, 1380,
+                color(status.isEmpty() ? SaturnStyle.muted() : SaturnStyle.accent()));
+    }
+
+    private void applySafeDefaults() {
+        int disabled = SafeDefaults.apply();
+        betaStatus("Safe defaults applied: " + disabled + " risky modules disabled");
+        menu.refresh();
+        listTarget = listScroll = 0;
+        settingsTarget = settingsScroll = 0;
+        if (configPanel != null) {
+            configPanel.refresh();
+        }
+        selectionChanged();
+    }
+
+    private void copyBuildLine() {
+        try {
+            minecraft.keyboardHandler.setClipboard(
+                    BetaBuildInfo.footerLine() + "\nSHA-256: " + BetaBuildInfo.sha256());
+            betaStatus("Build line and SHA-256 copied");
+        } catch (RuntimeException failed) {
+            betaStatus("Clipboard unavailable");
+        }
+    }
+
+    private void copyDiagnostics() {
+        try {
+            minecraft.keyboardHandler.setClipboard(FeedbackReporter.diagnostics());
+            betaStatus("Redacted diagnostics copied");
+        } catch (RuntimeException failed) {
+            betaStatus("Clipboard unavailable");
+        }
+    }
+
+    private void writeFeedback() {
+        String subject = feedbackSubject.isBlank() ? "Beta feedback" : feedbackSubject;
+        String details = feedbackDetails.isBlank() ? "No details provided" : feedbackDetails;
+        try {
+            var report = FeedbackReporter.write(subject, details);
+            betaStatus("Report saved: " + report.getFileName());
+            feedbackSubject = "";
+            feedbackDetails = "";
+            feedbackSubjectFocused = false;
+            feedbackDetailsFocused = false;
+        } catch (IOException failed) {
+            betaStatus("Report failed: local write error");
+        }
     }
 
     private int color(int base) {
@@ -856,6 +1024,40 @@ public final class FcScreen extends Screen {
 
     private int detailColor(int base) {
         return FcInk.alpha(base, detailOpacity);
+    }
+
+    private boolean reducedMotion() {
+        return owner != null && owner.reduceMotion();
+    }
+
+    private double rate(double normal) {
+        return reducedMotion() ? 180 : normal;
+    }
+
+    private void betaStatus(String text) {
+        betaStatus = text;
+        betaStatusUntil = System.nanoTime() + 4_000_000_000L;
+    }
+
+    private String betaStatus(long now) {
+        return now < betaStatusUntil ? betaStatus : "";
+    }
+
+    private void afterimage(float x, float y, String text, float size, float tracking, int base) {
+        if (owner == null || !owner.afterimages() || reducedMotion()) return;
+        headings.draw(x + 3, y + 2, text, size, tracking, FcInk.alpha(base, 0.24f));
+    }
+
+    private void afterimageFit(float x, float y, String text, float size, float limit, int base) {
+        if (owner == null || !owner.afterimages() || reducedMotion()) return;
+        headings.fit(x + 3, y + 2, text, size, limit, FcInk.alpha(base, 0.24f));
+    }
+
+    private void drawScanlines() {
+        int line = FcInk.alpha(SaturnStyle.borderSoft(), 0.16f);
+        for (float y = 2; y < 1125; y += 6) {
+            ink.rect(0, y, 2000, 1, line);
+        }
     }
 
     private int rowAt(float x, float y, List<FcModule> modules) {
@@ -910,9 +1112,10 @@ public final class FcScreen extends Screen {
                 }
             }
             if (!searching) {
-                float[] filterX = {120, 220, 355};
+                float[] filterX = {120, 220, 355, 505};
+                float[] filterW = {110, 110, 110, 140};
                 for (int i = 0; i < filterX.length; i++) {
-                    if (inside(x, y, filterX[i], 160, 110, 35)) {
+                    if (inside(x, y, filterX[i], 160, filterW[i], 35)) {
                         menu.filter(FcMenuState.Filter.values()[i]);
                         listTarget = 0;
                         selectionChanged();
@@ -946,11 +1149,45 @@ public final class FcScreen extends Screen {
                 owner.cycleTheme();
                 return true;
             }
+            if (inside(x, y, 100, 1034, 226, 26)) {
+                applySafeDefaults();
+                return true;
+            }
+            if (inside(x, y, 338, 1034, 1150, 26)) {
+                copyBuildLine();
+                return true;
+            }
             if (inside(x, y, 1480, 1060, 155, 48)) {
                 searching = true;
                 return true;
             }
             if (menu.category() == Category.CONFIG) {
+                if (inside(x, y, 140, 344, 752, 42)) {
+                    applySafeDefaults();
+                    return true;
+                }
+                if (inside(x, y, 140, 626, 752, 44)) {
+                    feedbackSubjectFocused = true;
+                    feedbackDetailsFocused = false;
+                    return true;
+                }
+                if (inside(x, y, 140, 682, 752, 132)) {
+                    feedbackSubjectFocused = false;
+                    feedbackDetailsFocused = true;
+                    return true;
+                }
+                if (inside(x, y, 140, 826, 222, 42)) {
+                    writeFeedback();
+                    return true;
+                }
+                if (inside(x, y, 372, 826, 222, 42)) {
+                    copyDiagnostics();
+                    return true;
+                }
+                if (inside(x, y, 604, 826, 288, 42)) {
+                    copyBuildLine();
+                    return true;
+                }
                 if (inside(x, y, 1044, 390, 565, 500)) {
                     if (configPanel == null) {
                         configPanel = new ConfigPanel(minecraft);
@@ -958,6 +1195,8 @@ public final class FcScreen extends Screen {
                     configPanel.mouseClicked(x, y, button);
                     return true;
                 }
+                feedbackSubjectFocused = false;
+                feedbackDetailsFocused = false;
                 return false;
             }
         }
@@ -1191,6 +1430,16 @@ public final class FcScreen extends Screen {
             }
             return true;
         }
+        if (feedbackSubjectFocused || feedbackDetailsFocused) {
+            int limit = feedbackSubjectFocused ? 80 : 2000;
+            String target = feedbackSubjectFocused ? feedbackSubject : feedbackDetails;
+            if (codepoint >= 32 && codepoint < 127 && target.length() < limit) {
+                String next = target + (char) codepoint;
+                if (feedbackSubjectFocused) feedbackSubject = next;
+                else feedbackDetails = next;
+            }
+            return true;
+        }
         if (menu.category() == Category.CONFIG && configPanel != null && configPanel.focused()) {
             return configPanel.charTyped(event);
         }
@@ -1246,6 +1495,23 @@ public final class FcScreen extends Screen {
             binding = null;
             return true;
         }
+        if (feedbackSubjectFocused || feedbackDetailsFocused) {
+            if (key == InputConstants.KEY_TAB) {
+                feedbackSubjectFocused = !feedbackSubjectFocused;
+                feedbackDetailsFocused = !feedbackSubjectFocused;
+            } else if (key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_RETURN
+                    || key == InputConstants.KEY_NUMPADENTER) {
+                feedbackSubjectFocused = false;
+                feedbackDetailsFocused = false;
+            } else if (key == InputConstants.KEY_BACKSPACE) {
+                if (feedbackSubjectFocused && !feedbackSubject.isEmpty()) {
+                    feedbackSubject = feedbackSubject.substring(0, feedbackSubject.length() - 1);
+                } else if (feedbackDetailsFocused && !feedbackDetails.isEmpty()) {
+                    feedbackDetails = feedbackDetails.substring(0, feedbackDetails.length() - 1);
+                }
+            }
+            return true;
+        }
         if (configPanel != null && configPanel.focused() && menu.category() != Category.CONFIG) {
             configPanel.unfocus();
         }
@@ -1279,6 +1545,7 @@ public final class FcScreen extends Screen {
             case InputConstants.KEY_4 -> details = !details;
             case InputConstants.KEY_E -> menu.toggle();
             case InputConstants.KEY_R -> menu.reset();
+            case InputConstants.KEY_S -> applySafeDefaults();
             case InputConstants.KEY_V -> {
                 if (menu.selected() != null) {
                     menu.favoriteToggle(menu.selected());

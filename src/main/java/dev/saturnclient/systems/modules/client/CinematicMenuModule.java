@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.client;
 
+import dev.saturnclient.SaturnClient;
 import dev.saturnclient.audio.MenuAudioManager;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
@@ -28,9 +29,14 @@ public final class CinematicMenuModule extends Module {
     private static final String CINEMATIC = "Cinematic";
     private static final String ORBIT = "Orbit";
     private static final String VANILLA = "Vanilla";
+    private static final String FRAME_PACK_SCENE = "Frame pack";
 
     private final ModeSetting backgroundMode = addSetting(new ModeSetting("Background", CINEMATIC,
             CINEMATIC, ORBIT, VANILLA));
+    private final ModeSetting scene = addSetting(new ModeSetting("Scene", FRAME_PACK_SCENE,
+            FRAME_PACK_SCENE, "Static gradient", "Rain", "Snow", "Dust", "Stars", "Void"));
+    private final BooleanSetting parallax = addSetting(new BooleanSetting("Parallax", true));
+    private final BooleanSetting lowMotion = addSetting(new BooleanSetting("Low motion", false));
     private final ModeSetting framePack = addSetting(new ModeSetting("Frame pack", "Bus Stop",
             "Bus Stop", "Cinematic").onChanged(choice -> reload()));
     private final IntSetting targetFps = addSetting(new IntSetting("Target FPS", 60, 15, 60));
@@ -43,9 +49,16 @@ public final class CinematicMenuModule extends Module {
     private final IntSetting hoverGlow = addSetting(new IntSetting("Hover glow", 80, 0, 100));
     private final IntSetting hoverBloom = addSetting(new IntSetting("Hover bloom", 12, 0, 24));
     private final BooleanSetting audio = addSetting(new BooleanSetting("Audio", true));
+    private final BooleanSetting masterMute = addSetting(new BooleanSetting("Master mute", false));
     private final BooleanSetting music = addSetting(new BooleanSetting("Music", false));
     private final BooleanSetting loopMusic = addSetting(new BooleanSetting("Loop music", true));
     private final PercentSetting musicVolume = addSetting(new PercentSetting("Music volume", 70));
+    private final BooleanSetting engineAudio = addSetting(new BooleanSetting("Engine audio", true));
+    private final BooleanSetting doorAudio = addSetting(new BooleanSetting("Door audio", true));
+    private final BooleanSetting footstepAudio = addSetting(new BooleanSetting("Footstep audio", true));
+    private final BooleanSetting thunderAudio = addSetting(new BooleanSetting("Thunder audio", true));
+    private final BooleanSetting rainAudio = addSetting(new BooleanSetting("Rain audio", false));
+    private final PercentSetting ambientVolume = addSetting(new PercentSetting("Ambient volume", 100));
     private final PercentSetting engineVolume = addSetting(new PercentSetting("Engine volume", 22));
     private final PercentSetting rainVolume = addSetting(new PercentSetting("Rain volume", 18));
     private final PercentSetting thunderVolume = addSetting(new PercentSetting("Thunder volume", 12));
@@ -56,10 +69,24 @@ public final class CinematicMenuModule extends Module {
     private final PercentSetting earphoneX = addSetting(new PercentSetting("Earphone X", 62));
     private final PercentSetting earphoneY = addSetting(new PercentSetting("Earphone Y", 42));
     private final ActionSetting reload = addSetting(new ActionSetting("Reload frames", this::reload));
+    private final ActionSetting lowMotionPreset = addSetting(new ActionSetting("Apply low motion", this::applyLowMotion));
 
     {
         musicVolume.visibleWhen(music::get);
         loopMusic.visibleWhen(music::get);
+        engineVolume.visibleWhen(engineAudio::get);
+        thunderVolume.visibleWhen(thunderAudio::get);
+        rainVolume.visibleWhen(() -> FRAME_PACK_SCENE.equals(scene.get()) || "Rain".equals(scene.get()));
+        parallax.visibleWhen(() -> !lowMotion());
+    }
+
+    private void applyLowMotion() {
+        lowMotion.setValue(true);
+        parallax.setValue(false);
+        scene.selectChoice("Static gradient");
+        thunderAudio.setValue(false);
+        rainAudio.setValue(false);
+        grain.setValue(0);
     }
 
     private final Random random = new Random();
@@ -209,7 +236,29 @@ public final class CinematicMenuModule extends Module {
     }
 
     public boolean cinematic() {
-        return cinematicSelected() && ambient.loaded();
+        return cinematicSelected() && FRAME_PACK_SCENE.equals(scene.get()) && ambient.loaded();
+    }
+
+    /** True when one of the original procedural scenes replaces the frame pack. */
+    public boolean proceduralScene() {
+        return customMenu() && !FRAME_PACK_SCENE.equals(scene.get());
+    }
+
+    public String scene() {
+        return scene.get();
+    }
+
+    public boolean parallax() {
+        return parallax.get() && !lowMotion();
+    }
+
+    public boolean lowMotion() {
+        if (lowMotion.get()) return true;
+        try {
+            return SaturnClient.MODULES.get(ClickGuiModule.class).reduceMotion();
+        } catch (RuntimeException missing) {
+            return false;
+        }
     }
 
     public boolean orbit() {
@@ -260,11 +309,35 @@ public final class CinematicMenuModule extends Module {
     }
 
     public boolean audioEnabled() {
-        return isEnabled() && audio.get();
+        return isEnabled() && audio.get() && !masterMute.get();
     }
 
     public boolean musicEnabled() {
         return audioEnabled() && music.get();
+    }
+
+    public boolean engineEnabled() {
+        return audioEnabled() && engineAudio.get();
+    }
+
+    public boolean doorEnabled() {
+        return audioEnabled() && doorAudio.get();
+    }
+
+    public boolean footstepEnabled() {
+        return audioEnabled() && footstepAudio.get();
+    }
+
+    public boolean thunderEnabled() {
+        return audioEnabled() && thunderAudio.get();
+    }
+
+    public boolean rainAudioEnabled() {
+        return audioEnabled() && rainAudio.get();
+    }
+
+    public int ambientVolume() {
+        return ambientVolume.get();
     }
 
     public boolean busActive() {

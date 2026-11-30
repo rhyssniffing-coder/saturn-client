@@ -142,6 +142,7 @@ public final class MenuAudioManager {
 
         try {
             while (running) {
+                float ambientGain = module.audioEnabled() ? module.ambientVolume() / 100f : 0;
                 for (int i = 0; i < frames; i++) {
                     float white = random.nextFloat() * 2 - 1;
                     low = low * 0.997f + white * 0.003f;
@@ -164,11 +165,11 @@ public final class MenuAudioManager {
                     enginePhase += (42 + engine * 38) * (float) (Math.PI * 2 / SAMPLE_RATE);
                     float engineWave = (float) Math.sin(enginePhase) * 0.6f
                             + (float) Math.sin(enginePhase * 0.5f) * 0.3f + white * 0.1f;
-                    float engineSample = engineWave * engine * busGain * 0.32f;
+                    float engineSample = module.engineEnabled() ? engineWave * engine * busGain * 0.32f : 0;
 
                     float walking = busProgress > 0.40f && busProgress < 0.66f ? 1 : 0;
                     float footSample = 0;
-                    if (walking > 0) {
+                    if (walking > 0 && module.footstepEnabled()) {
                         footPhase += 3.2f * (float) (Math.PI * 2 / SAMPLE_RATE);
                         float beat = (footPhase / (float) (Math.PI * 2)) % 1f;
                         float foot = (float) Math.exp(-beat * 10);
@@ -177,11 +178,13 @@ public final class MenuAudioManager {
                     } else {
                         footPhase = 0;
                     }
-                    float doorSample = white * door * busGain * 0.05f;
+                    float doorSample = module.doorEnabled() ? white * door * busGain * 0.05f : 0;
+                    float rainSample = module.rainAudioEnabled() ? white * 0.035f : 0;
 
                     float thunderGain = module.thunderVolume() / 100f * 0.85f;
-                    float boom = (rumble * 2f + low * thunder * 0.45f) * thunder * thunderGain;
-                    float sample = Math.clamp(boom + engineSample + doorSample + footSample, -1, 1);
+                    float boom = module.thunderEnabled()
+                            ? (rumble * 2f + low * thunder * 0.45f) * thunder * thunderGain : 0;
+                    float sample = Math.clamp((boom + engineSample + doorSample + footSample + rainSample) * ambientGain, -1, 1);
 
                     int value = Math.round(sample * Short.MAX_VALUE);
                     int index = i * 4;
@@ -251,7 +254,7 @@ public final class MenuAudioManager {
             if (line == null) return;
             int bytes = length * 2;
             if (output.length < bytes) output = new byte[bytes];
-            float gain = module.musicVolume() / 100f;
+            float gain = module.musicEnabled() ? module.musicVolume() / 100f : 0;
             for (int i = 0; i < length; i++) {
                 int value = Math.round(buffer[offset + i] * gain);
                 value = Math.clamp(value, Short.MIN_VALUE, Short.MAX_VALUE);

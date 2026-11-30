@@ -16,6 +16,7 @@ import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.utils.hud.HudPlacement;
 import dev.saturnclient.utils.player.LatencyTracker;
 
@@ -46,6 +47,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
     private final BooleanSetting fps = addSetting(new BooleanSetting("FPS", true));
     private final BooleanSetting latency = addSetting(new BooleanSetting("Latency", true));
     private final BooleanSetting time = addSetting(new BooleanSetting("Time", true));
+    private final BooleanSetting exemptStreamProof = addSetting(new BooleanSetting("Exempt stream proof", false));
     private final FrameClock clock = new FrameClock();
     private final HudRevealAnimation fpsAnimation = new HudRevealAnimation();
     private final HudRevealAnimation latencyAnimation = new HudRevealAnimation();
@@ -81,6 +83,11 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
             placement.clearSize();
         }
         if ((!isEnabled() && !enablePop.exiting()) || client.player == null || client.level == null || client.gui.hud.isHidden()) {
+            stopDragging();
+            clock.reset();
+            return;
+        }
+        if (!exemptStreamProof.get() && StreamProofModule.hideHud()) {
             stopDragging();
             clock.reset();
             return;

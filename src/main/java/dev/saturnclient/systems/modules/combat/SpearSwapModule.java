@@ -21,6 +21,18 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 
+/**
+ * Documented state machine (no bypass claims):
+ * <ol>
+ *   <li>IDLE: no slot ownership; wait for {@code nextSwapTick} and a ready attack.</li>
+ *   <li>ARMED: a Lunge spear is in the hotbar and {@link SlotSelection} ownership is acquired.</li>
+ *   <li>SWAPPED: {@code originalSlot} and {@code spearSlot} are recorded; the spear is equipped.</li>
+ *   <li>ATTACKED: piercing attacks are sent and {@code restoreTick} is scheduled.</li>
+ *   <li>RESTORE/COOLDOWN: verify ownership, restore the original slot, release ownership,
+ *       and schedule the next swap.</li>
+ * </ol>
+ * Ownership conflicts or a player/world change always unwind to IDLE.
+ */
 public final class SpearSwapModule extends Module {
     private final BooleanSetting fastSpear = addSetting(new BooleanSetting("FastSpear", false));
     private final IntSetting attacks = addSetting(new IntSetting("Attacks", 1, 1, 10));

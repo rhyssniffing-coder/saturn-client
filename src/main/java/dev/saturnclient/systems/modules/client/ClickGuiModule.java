@@ -6,6 +6,7 @@ import dev.saturnclient.gui.screens.HudEditorScreen;
 import dev.saturnclient.gui.screens.OgModernScreen;
 import dev.saturnclient.renderer.Theme;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -33,8 +34,21 @@ public class ClickGuiModule extends Module {
     private static final String OG_MENU = "OG Saturn Client";
     private static final String MODERN_MENU = "Modern Saturn Client";
 
+    private final BooleanSetting reduceMotion = addSetting(new BooleanSetting("Reduce motion", false));
+    private final BooleanSetting scanlines = addSetting(new BooleanSetting("Scanlines", false));
+    private final BooleanSetting afterimages = addSetting(new BooleanSetting("Afterimages", false));
+    private final BooleanSetting focusMode = addSetting(new BooleanSetting("Focus mode", false));
+    private final IntSetting guiScale = addSetting(new IntSetting("GUI scale", 100, 60, 140) {
+        @Override
+        protected String formatValue(int value) {
+            return value + "%";
+        }
+    }.bounded());
     private final ModeSetting theme = addSetting(new ModeSetting("Theme", Theme.SATURN.title,
-            Arrays.stream(Theme.values()).map(value -> value.title).toArray(String[]::new)));
+            Arrays.stream(Theme.values()).map(value -> value.title).toArray(String[]::new))
+            .onChanged(choice -> {
+                if (Theme.named(choice).lowMotion) reduceMotion.setValue(true);
+            }));
     private final ModeSetting menuStyle = addSetting(new ModeSetting("Menu Style", MODERN_MENU,
             OG_MENU, MODERN_MENU));
     private final BooleanSetting menuBackground = addSetting(new BooleanSetting("MenuBackground", false));
@@ -137,8 +151,40 @@ public class ClickGuiModule extends Module {
         return Theme.named(theme.get());
     }
 
+    /** Global reduce-motion switch; the mono preset also enables it. */
+    public boolean reduceMotion() {
+        return reduceMotion.get() || theme().lowMotion;
+    }
+
+    public boolean scanlines() {
+        return scanlines.get();
+    }
+
+    public boolean afterimages() {
+        return afterimages.get();
+    }
+
+    public boolean focusMode() {
+        return focusMode.get();
+    }
+
+    /** DPI-aware scale is clamped by the setting bounds; the screen also clamps to the viewport. */
+    public float guiScale() {
+        return guiScale.get() / 100f;
+    }
+
     public void cycleTheme() {
         theme.cycle();
+    }
+
+    /** Safe defaults keep the original Genuise-style layout and disable accents. */
+    public void applyBetaSafeDefaults() {
+        theme.selectChoice(Theme.SATURN.title);
+        reduceMotion.setValue(true);
+        scanlines.setValue(false);
+        afterimages.setValue(false);
+        focusMode.setValue(false);
+        guiScale.setValue(100);
     }
 
     public String themeTitle() {

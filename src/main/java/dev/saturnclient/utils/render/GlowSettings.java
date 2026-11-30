@@ -27,4 +27,11 @@ public final class GlowSettings {
         PostEffectUtils.writeUniform(chain, "GlowTint", ((tint >>> 16) & 255) / 255f,
                 ((tint >>> 8) & 255) / 255f, (tint & 255) / 255f, 1);
     }
+
+    public void apply(int glowRadius, int glowIntensity, int outlineWidth, int fillOpacity) {
+        radius.setValue(glowRadius);
+        intensity.setValue(glowIntensity);
+        outline.setValue(outlineWidth);
+        fill.setValue(fillOpacity);
+    }
 }

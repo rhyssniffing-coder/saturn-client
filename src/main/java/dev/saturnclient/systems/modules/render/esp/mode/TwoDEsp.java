@@ -37,14 +37,14 @@ public final class TwoDEsp extends EspMode {
                         graphics.guiWidth(), graphics.guiHeight());
                 if (bounds != null) {
                     drawBox(renderer, bounds.x(), bounds.y(), bounds.width(), bounds.height(),
-                            player.getHealth() / Math.max(1, player.getMaxHealth()));
+                            player.getHealth() / Math.max(1, player.getMaxHealth()), module.color(player));
                 }
             }
         }
     }
 
-    public void drawBox(Renderer2D renderer, float x, float y, float width, float height, float healthFraction) {
-        int color = SaturnStyle.mix(module.color(), SaturnStyle.ring(), 0.55f);
+    public void drawBox(Renderer2D renderer, float x, float y, float width, float height, float healthFraction, int baseColor) {
+        int color = SaturnStyle.mix(baseColor, SaturnStyle.ring(), 0.55f);
         if (fill.get() > 0) {
             renderer.fill(x, y, width, height,
                     SaturnStyle.alpha(color, Math.round(255 * fill.get() / 100f)));
@@ -63,5 +63,15 @@ public final class TwoDEsp extends EspMode {
                     : SaturnStyle.mix(SaturnStyle.caution(), healthy, (amount - 0.5f) * 2f);
             renderer.fill(x - 5, y + height * (1 - amount), 2, height * amount, healthColor);
         }
+    }
+
+    public void drawBox(Renderer2D renderer, float x, float y, float width, float height, float healthFraction) {
+        drawBox(renderer, x, y, width, height, healthFraction, module.color());
+    }
+
+    public void applyPreset(int boxWidth, int fillPercent, boolean healthBar) {
+        thickness.setValue(boxWidth);
+        fill.setValue(fillPercent);
+        health.setValue(healthBar);
     }
 }

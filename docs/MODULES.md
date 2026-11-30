@@ -1,5 +1,9 @@
 # Module catalogue — what every module actually does
 
+> **Saturn Client beta.** Original client foundation by **Paradox**. This catalogue documents local behaviour and
+> reducing mechanical mismatches, not guaranteed anticheat bypasses. Nothing here is verified in live play unless the
+> beta tester explicitly tested it. See [`BETA_STATUS.md`](BETA_STATUS.md) for checked and unchecked items.
+
 Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md). Covers all modules registered in `ModuleManager.init()`.
 
 **Conventions used throughout:**
@@ -84,7 +88,7 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 ### `SpearSwapModule` — Lunge-spear piercing combo
 - *Settings:* `FastSpear` false, `Attacks` 1, `Swap back delay` 2, `Cooldown` 0; HOLD mode repeats.
 - *Mechanism:* `AttributeSwap.attackWithSlot` + `AttackUtils.piercingAttack` ×N; requires `ItemTags.SPEARS`, `Enchantments.LUNGE`, `DataComponents.PIERCING_WEAPON`; restores original slot.
-- *Note:* TOGGLE mode is one-shot; `FastSpear` bypasses cooldown.
+- *Note:* TOGGLE mode is one-shot; `FastSpear` skips the normal cooldown.
 - *Reinterpret:* enchanted-weapon macro engine (Lunge → Fire Aspect → Breach).
 
 ### `AutoMaceModule` — fall-mace strikes with optional axe shield break
@@ -356,7 +360,7 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 
 ### `NoWebModule` — ignore web slowdown
 - *Mechanism:* cancels `Entity.makeStuckInBlock` for the local player.
-- *Note:* bypasses all block movement modifiers, not only cobwebs.
+- *Note:* disables block movement slowdowns for the local player, not only cobwebs; this is a mechanical-mismatch change, not a verified server interaction.
 - *Reinterpret:* "ignore block movement modifiers" toggle.
 
 ---
@@ -490,7 +494,7 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 
 ### `StreamProofModule` — manual clean-stream cloak
 - *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide Notifications`, `Panic key` (default P, rebindable).
-- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and never closes or hides the Saturn GUI. Static gates (`hideHud()`, `hideEsp()`, `hideNotifications()`) are read by the HUD/ESP/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode. A targeted `DebugScreenOverlayStreamProofMixin` bypasses only the debug-overlay `Hud.isHidden()` early return, so the vanilla F3 overlay stays visible without unhiding the rest of the HUD. The ClickGUI is deliberately not gated and has no close handler, so it stays visible and keeps its enabled state while Stream Proof is on. A Minecraft mod cannot hide only from a screen-capture viewer while still drawing to the local window; true viewer-only hiding requires an external overlay or capture exclusion outside this client.
+- *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and never closes or hides the Saturn GUI. Static gates (`hideHud()`, `hideEsp()`, `hideNotifications()`) are read by the HUD/ESP/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode. A targeted `DebugScreenOverlayStreamProofMixin` skips only the debug-overlay `Hud.isHidden()` early return, so the vanilla F3 overlay stays visible without unhiding the rest of the HUD. The ClickGUI is deliberately not gated and has no close handler, so it stays visible and keeps its enabled state while Stream Proof is on. A Minecraft mod cannot hide only from a screen-capture viewer while still drawing to the local window; true viewer-only hiding requires an external overlay or capture exclusion outside this client.
 - *Wiring:* the panic key is separate from the module toggle bind and ignores key presses while binding/typing or unfocused. When disabled, every gate returns false.
 - *Reinterpret:* presentation-mode profile switcher; per-overlay visibility presets.
 

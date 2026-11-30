@@ -56,7 +56,7 @@ public final class TrajectoryModule extends Module {
     private ClientLevel sourceLevel;
 
     public TrajectoryModule() {
-        super("Trajectories", "Shows predicted projectile landing points.", Category.RENDER);
+        super("Trajectories", "Shows predicted projectile paths and landing points. Disabled by default in beta.", Category.RENDER);
     }
 
     public record Prediction(Projectile entity, ProjectileTrajectory.Path path, ItemStack icon) {

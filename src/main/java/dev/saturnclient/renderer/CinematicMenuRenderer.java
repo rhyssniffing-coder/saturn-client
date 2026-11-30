@@ -68,9 +68,13 @@ public final class CinematicMenuRenderer {
 
         MenuBackdrop.render(graphics, true);
         try (Renderer2D renderer = new Renderer2D(graphics, TextRenderer.Font.HITMARKER)) {
-            drawCoolGradient(renderer, width, height);
+            if (module.proceduralScene()) {
+                drawScene(renderer, module, width, height, mouseX, mouseY);
+            } else {
+                drawCoolGradient(renderer, width, height);
+                drawWeather(renderer, module, width, height);
+            }
             drawSkySaturn(renderer, module, width, height);
-            drawWeather(renderer, module, width, height);
             drawHeader(renderer, width, height, delta);
             for (var listener : screen.children()) {
                 if (listener instanceof AbstractWidget widget && widget.visible
@@ -87,6 +91,100 @@ public final class CinematicMenuRenderer {
     private static void drawCoolGradient(Renderer2D renderer, float width, float height) {
         renderer.gradient(0, 0, width, height,
                 0xD90D1024, 0xE014132E, 0x8FE5D2EA, 0x9C10142B);
+    }
+
+    /** Original procedural menu scenes. No assets are downloaded or copied. */
+    private static void drawScene(Renderer2D renderer, CinematicMenuModule module,
+                                  float width, float height, int mouseX, int mouseY) {
+        String scene = module.scene();
+        int topLeft = 0xFF0C1024;
+        int bottomLeft = 0xFF11162E;
+        int bottomRight = 0xFF241A36;
+        int topRight = 0xFF0A0C18;
+        switch (scene) {
+            case "Rain" -> {
+                bottomLeft = 0xFF13253C;
+                bottomRight = 0xFF1B2F4A;
+            }
+            case "Snow" -> {
+                topLeft = 0xFF17223A;
+                bottomLeft = 0xFF223150;
+                bottomRight = 0xFF2E405E;
+            }
+            case "Dust" -> {
+                topLeft = 0xFF1A140F;
+                bottomLeft = 0xFF2A1D12;
+                bottomRight = 0xFF452B19;
+                topRight = 0xFF17100B;
+            }
+            case "Stars", "Void" -> {
+                topLeft = 0xFF03040A;
+                bottomLeft = 0xFF070A16;
+                bottomRight = 0xFF0B0A1B;
+                topRight = 0xFF020208;
+            }
+            default -> {
+            }
+        }
+        renderer.gradient(0, 0, width, height, topLeft, bottomLeft, bottomRight, topRight);
+
+        float parallaxX = module.parallax() ? ((float) mouseX / Math.max(1, width) - 0.5f) * 32 : 0;
+        float parallaxY = module.parallax() ? ((float) mouseY / Math.max(1, height) - 0.5f) * 20 : 0;
+        float drift = module.lowMotion() ? 0 : elapsed;
+        float centerX = width * 0.5f + parallaxX;
+        float centerY = height * 0.5f + parallaxY;
+
+        switch (scene) {
+            case "Rain" -> {
+                for (int i = 0; i < 90; i++) {
+                    float speed = 140 + hash(i + 1100) * 220;
+                    float x = hash(i + 2100) * width + parallaxX * 0.4f;
+                    float y = (hash(i + 3100) * height + drift * speed) % height;
+                    float length = 8 + hash(i + 4100) * 16;
+                    renderer.sdf.roundLine(x, y, x - 2, y + length, 1,
+                            SaturnStyle.alpha(SaturnStyle.FROST, 0x33));
+                }
+            }
+            case "Snow" -> {
+                for (int i = 0; i < 80; i++) {
+                    float speed = 14 + hash(i + 1200) * 28;
+                    float x = hash(i + 2200) * width + parallaxX * 0.5f
+                            + (module.lowMotion() ? 0 : (float) Math.sin(drift + i) * 12);
+                    float y = (hash(i + 3200) * height + drift * speed) % height;
+                    float radius = 1 + hash(i + 4200) * 2.2f;
+                    renderer.sdf.circle(x, y, radius, SaturnStyle.alpha(SaturnStyle.text(), 0x9E));
+                }
+            }
+            case "Dust" -> {
+                for (int i = 0; i < 70; i++) {
+                    float x = hash(i + 1300) * width + parallaxX * 0.6f
+                            + (module.lowMotion() ? 0 : drift * (3 + hash(i + 2300) * 7));
+                    x %= width;
+                    float y = hash(i + 3300) * height + parallaxY * 0.6f;
+                    renderer.sdf.circle(x, y, 0.8f + hash(i + 4300) * 2,
+                            SaturnStyle.alpha(SaturnStyle.GOLD, 0x3D));
+                }
+            }
+            case "Stars" -> {
+                for (int i = 0; i < 130; i++) {
+                    float x = hash(i + 1400) * width + parallaxX * 0.3f;
+                    float y = hash(i + 2400) * height + parallaxY * 0.3f;
+                    float twinkle = module.lowMotion() ? 0.6f : 0.45f + 0.55f * (float) Math.abs(Math.sin(drift * 0.7f + i));
+                    renderer.sdf.circle(x, y, 0.6f + hash(i + 3400) * 1.3f,
+                            SaturnStyle.alpha(SaturnStyle.text(), Math.round(255 * twinkle * 0.7f)));
+                }
+                renderer.sdf.circle(centerX, centerY, Math.min(width, height) * 0.22f,
+                        SaturnStyle.alpha(SaturnStyle.accent(), 0x14));
+            }
+            case "Void" -> {
+                float radius = Math.min(width, height) * 0.32f;
+                renderer.sdf.circle(centerX, centerY, radius, SaturnStyle.alpha(SaturnStyle.secondary(), 0x18));
+                renderer.sdf.circle(centerX, centerY, radius * 0.62f, SaturnStyle.alpha(SaturnStyle.accent(), 0x14));
+                if (module.skySaturn()) SaturnStyle.orbit(renderer, centerX, centerY, radius * 0.18f);
+            }
+            default -> renderer.sdf.circle(centerX, centerY, Math.min(width, height) * 0.3f,
+                    SaturnStyle.alpha(SaturnStyle.secondary(), 0x10));
+        }
     }
 
     private static void drawWeather(Renderer2D renderer, CinematicMenuModule module, float width, float height) {

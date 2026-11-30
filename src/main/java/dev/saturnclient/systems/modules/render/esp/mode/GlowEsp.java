@@ -19,7 +19,7 @@ public final class GlowEsp extends EspMode {
     }
 
     public int color(Entity entity, float partialTicks) {
-        int color = module.color();
+        int color = module.color(entity);
         return hurt.get() ? TargetEspRenderer.hurtColor(entity, color, partialTicks) : color;
     }
 
@@ -27,5 +27,10 @@ public final class GlowEsp extends EspMode {
         if (chain != null && POST_EFFECT.equals(chain.id())) {
             glow.configure(chain, 0xFFFFFF);
         }
+    }
+
+    public void applyPreset(int glowRadius, int glowIntensity, int outlineWidth, int fillOpacity, boolean hurtFlash) {
+        glow.apply(glowRadius, glowIntensity, outlineWidth, fillOpacity);
+        hurt.setValue(hurtFlash);
     }
 }

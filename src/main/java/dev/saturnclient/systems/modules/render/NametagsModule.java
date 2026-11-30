@@ -12,6 +12,7 @@ import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.hud.HudPlacement;
 import net.minecraft.client.Minecraft;
@@ -48,6 +49,8 @@ public final class NametagsModule extends Module {
     private final BooleanSetting items = addSetting(new BooleanSetting("Items", true));
     private final BooleanSetting others = addSetting(new BooleanSetting("Others", false));
     private final BooleanSetting shadows = addSetting(new BooleanSetting("Shadows", true));
+    private final BooleanSetting distanceScale = addSetting(new BooleanSetting("Distance scale", true));
+    private final BooleanSetting streamSafe = addSetting(new BooleanSetting("Stream safe local", false));
     private final IntSetting size = addSetting(new IntSetting("Size", 100, 50, 200) {
         @Override
         protected String formatValue(int value) {
@@ -65,6 +68,7 @@ public final class NametagsModule extends Module {
 
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
         if (!isEnabled() || client.player == null || client.level == null || client.gui.hud.isHidden()) return;
+        if (streamSafe.get() && StreamProofModule.hideHud()) return;
         var camera = client.gameRenderer.mainCamera();
         var matrix = camera.getViewRotationProjectionMatrix(new Matrix4f());
         float tick = client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
@@ -86,7 +90,8 @@ public final class NametagsModule extends Module {
                 float centerX = (projected.x / projected.w + 1) * viewportWidth / 2;
                 float bottomY = (1 - projected.y / projected.w) * viewportHeight / 2;
                 if (centerX < 0 || centerX > viewportWidth || bottomY < 0 || bottomY > viewportHeight) continue;
-                drawTag(renderer, label(entity), centerX, bottomY, DistanceScale.depth(projected.w, matrix));
+                float depth = distanceScale.get() ? DistanceScale.depth(projected.w, matrix) : 0;
+                drawTag(renderer, label(entity), centerX, bottomY, depth);
             }
         } finally {
             graphics.pose().popMatrix();
@@ -157,7 +162,8 @@ public final class NametagsModule extends Module {
         pose.pushMatrix();
         try {
             pose.translate(centerX, bottomY);
-            pose.scale(DistanceScale.atDepth(depth, MAX_DISTANCE_SCALE) * size.get() / 100f);
+            float distanceFactor = distanceScale.get() ? DistanceScale.atDepth(depth, MAX_DISTANCE_SCALE) : 1f;
+            pose.scale(distanceFactor * size.get() / 100f);
             float[] widths = new float[segments.size()];
             float width = 0;
             for (int i = 0; i < widths.length; i++) {

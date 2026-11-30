@@ -25,7 +25,7 @@ public final class BoxEsp extends EspMode {
             if (!module.shouldRender(player)) {
                 continue;
             }
-            int color = module.color();
+            int color = module.color(player);
             if (hurt.get()) {
                 color = TargetEspRenderer.hurtColor(player, color, tick);
             }
@@ -33,5 +33,10 @@ public final class BoxEsp extends EspMode {
             CombatLagRenderer.drawBox(player.getBoundingBox().move(offset),
                     ARGB.multiplyAlpha(color, opacity.get() / 100f), pose, state, collector);
         }
+    }
+
+    public void applyPreset(int boxOpacity, boolean hurtFlash) {
+        opacity.setValue(boxOpacity);
+        hurt.setValue(hurtFlash);
     }
 }

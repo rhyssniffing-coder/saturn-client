@@ -35,7 +35,7 @@ import java.util.Comparator;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class AutoTotemModule extends Module {
-    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Normal", "Normal", "Grim"));
+    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Inventory", "Inventory", "Silent", "Grim"));
     private final BooleanSetting offhand = addSetting(new BooleanSetting("Offhand", true));
     private final BooleanSetting silent = addSetting(new BooleanSetting("Silent", false));
     private final IntSetting hotbarSlot = addSetting(new IntSetting("Hotbar slot", 0, 0, 9) {
@@ -68,11 +68,12 @@ public final class AutoTotemModule extends Module {
     private double cursorY = Double.NaN;
 
     public AutoTotemModule() {
-        super("AutoTotem", "Keeps a totem of undying ready in the offhand or configured slot.", Category.COMBAT);
-        mouseSpeed.visibleWhen(() -> !silent.get() && mouseMovement.get());
-        lockMouse.visibleWhen(() -> !silent.get() && mouseMovement.get());
-        mouseMovement.visibleWhen(() -> !silent.get());
-        candidates.visibleWhen(() -> !silent.get());
+        super("AutoTotem", "Keeps a totem ready; defaults to inventory-screen-only, with silent and legacy modes as explicit opt-ins. No bypass claimed.", Category.COMBAT);
+        silent.visibleWhen(() -> false);
+        mouseSpeed.visibleWhen(() -> !wantsSilent() && mouseMovement.get());
+        lockMouse.visibleWhen(() -> !wantsSilent() && mouseMovement.get());
+        mouseMovement.visibleWhen(() -> !wantsSilent());
+        candidates.visibleWhen(() -> !wantsSilent());
         closeDelay.visibleWhen(() -> !grimSilent());
     }
 
@@ -113,7 +114,7 @@ public final class AutoTotemModule extends Module {
             if (!client.getWindow().isFocused()) return;
 
             if (player.isUsingItem()) client.gameMode.releaseUsingItem(player);
-            if (silent.get() && client.gui.screen() == null && player.containerMenu == player.inventoryMenu) {
+            if (wantsSilent() && client.gui.screen() == null && player.containerMenu == player.inventoryMenu) {
                 silentOpen = true;
                 if (!grim()) {
                     releasedKeys = true;
@@ -208,12 +209,20 @@ public final class AutoTotemModule extends Module {
         return isEnabled() && silentOpen && !grim();
     }
 
+    private boolean inventoryOnly() {
+        return mode.get().equals("Inventory");
+    }
+
+    private boolean wantsSilent() {
+        return !inventoryOnly();
+    }
+
     private boolean grim() {
         return mode.get().equals("Grim");
     }
 
     private boolean grimSilent() {
-        return grim() && silent.get();
+        return grim() && wantsSilent();
     }
 
     private boolean active() {

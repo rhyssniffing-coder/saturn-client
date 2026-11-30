@@ -1,5 +1,6 @@
 package dev.saturnclient.gui.fc27;
 
+import dev.saturnclient.systems.beta.ModuleProfile;
 import dev.saturnclient.systems.modules.Category;
 
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ import java.util.Set;
 /** Selection and filtering are identity-based so filtering cannot retarget edits. */
 final class FcMenuState {
     enum Filter {
-        ALL, ENABLED, FAVORITES
+        ALL, ENABLED, FAVORITES, NEW_IN_BETA
     }
 
     final FcCatalog catalog;
@@ -72,16 +73,50 @@ final class FcMenuState {
     }
 
     List<FcModule> visible() {
-        String search = query.toLowerCase(Locale.ROOT);
+        String[] tokens = query.toLowerCase(Locale.ROOT).split("\\s+");
         List<FcModule> result = new ArrayList<>();
         for (FcModule module : catalog.in(category())) {
+            ModuleProfile.Info profile = ModuleProfile.of(module.module);
             if (filter == Filter.ENABLED && !module.enabled()) continue;
             if (filter == Filter.FAVORITES && !favorite(module)) continue;
-            if (!module.name.toLowerCase(Locale.ROOT).contains(search)
-                    && !module.description.toLowerCase(Locale.ROOT).contains(search)) continue;
+            if (filter == Filter.NEW_IN_BETA && !profile.newInBeta()) continue;
+            if (!matches(module, profile, tokens)) continue;
             result.add(module);
         }
         return result;
+    }
+
+    private static boolean matches(FcModule module, ModuleProfile.Info profile, String[] tokens) {
+        String name = module.name.toLowerCase(Locale.ROOT);
+        String description = module.description.toLowerCase(Locale.ROOT);
+        String category = module.module.category().name().toLowerCase(Locale.ROOT);
+        String tag = profile.tag().toLowerCase(Locale.ROOT);
+        String writes = profile.writes().toLowerCase(Locale.ROOT);
+        String status = profile.status().toLowerCase(Locale.ROOT);
+        for (String token : tokens) {
+            if (token.isEmpty()) continue;
+            if (token.equals("new") || token.equals("new:true") || token.equals("new:yes")) {
+                if (!profile.newInBeta()) return false;
+                continue;
+            }
+            if (token.equals("new:false") || token.equals("new:no")) {
+                if (profile.newInBeta()) return false;
+                continue;
+            }
+            if (token.startsWith("cat:")) {
+                if (!category.contains(token.substring(4))) return false;
+                continue;
+            }
+            if (token.startsWith("tag:")) {
+                if (!tag.contains(token.substring(4))) return false;
+                continue;
+            }
+            if (!name.contains(token) && !description.contains(token) && !category.contains(token)
+                    && !tag.contains(token) && !writes.contains(token) && !status.contains(token)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     void filter(Filter next) {

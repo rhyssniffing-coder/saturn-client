@@ -36,6 +36,20 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.function.Predicate;
 
+/**
+ * Documented state machine (no bypass claims):
+ * <ol>
+ *   <li>IDLE: no slot ownership; track the source item with {@code updateSourceItem}.</li>
+ *   <li>ARMED: a valid smash target is visible; aim and wait for the cooldown.</li>
+ *   <li>SHIELD_AXE: with {@code waitingForMace}, swap to an axe, attack once, and wait
+ *       until {@code switchTick} before continuing.</li>
+ *   <li>MACE_STRIKE: swap to the mace, attack the recorded target, and schedule
+ *       {@code restoreTick}.</li>
+ *   <li>RESTORE: verify {@link SlotSelection} ownership, swap the original slot back,
+ *       and clear all transient state.</li>
+ * </ol>
+ * Any target loss, world change, or slot-ownership conflict returns to IDLE/RESTORE.
+ */
 public final class AutoMaceModule extends Module {
     private final BooleanSetting shieldBreaker = addSetting(new BooleanSetting("Shield breaker", true));
     private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 20));

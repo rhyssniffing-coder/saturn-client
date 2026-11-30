@@ -14,6 +14,7 @@ import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.Setting;
 import dev.saturnclient.settings.SliderSetting;
+import dev.saturnclient.systems.beta.BetaBuildInfo;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -844,10 +845,27 @@ public final class OgModernScreen extends Screen {
             drawLabel(renderer.text, labels[i], x, FOOTER_Y + FOOTER_H / 2, TINY_FONT,
                     hot ? SaturnStyle.GOLD : FAINT);
         }
-        String tag = "WARM / GOLD / LIVE";
+        float buildX = PANEL_X + 500;
+        float buildW = PANEL_W - 516;
+        boolean buildHot = inside(mx, my, buildX, FOOTER_Y, buildW, FOOTER_H);
+        if (buildHot) {
+            renderer.fill(buildX, FOOTER_Y + 3, buildW, FOOTER_H - 6,
+                    SaturnStyle.alpha(SaturnStyle.GOLD, 0x18), false);
+        }
+        String tag = fit(renderer.text, BetaBuildInfo.badge() + "  " + BetaBuildInfo.footerLine(),
+                TAG_FONT, buildW - 12);
         drawLabel(renderer.text, tag, PANEL_X + PANEL_W - 16
                 - renderer.text.measure(tag, TAG_FONT).width(), FOOTER_Y + FOOTER_H / 2,
-                TAG_FONT, SaturnStyle.GOLD);
+                TAG_FONT, buildHot ? CREAM : SaturnStyle.GOLD);
+    }
+
+    private void copyBuildLine() {
+        try {
+            minecraft.keyboardHandler.setClipboard(
+                    BetaBuildInfo.footerLine() + "\nSHA-256: " + BetaBuildInfo.sha256());
+        } catch (RuntimeException ignored) {
+            // Clipboard access can be blocked by the host; the footer still shows the build line.
+        }
     }
 
     private int moduleRowAt(float x, float y, List<Module> modules) {
@@ -933,6 +951,10 @@ public final class OgModernScreen extends Screen {
         }
         if (left && inside(x, y, HUD_X, HUD_Y, HUD_W, HUD_H)) {
             owner.openHudEditor();
+            return true;
+        }
+        if (left && inside(x, y, PANEL_X + 500, FOOTER_Y, PANEL_W - 516, FOOTER_H)) {
+            copyBuildLine();
             return true;
         }
         int footer = footerAt(x, y);

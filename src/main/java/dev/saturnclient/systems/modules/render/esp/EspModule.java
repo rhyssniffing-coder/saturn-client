@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render.esp;
 
+import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import dev.saturnclient.utils.combat.Targets;
@@ -24,9 +25,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 public final class EspModule extends Module {
+    private static final int FRIEND_COLOR = 0xFF66D98A;
+    private static final int ENEMY_COLOR = 0xFFFF5C5C;
+
+    private final ModeSetting preset = addSetting(new ModeSetting("Preset", "Custom", "Custom", "Minimal", "Tactical", "Chaotic"));
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "2D", "2D", "Glow", "Box"));
     private final BooleanSetting self = addSetting(new BooleanSetting("Show self", false));
     private final BooleanSetting invisible = addSetting(new BooleanSetting("Invisible players", true));
+    private final BooleanSetting friendColors = addSetting(new BooleanSetting("Friend colors", true));
+    private final BooleanSetting enemyColors = addSetting(new BooleanSetting("Enemy colors", true));
     private final TwoDEsp twoDimensional = new TwoDEsp(this);
     private final GlowEsp glow = new GlowEsp(this);
     private final BoxEsp box = new BoxEsp(this);
@@ -44,6 +51,7 @@ public final class EspModule extends Module {
             addSetting(setting);
         }
         mode.onChanged(ignored -> changeMode());
+        preset.onChanged(ignored -> applyPreset());
     }
 
     public boolean selected(EspMode candidate) {
@@ -58,8 +66,24 @@ public final class EspModule extends Module {
         return isEnabled() && active == glow && PostProcessingModule.active() && !StreamProofModule.hideEsp();
     }
 
+    public String preset() {
+        return preset.get();
+    }
+
     public int color() {
         return ThemeColors.primary();
+    }
+
+    public int color(Entity entity) {
+        if (entity instanceof Player player) {
+            if (friendColors.get() && SaturnClient.FRIENDS.isFriend(player)) {
+                return FRIEND_COLOR;
+            }
+            if (enemyColors.get() && player != Minecraft.getInstance().player) {
+                return ENEMY_COLOR;
+            }
+        }
+        return color();
     }
 
     public TwoDEsp boxes() {
@@ -82,6 +106,38 @@ public final class EspModule extends Module {
             return false;
         }
         return true;
+    }
+
+    private void applyPreset() {
+        switch (preset.get()) {
+            case "Minimal" -> {
+                mode.selectChoice("2D");
+                friendColors.setValue(true);
+                enemyColors.setValue(false);
+                twoDimensional.applyPreset(1, 0, true);
+                glow.applyPreset(6, 60, 1, 0, false);
+                box.applyPreset(8, false);
+            }
+            case "Tactical" -> {
+                mode.selectChoice("2D");
+                friendColors.setValue(true);
+                enemyColors.setValue(true);
+                twoDimensional.applyPreset(1, 12, true);
+                glow.applyPreset(8, 100, 1, 10, true);
+                box.applyPreset(18, true);
+            }
+            case "Chaotic" -> {
+                mode.selectChoice("Glow");
+                friendColors.setValue(true);
+                enemyColors.setValue(true);
+                twoDimensional.applyPreset(2, 30, true);
+                glow.applyPreset(10, 180, 2, 35, true);
+                box.applyPreset(35, true);
+            }
+            default -> {
+            }
+        }
+        changeMode();
     }
 
     private void changeMode() {

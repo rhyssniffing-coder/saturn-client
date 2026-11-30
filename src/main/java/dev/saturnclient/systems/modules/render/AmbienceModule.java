@@ -8,11 +8,17 @@ import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.render.PostEffectUtils;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.material.FogType;
 import org.joml.Matrix4f;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public final class AmbienceModule extends Module {
     private static final float FADE_SPEED = 6;
@@ -30,6 +36,14 @@ public final class AmbienceModule extends Module {
     private final PercentSetting blur = addSetting(new PercentSetting("Blur", 60));
     private final PercentSetting clouds = addSetting(new PercentSetting("Clouds", 60));
     private final BooleanSetting night = addSetting(new BooleanSetting("Darken At Night", true));
+    private final BooleanSetting ambientParticles = addSetting(new BooleanSetting("Ambient particles", false));
+    private final IntSetting particleDensity = addSetting(new IntSetting("Particle density", 2, 0, 8) {
+        @Override
+        public boolean isVisible() {
+            return ambientParticles.get();
+        }
+    });
+    private final BooleanSetting skyboxFolder = addSetting(new BooleanSetting("Skybox folder", false));
     private final Matrix4f inverse = new Matrix4f();
     private final float[] inverseData = new float[16];
     private final long epoch = System.nanoTime();
@@ -88,5 +102,35 @@ public final class AmbienceModule extends Module {
     @Override
     protected void onEnable() {
         lastFrame = 0;
+    }
+
+    @Override
+    public void tick(Minecraft client) {
+        if (!isEnabled() || client.player == null || client.level == null) return;
+        if (ambientParticles.get() && particleDensity.get() > 0) spawnAmbientParticles(client);
+        if (skyboxFolder.get()) ensureSkyboxFolder();
+    }
+
+    private void spawnAmbientParticles(Minecraft client) {
+        var random = client.level.getRandom();
+        int count = particleDensity.get();
+        for (int i = 0; i < count; i++) {
+            double x = client.player.getX() + (random.nextDouble() - 0.5) * 16;
+            double y = client.player.getY() + random.nextDouble() * 8;
+            double z = client.player.getZ() + (random.nextDouble() - 0.5) * 16;
+            client.level.addParticle(ParticleTypes.END_ROD, x, y, z, 0, 0.01, 0);
+        }
+    }
+
+    public static Path skyboxFolderPath() {
+        return FabricLoader.getInstance().getGameDir().resolve("Saturn Client").resolve("skybox").toAbsolutePath().normalize();
+    }
+
+    private static void ensureSkyboxFolder() {
+        try {
+            Files.createDirectories(skyboxFolderPath());
+        } catch (Exception ignored) {
+            // Folder support is best-effort when the game directory is unavailable.
+        }
     }
 }

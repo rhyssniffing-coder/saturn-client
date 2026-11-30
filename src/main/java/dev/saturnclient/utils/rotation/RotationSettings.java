@@ -28,6 +28,14 @@ public final class RotationSettings {
         return silent.get();
     }
 
+    public BooleanSetting silentSetting() {
+        return silent;
+    }
+
+    public void setSilent(boolean value) {
+        silent.setValue(value);
+    }
+
     public void request(Minecraft client, Rotation target, int priority) {
         request(client, target, priority, correction.get());
     }
