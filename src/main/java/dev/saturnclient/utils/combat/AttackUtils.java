@@ -20,7 +20,11 @@ public final class AttackUtils {
     private AttackUtils() {
     }
 
-    public static boolean attack(Minecraft client, Entity target) {
+    /**
+     * Cheap shared pre-checks so modules can avoid swapping to a weapon they
+     * would never be allowed to attack with (prevents hotbar thrash loops).
+     */
+    public static boolean canAttack(Minecraft client, Entity target) {
         var player = client.player;
         if (player == null || client.level == null || client.gameMode == null || player.isSpectator()
                 || target == null || target == player || !target.isAlive() || target.level() != client.level
@@ -32,10 +36,15 @@ public final class AttackUtils {
         }
 
         // Defensive guard: callers cannot bypass friend protection by skipping target filtering.
-        if (target instanceof Player other
-                && (SaturnClient.FRIENDS.isFriend(other) || !Targets.attackable(client, other))) {
+        return !(target instanceof Player other)
+                || !SaturnClient.FRIENDS.isFriend(other) && Targets.attackable(client, other);
+    }
+
+    public static boolean attack(Minecraft client, Entity target) {
+        if (!canAttack(client, target)) {
             return false;
         }
+        var player = client.player;
 
         if (player.getMainHandItem().has(DataComponents.PIERCING_WEAPON)) {
             return piercingAttack(client);

@@ -1,4 +1,4 @@
-﻿#version 330
+#version 330
 #extension GL_ARB_separate_shader_objects : require
 uniform sampler2D InSampler;
 uniform sampler2D DepthSampler;

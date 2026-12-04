@@ -51,6 +51,8 @@ import java.util.function.Predicate;
  * Any target loss, world change, or slot-ownership conflict returns to IDLE/RESTORE.
  */
 public final class AutoMaceModule extends Module {
+    /** Backoff before re-arming after a failed or completed strike; stops rapid hotbar thrash. */
+    private static final int RETRY_COOLDOWN_TICKS = 10;
     private final BooleanSetting shieldBreaker = addSetting(new BooleanSetting("Shield breaker", true));
     private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 20));
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
@@ -73,6 +75,7 @@ public final class AutoMaceModule extends Module {
     private long ticks;
     private long switchTick;
     private long restoreTick;
+    private long retryTick;
 
     public AutoMaceModule() {
         super("AutoMace", "Times mace strikes and smash attacks against nearby targets.", Category.COMBAT);
@@ -136,8 +139,11 @@ public final class AutoMaceModule extends Module {
         if (SlotSelection.isOwned()) {
             return;
         }
+        if (ticks < retryTick) {
+            return;
+        }
         var target = currentTarget(client);
-        if (!validTarget(client, target)) {
+        if (!validTarget(client, target) || !AttackUtils.canAttack(client, target)) {
             return;
         }
         boolean breakShield = shieldBreaker.get() && target.isBlocking() && target.getUseItem().is(Items.SHIELD);
@@ -158,6 +164,7 @@ public final class AutoMaceModule extends Module {
         if (breakShield) {
             int axe = prepareWeapon(client, stack -> stack.is(ItemTags.AXES));
             if (axe < 0 || !AttributeSwap.attackWithSlot(client, target, axe)) {
+                retryTick = ticks + RETRY_COOLDOWN_TICKS;
                 restore(client);
                 return;
             }
@@ -172,16 +179,19 @@ public final class AutoMaceModule extends Module {
 
     private void attackMace(Minecraft client) {
         if (!canSmash(client) || !validAttackTarget(client, attackTarget)) {
+            retryTick = ticks + RETRY_COOLDOWN_TICKS;
             restore(client);
             return;
         }
         int mace = prepareWeapon(client, stack -> stack.is(Items.MACE));
         if (mace < 0 || !AttributeSwap.attackWithSlot(client, attackTarget, mace)) {
+            retryTick = ticks + RETRY_COOLDOWN_TICKS;
             restore(client);
             return;
         }
         waitingForMace = false;
         restoreTick = ticks + swapBackDelay.get();
+        retryTick = Math.max(retryTick, restoreTick + RETRY_COOLDOWN_TICKS);
         if (swapBackDelay.get() == 0) {
             restore(client);
         }
@@ -195,9 +205,16 @@ public final class AutoMaceModule extends Module {
             }
             return;
         }
-        if (!isCurrentSwap(client) || !swappedPlayer.isAlive()
-                || (waitingForMace && (!canSmash(client) || !validTarget(client, attackTarget)))
-                || (!waitingForMace && ticks >= restoreTick)) {
+        if (!isCurrentSwap(client) || !swappedPlayer.isAlive()) {
+            restore(client);
+            return;
+        }
+        if (waitingForMace && (!canSmash(client) || !validTarget(client, attackTarget))) {
+            retryTick = ticks + RETRY_COOLDOWN_TICKS;
+            restore(client);
+            return;
+        }
+        if (!waitingForMace && ticks >= restoreTick) {
             restore(client);
         }
     }

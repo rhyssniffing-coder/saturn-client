@@ -13,6 +13,7 @@ import dev.saturnclient.settings.RaycastSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
+import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.combat.EnemyRaycast;
 import dev.saturnclient.utils.combat.TargetFinder;
 import dev.saturnclient.utils.player.AttributeSwap;
@@ -351,6 +352,7 @@ public final class DiveMaceModule extends Module {
         var rotation = rotations.current(client);
         var traced = raycast.target() ? EnemyRaycast.trace(client, target, rotation) : RotationRaycast.traceHeldItem(rotation, 1);
         if (!(traced instanceof EntityHitResult hit) || hit.getEntity() != target) return;
+        if (!AttackUtils.canAttack(client, target)) return;
         if (!shieldHit && shieldBreaker.get() && target.isBlocking() && target.getUseItem().is(Items.SHIELD)) {
             int axe = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES));
             if (axe >= 0 && holdSlot(client) && AttributeSwap.attackWithSlot(client, target, axe)) {
@@ -364,6 +366,7 @@ public final class DiveMaceModule extends Module {
         if (mace < 0 || !holdSlot(client)) return;
         if (!AttributeSwap.attackWithSlot(client, target, mace)) {
             restoreSlot(client);
+            abort(player);
             return;
         }
         restoreTick = ticks + swapBackDelay.get();
