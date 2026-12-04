@@ -3,11 +3,11 @@ package dev.saturnclient.utils.combat;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Small humanized timing helpers for beta clicker modules.
+ * Bounded local timing for beta clicker modules.
  *
- * <p>The delays use a bounded triangular distribution instead of a fixed
- * interval. This is local timing only, intended to reduce mechanical
- * mismatches in test chains; it is not an anticheat bypass.</p>
+ * <p>The delay is chosen inside the configured millisecond range and jitter is
+ * applied in milliseconds. This is local scheduling only; it does not claim an
+ * anticheat bypass.</p>
  */
 public final class ClickTiming {
     private ClickTiming() {
@@ -17,21 +17,16 @@ public final class ClickTiming {
         int low = Math.min(minMillis, maxMillis);
         int high = Math.max(minMillis, maxMillis);
         int base = low == high ? low : ThreadLocalRandom.current().nextInt(low, high + 1);
-        return Math.max(1L, (base + jitter(jitterMillis)) * 1_000_000L);
+        long delayMillis = Math.max(1L, (long) base + jitter(jitterMillis));
+        return delayMillis * 1_000_000L;
     }
 
-    public static int nextBurstCount(int size, int jitterMillis) {
-        if (size <= 1) {
-            return 1;
-        }
-        return Math.max(1, size + jitter(jitterMillis));
-    }
-
-    private static int jitter(int range) {
-        if (range <= 0) {
+    private static int jitter(int rangeMillis) {
+        if (rangeMillis <= 0) {
             return 0;
         }
         var random = ThreadLocalRandom.current();
-        return (random.nextInt(-range, range + 1) + random.nextInt(-range, range + 1)) / 2;
+        return (random.nextInt(-rangeMillis, rangeMillis + 1)
+                + random.nextInt(-rangeMillis, rangeMillis + 1)) / 2;
     }
 }

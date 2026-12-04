@@ -5,7 +5,6 @@ import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
-import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.CombatLabState;
@@ -24,13 +23,10 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Block placement that validates the first block in the whole world raycast,
- * not only the chosen support. Local beta logic for reducing mechanical
- * mismatches; no bypass is claimed.
+ * Beta block placement that validates the first block in the full-world raycast.
+ * Local diagnostic logic; no bypass is claimed.
  */
 public final class RotationPlaceModule extends Module {
-    private final BooleanSetting fullWorldRaycast = addSetting(new BooleanSetting("Full world raycast", true));
-
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, true) {
         @Override
@@ -59,13 +55,13 @@ public final class RotationPlaceModule extends Module {
     }
 
     public RotationPlaceModule() {
-        super("RotationPlace", "Places only when the first full-world raycast block matches; reducing mechanical mismatches, no bypass claimed.", Category.COMBAT);
+        super("RotationPlace", "Beta placement that checks the first full-world raycast block; no bypass claimed.", Category.COMBAT);
     }
 
     @Override
     protected void onDisable() {
         interaction.disable();
-        CombatLabState.report("RotationPlace disabled", CombatLabState.Phase.IDLE, "-", -1, "released");
+        CombatLabState.report("RotationPlace", "Disabled", CombatLabState.Phase.IDLE, "-", -1, "released");
     }
 
     @Override
@@ -96,7 +92,8 @@ public final class RotationPlaceModule extends Module {
         if (!state.canBeReplaced() || !player.isWithinBlockInteractionRange(place, 0)) {
             return null;
         }
-        CombatLabState.report("Placement target", CombatLabState.Phase.SEARCH, place.toShortString(), -1, "pending");
+        CombatLabState.report("RotationPlace", "Placement target", CombatLabState.Phase.SEARCH,
+                place.toShortString(), -1, "pending");
         return new Target(place.immutable(), hit, hit.getLocation(), player.getMainHandItem().getItem());
     }
 
@@ -122,10 +119,6 @@ public final class RotationPlaceModule extends Module {
     }
 
     private BlockHitResult traceTarget(Minecraft client, Target target, Rotation rotation) {
-        if (!fullWorldRaycast.get()) {
-            return RotationRaycast.blocks(rotation, client.player.blockInteractionRange(),
-                    ClipContext.Fluid.NONE, target.hit().getBlockPos());
-        }
         return RotationRaycast.blocks(rotation, client.player.blockInteractionRange(), ClipContext.Fluid.NONE);
     }
 

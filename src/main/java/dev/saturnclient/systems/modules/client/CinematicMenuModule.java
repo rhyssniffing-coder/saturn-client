@@ -5,7 +5,8 @@ import dev.saturnclient.audio.MenuAudioManager;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.renderer.FrameClock;
-import dev.saturnclient.renderer.FramePack;
+import dev.saturnclient.renderer.ObservatoryArt;
+import dev.saturnclient.renderer.ObservatoryPalette;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 
@@ -13,6 +14,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import dev.saturnclient.settings.ActionSetting;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.settings.PercentSetting;
@@ -29,20 +31,20 @@ public final class CinematicMenuModule extends Module {
     private static final String CINEMATIC = "Cinematic";
     private static final String ORBIT = "Orbit";
     private static final String VANILLA = "Vanilla";
-    private static final String FRAME_PACK_SCENE = "Frame pack";
+    private static final String OBSERVATORY = "Observatory";
 
     private final ModeSetting backgroundMode = addSetting(new ModeSetting("Background", CINEMATIC,
             CINEMATIC, ORBIT, VANILLA));
-    private final ModeSetting scene = addSetting(new ModeSetting("Scene", FRAME_PACK_SCENE,
-            FRAME_PACK_SCENE, "Static gradient", "Rain", "Snow", "Dust", "Stars", "Void"));
+    private final ModeSetting scene = addSetting(new ModeSetting("Scene", OBSERVATORY, OBSERVATORY));
+    private final ModeSetting skyTheme = addSetting(new ModeSetting("Sky theme", "Nebula", ObservatoryPalette.THEMES));
+    private final ColorSetting customNebulaA = addSetting(new ColorSetting("Custom nebula A", 0xFF8B45F0));
+    private final ColorSetting customNebulaB = addSetting(new ColorSetting("Custom nebula B", 0xFF22D3EE));
+    private final ColorSetting customNebulaC = addSetting(new ColorSetting("Custom nebula C", 0xFF3B2BB8));
+    private final BooleanSetting shootingStars = addSetting(new BooleanSetting("Shooting stars", true));
+    private final PercentSetting starDensity = addSetting(new PercentSetting("Star density", 100));
+    private final BooleanSetting skinPreview = addSetting(new BooleanSetting("Skin preview", true));
     private final BooleanSetting parallax = addSetting(new BooleanSetting("Parallax", true));
     private final BooleanSetting lowMotion = addSetting(new BooleanSetting("Low motion", false));
-    private final ModeSetting framePack = addSetting(new ModeSetting("Frame pack", "Bus Stop",
-            "Bus Stop", "Cinematic").onChanged(choice -> reload()));
-    private final IntSetting targetFps = addSetting(new IntSetting("Target FPS", 60, 15, 60));
-    private final BooleanSetting busEvents = addSetting(new BooleanSetting("Bus events", true));
-    private final IntSetting busIntervalMin = addSetting(new IntSetting("Bus interval min", 30, 10, 120));
-    private final IntSetting busIntervalMax = addSetting(new IntSetting("Bus interval max", 60, 10, 180));
     private final IntSetting glassOpacity = addSetting(new IntSetting("Glass opacity", 40, 0, 100));
     private final IntSetting blurRadius = addSetting(new IntSetting("Blur radius", 8, 0, 24));
     private final IntSetting grain = addSetting(new IntSetting("Grain", 3, 0, 16));
@@ -53,9 +55,9 @@ public final class CinematicMenuModule extends Module {
     private final BooleanSetting music = addSetting(new BooleanSetting("Music", false));
     private final BooleanSetting loopMusic = addSetting(new BooleanSetting("Loop music", true));
     private final PercentSetting musicVolume = addSetting(new PercentSetting("Music volume", 70));
-    private final BooleanSetting engineAudio = addSetting(new BooleanSetting("Engine audio", true));
-    private final BooleanSetting doorAudio = addSetting(new BooleanSetting("Door audio", true));
-    private final BooleanSetting footstepAudio = addSetting(new BooleanSetting("Footstep audio", true));
+    private final BooleanSetting engineAudio = addSetting(new BooleanSetting("Engine audio", false));
+    private final BooleanSetting doorAudio = addSetting(new BooleanSetting("Door audio", false));
+    private final BooleanSetting footstepAudio = addSetting(new BooleanSetting("Footstep audio", false));
     private final BooleanSetting thunderAudio = addSetting(new BooleanSetting("Thunder audio", true));
     private final BooleanSetting rainAudio = addSetting(new BooleanSetting("Rain audio", false));
     private final PercentSetting ambientVolume = addSetting(new PercentSetting("Ambient volume", 100));
@@ -68,7 +70,6 @@ public final class CinematicMenuModule extends Module {
     private final BooleanSetting earphoneSlider = addSetting(new BooleanSetting("Earphone slider", true));
     private final PercentSetting earphoneX = addSetting(new PercentSetting("Earphone X", 62));
     private final PercentSetting earphoneY = addSetting(new PercentSetting("Earphone Y", 42));
-    private final ActionSetting reload = addSetting(new ActionSetting("Reload frames", this::reload));
     private final ActionSetting lowMotionPreset = addSetting(new ActionSetting("Apply low motion", this::applyLowMotion));
 
     {
@@ -76,14 +77,24 @@ public final class CinematicMenuModule extends Module {
         loopMusic.visibleWhen(music::get);
         engineVolume.visibleWhen(engineAudio::get);
         thunderVolume.visibleWhen(thunderAudio::get);
-        rainVolume.visibleWhen(() -> FRAME_PACK_SCENE.equals(scene.get()) || "Rain".equals(scene.get()));
+        rainVolume.visibleWhen(rainAudio::get);
         parallax.visibleWhen(() -> !lowMotion());
+        skyTheme.visibleWhen(this::observatorySelected);
+        shootingStars.visibleWhen(this::observatorySelected);
+        starDensity.visibleWhen(this::observatorySelected);
+        skinPreview.visibleWhen(this::observatorySelected);
+        customNebulaA.visibleWhen(() -> observatorySelected() && "Custom".equals(skyTheme.get()));
+        customNebulaB.visibleWhen(() -> observatorySelected() && "Custom".equals(skyTheme.get()));
+        customNebulaC.visibleWhen(() -> observatorySelected() && "Custom".equals(skyTheme.get()));
+    }
+
+    private boolean observatorySelected() {
+        return OBSERVATORY.equals(scene.get());
     }
 
     private void applyLowMotion() {
         lowMotion.setValue(true);
         parallax.setValue(false);
-        scene.selectChoice("Static gradient");
         thunderAudio.setValue(false);
         rainAudio.setValue(false);
         grain.setValue(0);
@@ -91,20 +102,9 @@ public final class CinematicMenuModule extends Module {
 
     private final Random random = new Random();
     private final FrameClock clock = new FrameClock();
-    private final FrameClock renderClock = new FrameClock();
-    private FramePack ambient = FramePack.load("bus_stop", "frames");
-    private FramePack bus = FramePack.load("bus_stop", "bus_frames");
-    private float eventClock;
-    private float busPhase;
-    private volatile float busProgress;
-    private float busAlpha;
-    private boolean previewClip;
-    private int nextEvent = nextInterval();
-    private volatile boolean busActive;
     private float weatherClock;
     private float thunderPulse;
     private int nextThunder = nextThunderInterval();
-
     public CinematicMenuModule() {
         super("CinematicMenu", "Replaces the main menu with an animated Saturn bus-stop scene, shader GUI, and interactive audio.",
                 Category.CLIENT);
@@ -118,42 +118,13 @@ public final class CinematicMenuModule extends Module {
 
     @Override
     protected void onEnable() {
-        reload();
     }
 
     @Override
     protected void onDisable() {
-        ambient.close();
-        bus.close();
-        ambient = FramePack.load("", "frames");
-        bus = FramePack.load("", "frames");
-        busActive = false;
-        busAlpha = 0;
-        busProgress = 0;
-        previewClip = false;
         weatherClock = 0;
         thunderPulse = 0;
-        renderClock.reset();
         MenuAudioManager.stop();
-    }
-
-    private void reload() {
-        ambient.close();
-        bus.close();
-        String folder = framePackFolder();
-        ambient = FramePack.load(folder, "frames");
-        bus = FramePack.load(folder, "bus_frames");
-        previewClip = Files.isRegularFile(packPath().resolve("preview.txt"));
-        eventClock = 0;
-        busPhase = 0;
-        busProgress = 0;
-        busAlpha = 0;
-        busActive = false;
-        nextEvent = nextInterval();
-        weatherClock = 0;
-        thunderPulse = 0;
-        nextThunder = nextThunderInterval();
-        renderClock.reset();
     }
 
     @EventHandler
@@ -167,59 +138,6 @@ public final class CinematicMenuModule extends Module {
             weatherClock = 0;
             nextThunder = nextThunderInterval();
         }
-    }
-
-    /**
-     * Frame playback is driven from the render loop, not the 20 TPS game tick.
-     * Without this, a 60 fps sequence is only swapped about 20 times a second
-     * and the preview looks choppy even though every frame decoded cleanly.
-     */
-    private void advanceVisuals(float delta, int fps) {
-        ambient.tick(delta, fps);
-        bus.tick(delta, fps);
-
-        // A baked preview clip already contains the bus. Use its own loop position
-        // for engine/door/footstep audio instead of drawing a second bus overlay.
-        if (previewClip && ambient.loaded()) {
-            busActive = true;
-            busAlpha = 0;
-            busProgress = ambient.progress();
-            return;
-        }
-
-        if (!busEvents.get() || !ambient.loaded() || !bus.loaded()) {
-            busActive = false;
-            busAlpha = 0;
-            return;
-        }
-        eventClock += delta;
-        if (!busActive && eventClock >= nextEvent) {
-            busActive = true;
-            busPhase = 0;
-            busProgress = 0;
-            bus.reset();
-        }
-        if (busActive) {
-            float duration = Math.max(1f, bus.durationSeconds(fps));
-            busPhase += delta;
-            float fade = Math.min(0.6f, duration * 0.12f);
-            busAlpha = Math.max(0, Math.min(1,
-                    Math.min(busPhase / fade, (duration - busPhase) / fade)));
-            busProgress = Math.min(1, busPhase / duration);
-            if (busPhase >= duration) {
-                busActive = false;
-                busAlpha = 0;
-                busProgress = 0;
-                eventClock = 0;
-                nextEvent = nextInterval();
-            }
-        }
-    }
-
-    private int nextInterval() {
-        int min = Math.min(busIntervalMin.get(), busIntervalMax.get());
-        int max = Math.max(busIntervalMin.get(), busIntervalMax.get());
-        return min + random.nextInt(max - min + 1);
     }
 
     private int nextThunderInterval() {
@@ -236,16 +154,16 @@ public final class CinematicMenuModule extends Module {
     }
 
     public boolean cinematic() {
-        return cinematicSelected() && FRAME_PACK_SCENE.equals(scene.get()) && ambient.loaded();
+        return false;
     }
 
-    /** True when one of the original procedural scenes replaces the frame pack. */
+    /** Observatory is the only title scene. */
     public boolean proceduralScene() {
-        return customMenu() && !FRAME_PACK_SCENE.equals(scene.get());
+        return customMenu();
     }
 
     public String scene() {
-        return scene.get();
+        return OBSERVATORY;
     }
 
     public boolean parallax() {
@@ -262,7 +180,7 @@ public final class CinematicMenuModule extends Module {
     }
 
     public boolean orbit() {
-        return customMenu() && (ORBIT.equals(backgroundMode.get()) || !ambient.loaded());
+        return customMenu() && ORBIT.equals(backgroundMode.get());
     }
 
     public boolean skySaturn() {
@@ -277,16 +195,7 @@ public final class CinematicMenuModule extends Module {
         return customMenu() && earphoneSlider.get();
     }
 
-    public void renderBackground(GuiGraphicsExtractor graphics, float x, float y, float width, float height) {
-        if (!cinematic()) return;
-        advanceVisuals(renderClock.nextDelta(), targetFps.get());
-        ambient.render(graphics, x, y, width, height);
-        if (!previewClip && busActive && busAlpha > 0.01f) {
-            try (Renderer2D renderer = new Renderer2D(graphics)) {
-                bus.render(renderer, x, y, width, height, SaturnStyle.alpha(0xFFFFFF, busAlpha));
-            }
-        }
-    }
+    public void renderBackground(GuiGraphicsExtractor graphics, float x, float y, float width, float height) { }
 
     public int glassOpacity() {
         return Math.round(255 * glassOpacity.get() / 100f);
@@ -341,21 +250,15 @@ public final class CinematicMenuModule extends Module {
     }
 
     public boolean busActive() {
-        return isEnabled() && busEvents.get() && busActive;
+        return false;
     }
 
-    /** 0..1 through the bus clip; the render script stops the bus at 0.32 and departs at 0.64. */
     public float busProgress() {
-        return busProgress;
+        return 0;
     }
 
-    /** Engine intensity: approach, low idle while passengers exit, then pull away. */
     public float engineLoad() {
-        if (!busActive()) return 0;
-        if (busProgress < 0.32f) return 0.25f + 0.75f * (busProgress / 0.32f);
-        if (busProgress < 0.64f) return 0.12f + 0.03f * (float) Math.sin(busProgress * 97);
-        if (busProgress < 0.90f) return 0.18f + 0.82f * ((busProgress - 0.64f) / 0.26f);
-        return Math.max(0, 0.9f * (1 - (busProgress - 0.90f) / 0.10f));
+        return 0;
     }
 
     public int engineVolume() {
@@ -366,13 +269,6 @@ public final class CinematicMenuModule extends Module {
         return loopMusic.get();
     }
 
-    public String framePackFolder() {
-        return "Cinematic".equals(framePack.get()) ? "cinematic" : "bus_stop";
-    }
-
-    private Path packPath() {
-        return FramePack.resolvePack(framePackFolder());
-    }
 
     public double thunderIntervalSeconds() {
         return thunderInterval.seconds();
@@ -406,4 +302,43 @@ public final class CinematicMenuModule extends Module {
     public void setMusicVolume(int value) {
         musicVolume.setValue(value);
     }
+
+    /** True when the Observatory title screen is the active scene. */
+    public boolean observatory() {
+        return proceduralScene() && observatorySelected();
+    }
+
+    public String skyTheme() {
+        return skyTheme.get();
+    }
+
+    /** Title screen "Themes" button: steps to the next sky theme. */
+    public void cycleSkyTheme() {
+        skyTheme.cycle();
+    }
+
+    public int customColorA() {
+        return customNebulaA.get();
+    }
+
+    public int customColorB() {
+        return customNebulaB.get();
+    }
+
+    public int customColorC() {
+        return customNebulaC.get();
+    }
+
+    public boolean shootingStars() {
+        return shootingStars.get();
+    }
+
+    public int starDensity() {
+        return Math.max(10, starDensity.get());
+    }
+
+    public boolean skinPreview() {
+        return skinPreview.get();
+    }
+
 }

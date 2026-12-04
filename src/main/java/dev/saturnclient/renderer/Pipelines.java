@@ -24,6 +24,9 @@ final class Pipelines {
     static final RenderPipeline GUI_FADE_OVERLAY = gui("gui_fade_overlay",
             Identifier.withDefaultNamespace("core/position_tex_color"), SaturnClient.id("core/gui_fade"),
             DefaultVertexFormat.POSITION_TEX_COLOR, RenderPipelines.GUI_TEXTURED);
+    static final RenderPipeline SATURATED_BACKDROP = gui("saturated_backdrop",
+            Identifier.withDefaultNamespace("core/position_tex_color"), SaturnClient.id("core/saturated_backdrop"),
+            DefaultVertexFormat.POSITION_TEX_COLOR, RenderPipelines.GUI_TEXTURED);
     static final VertexFormat SDF_FORMAT = VertexFormat.builder(0)
             .addAttribute("Position", GpuFormat.RGB32_FLOAT)
             .addAttribute("Color", GpuFormat.RGBA8_UNORM)
@@ -34,18 +37,27 @@ final class Pipelines {
     static final RenderPipeline SDF = gui("sdf", SaturnClient.id("core/sdf"), SaturnClient.id("core/sdf"), SDF_FORMAT, RenderPipelines.GUI);
     static final RenderPipeline TEXT = gui("text", Identifier.withDefaultNamespace("core/position_tex_color"), SaturnClient.id("core/text"),
             DefaultVertexFormat.POSITION_TEX_COLOR, RenderPipelines.GUI_TEXTURED);
+    static final RenderPipeline TEXT_SEMIBOLD = gui("text_semibold", Identifier.withDefaultNamespace("core/position_tex_color"),
+            SaturnClient.id("core/text_semibold"), DefaultVertexFormat.POSITION_TEX_COLOR, RenderPipelines.GUI_TEXTURED);
     static final RenderPipeline ICON = gui("icon", Identifier.withDefaultNamespace("core/position_tex_color"),
             SaturnClient.id("core/icon"), DefaultVertexFormat.POSITION_TEX_COLOR, RenderPipelines.GUI_TEXTURED);
     static final RenderPipeline ROUNDED_BLUR = gui("rounded_blur", SaturnClient.id("core/rounded_blur"),
             SaturnClient.id("core/rounded_blur"), SDF_FORMAT, RenderPipelines.GUI_TEXTURED);
     static final RenderPipeline FROSTED_GLASS = gui("frosted_glass", SaturnClient.id("core/rounded_blur"),
             SaturnClient.id("core/frosted_glass"), SDF_FORMAT, RenderPipelines.GUI_TEXTURED);
+    static final RenderPipeline LIQUID_GLASS = gui("liquid_glass", SaturnClient.id("core/rounded_blur"),
+            SaturnClient.id("core/liquid_glass"), SDF_FORMAT, RenderPipelines.GUI_TEXTURED);
     static final RenderPipeline ROUNDED_TEXTURE = gui("rounded_texture", SaturnClient.id("core/rounded_texture"),
             SaturnClient.id("core/rounded_blur"), SDF_FORMAT, RenderPipelines.GUI_TEXTURED);
     static final RenderPipeline COLOR_FIELD = gui("color_field", SaturnClient.id("core/rounded_texture"),
             SaturnClient.id("core/color_field"), SDF_FORMAT, RenderPipelines.GUI);
     static final RenderPipeline HUE_BAR = gui("hue_bar", SaturnClient.id("core/rounded_texture"),
             SaturnClient.id("core/hue_bar"), SDF_FORMAT, RenderPipelines.GUI);
+
+    static final RenderPipeline NEBULA = gui("nebula", SaturnClient.id("core/packed_scene"),
+            SaturnClient.id("core/nebula"), SDF_FORMAT, RenderPipelines.GUI);
+    static final RenderPipeline PLANET = gui("planet", SaturnClient.id("core/packed_scene"),
+            SaturnClient.id("core/planet"), SDF_FORMAT, RenderPipelines.GUI);
 
     private static RenderPipeline gui(String name, Identifier vertex, Identifier fragment, VertexFormat format, RenderPipeline base) {
         var builder = RenderPipeline.builder().withLocation(SaturnClient.id("pipeline/" + name))

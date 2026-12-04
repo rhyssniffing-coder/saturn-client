@@ -4,7 +4,6 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
-import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.MillisecondsSetting;
@@ -20,6 +19,7 @@ import dev.saturnclient.utils.player.AttributeSwap;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
+import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationUtils;
 
 import net.minecraft.client.Minecraft;
@@ -28,9 +28,8 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * Separate stun chain: two axe hits on a shielding target, then a tick-boundary
- * slot restore. Local beta logic for reducing mechanical mismatches; no bypass
- * is claimed and no web placement is performed.
+ * Beta stun chain: two axe hits on a shielding target, then a locally counted
+ * slot restore. No bypass is claimed and no web placement is performed.
  */
 public final class StunSlamModule extends Module {
     private static final int ROTATION_PRIORITY = 8;
@@ -52,15 +51,14 @@ public final class StunSlamModule extends Module {
     private int originalSlot = -1;
     private int selectedSlot = -1;
     private long ticks;
-    private long tickBoundary;
     private long nextAttackTick;
     private long nextStartTick;
-    private long restoreBoundary = -1;
+    private long restoreDueTick = -1;
     private boolean restorePending;
     private boolean attackSwapFailed;
 
     public StunSlamModule() {
-        super("Stun Slam", "Two-hit stun chain with tick-boundary restore for reducing mechanical mismatches; no bypass claimed.", Category.COMBAT);
+        super("Stun Slam", "Beta two-hit stun chain with locally counted slot restore; no bypass claimed.", Category.COMBAT);
     }
 
     @Override
@@ -129,7 +127,7 @@ public final class StunSlamModule extends Module {
         selectedSlot = -1;
         phase = Phase.FIRST;
         SaturnClient.TARGETS.report(target);
-        CombatLabState.report("Stun Slam target", CombatLabState.Phase.SEARCH, target.getName().getString(),
+        CombatLabState.report("StunSlam", "Target", CombatLabState.Phase.SEARCH, target.getName().getString(),
                 originalSlot, "owned");
         requestAim(client, aimPoint(client, target));
     }
@@ -145,7 +143,7 @@ public final class StunSlamModule extends Module {
                 return false;
             }
             var point = aimPoint(client, candidate);
-            if (!CombatCone.contains(eyes, player.getYRot(), point, fov.get())) {
+            if (!CombatCone.contains(new Rotation(player.getYRot(), player.getXRot()), eyes, point, fov.get())) {
                 return false;
             }
             return !shieldCheck.get() || ShieldBlockUtils.wouldBlockAttack(client, candidate);
@@ -171,7 +169,7 @@ public final class StunSlamModule extends Module {
             attackSwapFailed = true;
             return;
         }
-        CombatLabState.report("Axe swap on attack", CombatLabState.Phase.SWAP,
+        CombatLabState.report("StunSlam", "Axe swap", CombatLabState.Phase.SWAP,
                 target.getName().getString(), axe, "owned");
     }
 
@@ -186,7 +184,7 @@ public final class StunSlamModule extends Module {
             return false;
         }
         SaturnClient.TARGETS.report(target);
-        CombatLabState.report("Stun hit", CombatLabState.Phase.ATTACK,
+        CombatLabState.report("StunSlam", "Hit", CombatLabState.Phase.ATTACK,
                 target.getName().getString(), selectedSlot, "owned");
         return true;
     }
@@ -220,13 +218,14 @@ public final class StunSlamModule extends Module {
         if (client.player != null && client.level != null && SlotSelection.owns(this, client.player.getInventory())) {
             SlotSelection.complete(this, originalSlot);
             SlotSelection.syncCarriedItem(client);
-            CombatLabState.report("Slot restored", CombatLabState.Phase.RESTORE, "-", originalSlot, "free");
+            CombatLabState.report("StunSlam", "Slot restored", CombatLabState.Phase.RESTORE,
+                    "-", originalSlot, "free");
         }
         swappedPlayer = null;
         originalSlot = -1;
         selectedSlot = -1;
         restorePending = false;
-        restoreBoundary = -1;
+        restoreDueTick = -1;
     }
 
     private void reset(Minecraft client) {
@@ -235,7 +234,7 @@ public final class StunSlamModule extends Module {
 
     private void reset(Minecraft client, boolean deferRestore) {
         if (deferRestore && originalSlot >= 0 && ownsSelection(client)) {
-            restoreBoundary = tickBoundary;
+            restoreDueTick = ticks + 1;
             restorePending = true;
         } else {
             restore(client);
@@ -271,18 +270,11 @@ public final class StunSlamModule extends Module {
     @EventHandler(priority = 160)
     private void onPreTick(PreTickEvent event) {
         ticks++;
-        CombatLabState.tick(ticks);
+        if (restorePending && ticks >= restoreDueTick) {
+            restore(event.client());
+        }
         if (isEnabled() && phase != Phase.IDLE && event.client().player != null && !active(event.client())) {
             reset(event.client());
-        }
-    }
-
-    @EventHandler(priority = 70)
-    private void onTickBoundary(TickBoundaryEvent event) {
-        tickBoundary++;
-        CombatLabState.boundary(tickBoundary);
-        if (restorePending && tickBoundary > restoreBoundary) {
-            restore(Minecraft.getInstance());
         }
     }
 

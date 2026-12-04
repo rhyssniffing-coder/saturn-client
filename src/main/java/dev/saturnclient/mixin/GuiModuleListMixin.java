@@ -3,7 +3,6 @@ package dev.saturnclient.mixin;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.gui.screens.HudEditorScreen;
-import dev.saturnclient.renderer.BlurRenderer;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.hud.HudOrder;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
@@ -49,13 +48,10 @@ public abstract class GuiModuleListMixin {
         var graphics = new GuiGraphicsExtractor(minecraft, guiRenderState,
                 (int) minecraft.mouseHandler.getScaledXPos(window), (int) minecraft.mouseHandler.getScaledYPos(window));
         graphics.nextStratum();
-        BlurRenderer.endGroup(graphics);
         SaturnClient.EVENTS.post(new OverlayRenderEvent(minecraft, graphics));
         for (HudElement hud : HudOrder.ordered(SaturnClient.MODULES.modules())) {
-            BlurRenderer.endGroup(graphics);
             hud.render(minecraft, graphics);
         }
-        BlurRenderer.endGroup(graphics);
         graphics.nextStratum();
     }
 }

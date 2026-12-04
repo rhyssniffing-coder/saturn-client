@@ -17,23 +17,22 @@ import dev.saturnclient.utils.rotation.RotationRaycast;
 import net.minecraft.client.Minecraft;
 
 /**
- * Humanized click timing for beta tests.
+ * Beta clicker with bounded local timing.
  *
- * <p>Delays use a bounded triangular distribution instead of a fixed interval.
- * The module only uses the normal attack action at the aimed entity; it is a
- * local mechanical-mismatch aid and claims no bypass.</p>
+ * <p>Only the normal attack action is used. Delays stay inside the configured
+ * millisecond range; no bypass is claimed.</p>
  */
 public final class ClickerModule extends Module {
     private final MillisecondsSetting minDelay = addSetting(new MillisecondsSetting("Min delay", 80, 20, 500));
     private final MillisecondsSetting maxDelay = addSetting(new MillisecondsSetting("Max delay", 140, 20, 1000));
-    private final IntSetting jitter = addSetting(new IntSetting("Jitter", 25, 0, 200));
+    private final IntSetting jitter = addSetting(new IntSetting("Jitter (ms)", 25, 0, 200));
     private final BooleanSetting requireHold = addSetting(new BooleanSetting("Require hold", true));
     private final BooleanSetting playersOnly = addSetting(new BooleanSetting("Players only", true));
 
     private long nextClick = Long.MAX_VALUE;
 
     public ClickerModule() {
-        super("Clicker", "Humanized click timing using normal attack actions, reducing mechanical mismatches; no bypass claimed.", Category.COMBAT);
+        super("Clicker", "Beta click timing with bounded local delays and normal attack actions; no bypass claimed.", Category.COMBAT);
     }
 
     @Override
@@ -70,7 +69,7 @@ public final class ClickerModule extends Module {
         boolean eligible = entity != null && entity.isAlive()
                 && (!playersOnly.get() || Targets.attackable(client, entity));
         if (eligible && AttackUtils.attack(client, entity)) {
-            CombatLabState.report("Clicker attack", CombatLabState.Phase.ATTACK,
+            CombatLabState.report("Clicker", "Attack", CombatLabState.Phase.ATTACK,
                     entity.getName().getString(), -1, "normal action");
         }
         nextClick = now + ClickTiming.nextDelayNanos(minDelay.get(), maxDelay.get(), jitter.get());

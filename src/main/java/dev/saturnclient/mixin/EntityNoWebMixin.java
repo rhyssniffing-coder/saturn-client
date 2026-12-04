@@ -1,6 +1,8 @@
 package dev.saturnclient.mixin;
 
-import dev.saturnclient.SaturnClient;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+
 import dev.saturnclient.systems.modules.movement.NoWebModule;
 
 import net.minecraft.client.Minecraft;
@@ -9,15 +11,25 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Swaps the slow-block multiplier the local player receives from cobwebs (and,
+ * opt-in, other slow blocks) for a neutral one. The vanilla call still runs, so
+ * its fall-distance reset - the fall-damage save - is preserved.
+ */
 @Mixin(Entity.class)
 public abstract class EntityNoWebMixin {
-    @Inject(method = "makeStuckInBlock", at = @At("HEAD"), cancellable = true)
-    private void saturn$stuck(BlockState state, Vec3 multiplier, CallbackInfo ci) {
-        if ((Object) this != Minecraft.getInstance().player) return;
-        if (SaturnClient.MODULES.get(NoWebModule.class).stuck()) ci.cancel();
+    @WrapMethod(method = "makeStuckInBlock")
+    private void saturn$noWeb(BlockState state, Vec3 multiplier, Operation<Void> original) {
+        if ((Object) this != Minecraft.getInstance().player) {
+            original.call(state, multiplier);
+            return;
+        }
+        Vec3 effective = NoWebModule.effectiveMultiplier(state, multiplier);
+        if (effective == null) {
+            original.call(state, multiplier);
+            return;
+        }
+        original.call(state, effective);
     }
 }

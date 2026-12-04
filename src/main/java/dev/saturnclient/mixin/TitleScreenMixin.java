@@ -82,7 +82,7 @@ public abstract class TitleScreenMixin {
     private void saturn$customClick(MouseButtonEvent event, boolean doubleClick,
                                      CallbackInfoReturnable<Boolean> cir) {
         if (!customMenu()) return;
-        if (CinematicMenuRenderer.clicked(event.x(), event.y(),
+        if (CinematicMenuRenderer.clicked(event,
                 Minecraft.getInstance().getWindow().getGuiScaledWidth(),
                 Minecraft.getInstance().getWindow().getGuiScaledHeight())) {
             cir.setReturnValue(true);

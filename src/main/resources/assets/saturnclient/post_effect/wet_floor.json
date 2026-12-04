@@ -1,0 +1,44 @@
+﻿{
+  "targets": {
+    "wet_floor_out": {}
+  },
+  "passes": [
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "saturnclient:post/wet_floor",
+      "inputs": [
+        { "sampler_name": "In", "target": "minecraft:main" },
+        { "sampler_name": "Depth", "target": "minecraft:main", "use_depth_buffer": true }
+      ],
+      "output": "wet_floor_out",
+      "uniforms": {
+        "SaturnWetFloorInverse": [
+          { "name": "Column0", "type": "vec4", "value": [1,0,0,0] },
+          { "name": "Column1", "type": "vec4", "value": [0,1,0,0] },
+          { "name": "Column2", "type": "vec4", "value": [0,0,1,0] },
+          { "name": "Column3", "type": "vec4", "value": [0,0,0,1] }
+        ],
+        "SaturnWetFloorConfig": [
+          { "name": "Config", "type": "vec4", "value": [0.7,0.6,0.35,0] },
+          { "name": "Camera", "type": "vec4", "value": [0,0,0,0] }
+        ],
+        "SaturnWetFloorTint": [
+          { "name": "Tint", "type": "vec4", "value": [1,1,1,1] }
+        ]
+      }
+    },
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "minecraft:post/blit",
+      "inputs": [
+        { "sampler_name": "In", "target": "wet_floor_out" }
+      ],
+      "output": "minecraft:main",
+      "uniforms": {
+        "BlitConfig": [
+          { "name": "ColorModulate", "type": "vec4", "value": [1,1,1,1] }
+        ]
+      }
+    }
+  ]
+}

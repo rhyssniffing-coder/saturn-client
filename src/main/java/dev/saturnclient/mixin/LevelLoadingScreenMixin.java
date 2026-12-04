@@ -12,7 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelLoadingScreen.class)
 public abstract class LevelLoadingScreenMixin {
-    /** Replace the vanilla panorama/blur with the Saturn Client loading backdrop. */
     @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
             at = @At("HEAD"), cancellable = true)
     private void saturn$backdrop(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick,

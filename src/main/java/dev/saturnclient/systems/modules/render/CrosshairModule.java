@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.renderer.Renderer2D;
@@ -13,6 +14,7 @@ import dev.saturnclient.utils.hud.HudPlacement;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 
 public final class CrosshairModule extends Module {
     private final ColorSetting color = addSetting(new ColorSetting("Color", 0xFFFFFFFF));
@@ -38,9 +40,25 @@ public final class CrosshairModule extends Module {
         super("Crosshair", "Draws a customizable crosshair with color, gap, dot and outline controls.", Category.RENDER);
     }
 
+    /** True only when this module replaces the vanilla crosshair on the next HUD pass. */
+    public static boolean shouldReplaceVanilla(Minecraft client) {
+        CrosshairModule module = SaturnClient.MODULES.get(CrosshairModule.class);
+        return module.canDraw(client) && !debug3DCrosshair(client);
+    }
+
+    private boolean canDraw(Minecraft client) {
+        return isEnabled() && client.player != null && client.level != null && !client.gui.hud.isHidden()
+                && (client.gui.screen() == null || HudPlacement.canDrag(client));
+    }
+
+    /** F3's 3D crosshair is a debug aid and must keep drawing. */
+    private static boolean debug3DCrosshair(Minecraft client) {
+        return client.debugEntries != null
+                && client.debugEntries.isCurrentlyEnabled(DebugScreenEntries.THREE_DIMENSIONAL_CROSSHAIR);
+    }
+
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
-        if (!isEnabled() || client.player == null || client.level == null || client.gui.hud.isHidden()) return;
-        if (client.gui.screen() != null && !HudPlacement.canDrag(client)) return;
+        if (!canDraw(client) || debug3DCrosshair(client)) return;
 
         float scale = HudPlacement.scale(client);
         float centerX = graphics.guiWidth() / scale / 2f;

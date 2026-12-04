@@ -19,19 +19,22 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 /**
- * Debug-only reach and hitbox overlay. Disabled by default and not a combat
- * aid; it only draws local projected information for beta inspection.
+ * Beta debug overlay for reach and hitboxes.
+ *
+ * <p>Reach is a horizontal world-space circle around the local player projected
+ * through the real camera matrix. Debug only; no bypass is claimed.</p>
  */
 public final class CombatDebugModule extends Module {
     private static final int ACCENT = 0xFF62C7FF;
     private static final int MUTED = 0xFF9AA5B1;
+    private static final int CIRCLE_SEGMENTS = 72;
 
     private final BooleanSetting showReach = addSetting(new BooleanSetting("Show reach", true));
     private final BooleanSetting showHitboxes = addSetting(new BooleanSetting("Show hitboxes", true));
     private final IntSetting reach = addSetting(new IntSetting("Reach", 3, 1, 6));
 
     public CombatDebugModule() {
-        super("Combat Debug", "Debug-only reach and hitbox visualization for local beta inspection; no bypass claimed.", Category.COMBAT);
+        super("Combat Debug", "Beta debug overlay: projected reach circle and hitboxes; no bypass claimed.", Category.COMBAT);
     }
 
     private void render(Minecraft client, GuiGraphicsExtractor graphics) {
@@ -43,11 +46,11 @@ public final class CombatDebugModule extends Module {
         float width = graphics.guiWidth();
         float height = graphics.guiHeight();
         try (var renderer = new Renderer2D(graphics)) {
-            renderer.text.draw("Combat Debug - local only", 8, 8, 9, ACCENT);
+            renderer.text.draw("Combat Debug - beta, local only", 8, 8, 9, ACCENT);
             if (showReach.get()) {
-                float radius = Math.min(width, height) * (reach.get() / 16f);
-                ring(renderer, width / 2f, height / 2f, radius, ACCENT);
-                renderer.text.draw("Reach " + reach.get() + "m", width / 2f + 6, height / 2f + 6, 8, MUTED);
+                reachCircle(renderer, client.player.position(), camera.position(), matrix,
+                        width, height, reach.get(), ACCENT);
+                renderer.text.draw("Reach " + reach.get() + "m", 8, 20, 8, MUTED);
             }
             if (showHitboxes.get()) {
                 for (Player player : client.level.players()) {
@@ -74,23 +77,66 @@ public final class CombatDebugModule extends Module {
         for (double x : new double[]{box.minX, box.maxX}) {
             for (double y : new double[]{box.minY, box.maxY}) {
                 for (double z : new double[]{box.minZ, box.maxZ}) {
-                    var point = new Vector4f((float) (x - origin.x), (float) (y - origin.y),
-                            (float) (z - origin.z), 1);
-                    matrix.transform(point);
-                    if (point.w <= 0.001f || !point.isFinite()) {
+                    var projected = project(new Vec3(x, y, z), origin, matrix, width, height);
+                    if (projected == null) {
                         continue;
                     }
-                    float screenX = (point.x / point.w + 1f) * width * 0.5f;
-                    float screenY = (1f - point.y / point.w) * height * 0.5f;
-                    minX = Math.min(minX, screenX);
-                    minY = Math.min(minY, screenY);
-                    maxX = Math.max(maxX, screenX);
-                    maxY = Math.max(maxY, screenY);
+                    minX = Math.min(minX, projected[0]);
+                    minY = Math.min(minY, projected[1]);
+                    maxX = Math.max(maxX, projected[0]);
+                    maxY = Math.max(maxY, projected[1]);
                     any = true;
                 }
             }
         }
         return any ? new float[]{minX, minY, maxX, maxY} : null;
+    }
+
+    private static void reachCircle(Renderer2D renderer, Vec3 center, Vec3 origin, Matrix4f matrix,
+                                    float width, float height, double radius, int color) {
+        float[] previous = null;
+        for (int index = 0; index <= CIRCLE_SEGMENTS; index++) {
+            double angle = index * Math.PI * 2 / CIRCLE_SEGMENTS;
+            var point = center.add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            var projected = project(point, origin, matrix, width, height);
+            if (projected == null || farOutside(projected, width, height)) {
+                previous = null;
+                continue;
+            }
+            if (previous != null) {
+                line(renderer, previous[0], previous[1], projected[0], projected[1], color);
+            }
+            previous = projected;
+        }
+    }
+
+    private static float[] project(Vec3 world, Vec3 origin, Matrix4f matrix, float width, float height) {
+        var point = new Vector4f((float) (world.x - origin.x), (float) (world.y - origin.y),
+                (float) (world.z - origin.z), 1);
+        matrix.transform(point);
+        if (point.w <= 0.001f || !point.isFinite()) {
+            return null;
+        }
+        float screenX = (point.x / point.w + 1f) * width * 0.5f;
+        float screenY = (1f - point.y / point.w) * height * 0.5f;
+        return Float.isFinite(screenX + screenY) ? new float[]{screenX, screenY} : null;
+    }
+
+    private static boolean farOutside(float[] point, float width, float height) {
+        return Math.abs(point[0]) > width * 4 || Math.abs(point[1]) > height * 4;
+    }
+
+    private static void line(Renderer2D renderer, float startX, float startY, float endX, float endY, int color) {
+        float dx = endX - startX;
+        float dy = endY - startY;
+        int steps = (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
+        if (steps < 1 || steps > 256) {
+            return;
+        }
+        for (int index = 0; index <= steps; index++) {
+            float fraction = (float) index / steps;
+            renderer.fill(startX + dx * fraction, startY + dy * fraction, 1.5f, 1.5f, color);
+        }
     }
 
     private static void outline(Renderer2D renderer, float[] b, int color) {
@@ -105,16 +151,6 @@ public final class CombatDebugModule extends Module {
         renderer.fill(left, bottom - 1, right - left, 1, color);
         renderer.fill(left, top, 1, bottom - top, color);
         renderer.fill(right - 1, top, 1, bottom - top, color);
-    }
-
-    private static void ring(Renderer2D renderer, float centerX, float centerY, float radius, int color) {
-        int segments = 72;
-        for (int index = 0; index < segments; index++) {
-            double angle = index * Math.PI * 2 / segments;
-            float x = centerX + (float) Math.cos(angle) * radius;
-            float y = centerY + (float) Math.sin(angle) * radius;
-            renderer.fill(x - 1, y - 1, 2, 2, color);
-        }
     }
 
     @EventHandler(priority = 40)

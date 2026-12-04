@@ -1,9 +1,7 @@
 package dev.saturnclient.audio;
 
-import dev.saturnclient.renderer.FramePack;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
 
-import javazoom.jl.decoder.Decoder;
 import javazoom.jl.decoder.JavaLayerException;
 import javazoom.jl.player.AudioDeviceBase;
 import javazoom.jl.player.advanced.AdvancedPlayer;
@@ -24,11 +22,10 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
 
-/** Pure-Java menu audio: optional explicit soundtrack, scheduled thunder, and bus soundscape. */
+/** Menu audio without bus/frame-pack dependencies. */
 public final class MenuAudioManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(MenuAudioManager.class);
     private static final int SAMPLE_RATE = 44100;
-
     private static MenuAudioManager active;
 
     private final CinematicMenuModule module;
@@ -70,14 +67,8 @@ public final class MenuAudioManager {
     private void playMusic() {
         while (running) {
             InputStream stream;
-            try {
-                stream = openMusic();
-            } catch (IOException unreadable) {
-                LOGGER.warn("Could not read cinematic menu music", unreadable);
-                return;
-            }
+            try { stream = openMusic(); } catch (IOException e) { LOGGER.warn("Could not read menu music", e); return; }
             if (stream == null) return;
-            LOGGER.info("Starting cinematic menu music");
             ScaledAudioDevice device = new ScaledAudioDevice(module);
             AdvancedPlayer player = null;
             try (stream) {
@@ -86,7 +77,7 @@ public final class MenuAudioManager {
                 musicDevice = device;
                 player.play();
             } catch (IOException | JavaLayerException playback) {
-                LOGGER.warn("Cinematic menu music stopped", playback);
+                LOGGER.warn("Menu music stopped", playback);
             } finally {
                 if (player != null) player.close();
                 device.close();
@@ -97,21 +88,11 @@ public final class MenuAudioManager {
         }
     }
 
-    /**
-     * Music is opt-in and never auto-detected. A future song must be named
-     * explicitly and the Music setting turned on before anything is played.
-     */
     private InputStream openMusic() throws IOException {
         if (!module.musicEnabled()) return null;
-        Path pack = FramePack.resolvePack(module.framePackFolder());
-        List<Path> candidates = List.of(
-                pack.resolve("menu.mp3"),
-                pack.resolve("menu_music.mp3"));
-        for (Path path : candidates) {
-            if (Files.isRegularFile(path)) {
-                LOGGER.info("Cinematic menu music: {}", path);
-                return Files.newInputStream(path);
-            }
+        Path base = net.minecraft.client.Minecraft.getInstance().gameDirectory.toPath().resolve("Saturn Client").resolve("menu");
+        for (Path path : List.of(base.resolve("menu.mp3"), base.resolve("menu_music.mp3"))) {
+            if (Files.isRegularFile(path)) return Files.newInputStream(path);
         }
         return null;
     }
@@ -128,18 +109,9 @@ public final class MenuAudioManager {
             return;
         }
         weatherLine = line;
-
         byte[] output = new byte[4096 * 4];
         int frames = output.length / 4;
-        float low = 0;
-        float rumble = 0;
-        float thunder = 0;
-        float lastPulse = 0;
-        float enginePhase = 0;
-        float footPhase = 0;
-        float door = 0;
-        float lastBusProgress = 0;
-
+        float low = 0, rumble = 0, thunder = 0, lastPulse = 0;
         try {
             while (running) {
                 float ambientGain = module.audioEnabled() ? module.ambientVolume() / 100f : 0;
@@ -147,45 +119,13 @@ public final class MenuAudioManager {
                     float white = random.nextFloat() * 2 - 1;
                     low = low * 0.997f + white * 0.003f;
                     rumble = rumble * 0.998f + white * 0.002f;
-
                     float pulse = module.thunderPulse();
                     if (pulse > lastPulse + 0.25f) thunder = 1;
                     lastPulse = pulse;
                     thunder *= 0.9996f;
-
-                    float busProgress = module.busProgress();
-                    if (busProgress < lastBusProgress - 0.5f) lastBusProgress = 0;
-                    if (lastBusProgress < 0.34f && busProgress >= 0.34f) door = 1;
-                    if (lastBusProgress < 0.58f && busProgress >= 0.58f) door = 0.7f;
-                    lastBusProgress = busProgress;
-                    door *= 0.9997f;
-
-                    float busGain = module.engineVolume() / 100f;
-                    float engine = module.engineLoad();
-                    enginePhase += (42 + engine * 38) * (float) (Math.PI * 2 / SAMPLE_RATE);
-                    float engineWave = (float) Math.sin(enginePhase) * 0.6f
-                            + (float) Math.sin(enginePhase * 0.5f) * 0.3f + white * 0.1f;
-                    float engineSample = module.engineEnabled() ? engineWave * engine * busGain * 0.32f : 0;
-
-                    float walking = busProgress > 0.40f && busProgress < 0.66f ? 1 : 0;
-                    float footSample = 0;
-                    if (walking > 0 && module.footstepEnabled()) {
-                        footPhase += 3.2f * (float) (Math.PI * 2 / SAMPLE_RATE);
-                        float beat = (footPhase / (float) (Math.PI * 2)) % 1f;
-                        float foot = (float) Math.exp(-beat * 10);
-                        footSample = ((float) Math.sin(enginePhase * 2.5f) * 0.6f + white * 0.4f)
-                                * foot * busGain * 0.06f;
-                    } else {
-                        footPhase = 0;
-                    }
-                    float doorSample = module.doorEnabled() ? white * door * busGain * 0.05f : 0;
+                    float boom = module.thunderEnabled() ? (rumble * 2f + low * thunder * 0.45f) * thunder * (module.thunderVolume() / 100f * 0.85f) : 0;
                     float rainSample = module.rainAudioEnabled() ? white * 0.035f : 0;
-
-                    float thunderGain = module.thunderVolume() / 100f * 0.85f;
-                    float boom = module.thunderEnabled()
-                            ? (rumble * 2f + low * thunder * 0.45f) * thunder * thunderGain : 0;
-                    float sample = Math.clamp((boom + engineSample + doorSample + footSample + rainSample) * ambientGain, -1, 1);
-
+                    float sample = Math.clamp((boom + rainSample) * ambientGain, -1, 1);
                     int value = Math.round(sample * Short.MAX_VALUE);
                     int index = i * 4;
                     output[index] = (byte) value;
@@ -214,42 +154,27 @@ public final class MenuAudioManager {
         if (weatherThread != null) weatherThread.interrupt();
     }
 
-    /** Applies the live music-volume setting to decoded MP3 samples before playback. */
     private static final class ScaledAudioDevice extends AudioDeviceBase {
         private final CinematicMenuModule module;
         private SourceDataLine line;
         private byte[] output = new byte[0];
-
-        private ScaledAudioDevice(CinematicMenuModule module) {
-            this.module = module;
-        }
-
-        @Override
-        protected void openImpl() {
-            // JLayer calls this before decoding the first frame, so the decoder
-            // still reports 0 Hz / 0 channels. Open the line on the first write.
-        }
-
+        private ScaledAudioDevice(CinematicMenuModule module) { this.module = module; }
+        @Override protected void openImpl() { }
         private void openLine() throws JavaLayerException {
-            Decoder decoder = getDecoder();
+            var decoder = getDecoder();
             int frequency = decoder.getOutputFrequency();
             int channels = decoder.getOutputChannels();
             if (frequency <= 0 || channels <= 0) return;
             AudioFormat format = new AudioFormat(frequency, 16, channels, true, false);
-            DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
             try {
-                line = (SourceDataLine) AudioSystem.getLine(info);
+                line = (SourceDataLine) AudioSystem.getLine(new DataLine.Info(SourceDataLine.class, format));
                 line.open(format);
                 line.start();
-                LOGGER.info("Menu music line opened: {} Hz, {} channel(s)", frequency, channels);
             } catch (LineUnavailableException | IllegalArgumentException unavailable) {
-                LOGGER.warn("Could not open menu music line", unavailable);
                 throw new JavaLayerException("Could not open menu music line", unavailable);
             }
         }
-
-        @Override
-        protected void writeImpl(short[] buffer, int offset, int length) throws JavaLayerException {
+        @Override protected void writeImpl(short[] buffer, int offset, int length) throws JavaLayerException {
             if (line == null) openLine();
             if (line == null) return;
             int bytes = length * 2;
@@ -263,23 +188,8 @@ public final class MenuAudioManager {
             }
             line.write(output, 0, bytes);
         }
-
-        @Override
-        protected void closeImpl() {
-            if (line == null) return;
-            line.stop();
-            line.close();
-            line = null;
-        }
-
-        @Override
-        protected void flushImpl() {
-            if (line != null) line.flush();
-        }
-
-        @Override
-        public int getPosition() {
-            return line == null ? 0 : line.getFramePosition();
-        }
+        @Override protected void closeImpl() { if (line != null) { line.stop(); line.close(); line = null; } }
+        @Override protected void flushImpl() { if (line != null) line.flush(); }
+        @Override public int getPosition() { return line == null ? 0 : line.getFramePosition(); }
     }
 }

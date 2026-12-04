@@ -15,6 +15,7 @@ import dev.saturnclient.utils.rotation.RotationUtils;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
 public final class AimbotModule extends Module {
@@ -24,6 +25,7 @@ public final class AimbotModule extends Module {
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final PercentSetting aimInset = addSetting(new PercentSetting("Aim inset", 25));
     private final ModeSetting aimMode = addSetting(new ModeSetting("Aim mode", "Multipoint", "Multipoint", "Head"));
+    private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
 
     public AimbotModule() {
         super("AimBot", "Rotates toward valid targets using the configured target selection, angle limits, and smoothing.", Category.COMBAT);
@@ -46,6 +48,7 @@ public final class AimbotModule extends Module {
 
     private Player target(Minecraft client) {
         if (!Gameplay.canAct(client)) return null;
+        if (weaponOnly.get() && !isWeapon(client)) return null;
         var player = client.player;
         var eyes = player.getEyePosition();
         double maxDistance = range.get() * range.get();
@@ -55,6 +58,15 @@ public final class AimbotModule extends Module {
             return eyes.distanceToSqr(point) >= 1.0e-8 && Math.abs(RotationUtils.yawDifference(
                     player.getYRot(), RotationUtils.lookAt(eyes, point).yaw())) <= fov.get() / 2f;
         }, target -> TargetFinder.hitboxDistanceSqr(eyes, target));
+    }
+
+    private static boolean isWeapon(Minecraft client) {
+        var stack = client.player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (stack.isEmpty()) return false;
+        var item = stack.getItem();
+        var name = item.getDescriptionId().toLowerCase();
+        return name.contains("sword") || name.contains("axe") || name.contains("mace")
+                || name.contains("spear") || name.contains("trident");
     }
 
     private Vec3 aimPoint(Player target, Vec3 eyes) {

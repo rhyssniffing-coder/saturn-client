@@ -56,4 +56,33 @@ public final class CapeModule extends Module {
         state.skin = new PlayerSkin(skin.body(), cape, elytra, skin.model(), skin.secure());
         state.showCape = true;
     }
+
+    private ClientAsset.Texture currentCape() {
+        return mode.get().equals("Saturn Client") ? CapeTexture.texture(ThemeColors.theme())
+                : mode.get().equals("Bojack") ? CapeTexture.clip("bojack", CLIP_COLUMNS, CLIP_FRAMES, CLIP_FRAME_NANOS)
+                : CapeTexture.image(mode.get().toLowerCase(Locale.ROOT).replace(' ', '_'));
+    }
+
+    public Identifier previewTexture() {
+        return currentCape().texturePath();
+    }
+
+    public String capeName() {
+        return mode.get();
+    }
+
+    public void cycleCosmetic() {
+        if (!isEnabled()) {
+            setEnabled(true);
+            return;
+        }
+        var choices = mode.choices();
+        int index = choices.indexOf(mode.get());
+        if (index < 0 || index >= choices.size() - 1) {
+            mode.selectChoice(choices.getFirst());
+            setEnabled(false);
+        } else {
+            mode.selectChoice(choices.get(index + 1));
+        }
+    }
 }

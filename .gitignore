@@ -32,3 +32,5 @@ __pycache__/
 .ssh/
 CLAUDE.md
 Grim-2.0/
+
+src/main/java/dev/saturnclient.zip

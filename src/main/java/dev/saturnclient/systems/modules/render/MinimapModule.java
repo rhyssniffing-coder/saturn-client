@@ -26,11 +26,13 @@ import java.util.Map;
 import java.util.Set;
 
 public final class MinimapModule extends Module implements PlacedHudElement {
-    private static final int SAMPLE_RADIUS = 64;
-    private static final int SAMPLE_SIZE = SAMPLE_RADIUS * 2 + 1;
+    private static final int UNKNOWN_COLOR = 0xFF151515;
+    private static final int FOG_COLOR = 0xCC080808;
+    private static final int CHUNKS_PER_TICK = 8;
+    private static final int CHUNKS_PER_FRAME = 2;
 
-    private final IntSetting mapSize = addSetting(new IntSetting("Size", 120, 80, 220));
-    private final IntSetting zoom = addSetting(new IntSetting("Zoom", 2, 1, 4));
+    private final IntSetting mapSize = addSetting(new IntSetting("Size", 96, 80, 160));
+    private final IntSetting zoom = addSetting(new IntSetting("Zoom", 1, 1, 4));
     private final BooleanSetting northIndicator = addSetting(new BooleanSetting("North indicator", true));
     private final BooleanSetting chunkMemory = addSetting(new BooleanSetting("Chunk memory", true));
     private final BooleanSetting fogOfWar = addSetting(new BooleanSetting("Fog of war", true));
@@ -39,11 +41,12 @@ public final class MinimapModule extends Module implements PlacedHudElement {
 
     private final Map<Long, int[]> chunkCache = new HashMap<>();
     private final Set<Long> visitedChunks = new HashSet<>();
+    private final BlockPos.MutableBlockPos samplePos = new BlockPos.MutableBlockPos();
     private String levelKey = "";
     private int scanIndex;
 
     public MinimapModule() {
-        super("Minimap", "Shows a local minimap with north indicator, chunk memory and fog of war.", Category.RENDER);
+        super("Minimap", "Shows a cached local minimap with north indicator, chunk memory and fog of war.", Category.RENDER);
     }
 
     @Override
@@ -56,7 +59,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             return;
         }
 
-        updateCache(client);
+        if (isEnabled()) refreshCache(client, CHUNKS_PER_FRAME);
 
         float scale = placement.renderScale(client);
         float size = mapSize.get();
@@ -78,7 +81,14 @@ public final class MinimapModule extends Module implements PlacedHudElement {
         }
     }
 
-    private void updateCache(Minecraft client) {
+    @Override
+    public void tick(Minecraft client) {
+        if (!isEnabled() || client.player == null || client.level == null || client.gui.hud.isHidden()) return;
+        refreshCache(client, CHUNKS_PER_TICK);
+    }
+
+    /** Samples a bounded slice of the view; rendering only reads cached colours. */
+    private void refreshCache(Minecraft client, int budget) {
         Level level = client.level;
         String key = level.dimension().identifier().toString();
         if (!key.equals(levelKey)) {
@@ -87,31 +97,23 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             visitedChunks.clear();
             scanIndex = 0;
         }
+        if (budget <= 0) return;
 
         BlockPos center = client.player.blockPosition();
         int centerChunkX = center.getX() >> 4;
         int centerChunkZ = center.getZ() >> 4;
         int viewChunks = Math.max(2, (int) Math.ceil((mapSize.get() / 2f * zoom.get()) / 16f)) + 1;
-        for (int dx = -viewChunks; dx <= viewChunks; dx++) {
-            for (int dz = -viewChunks; dz <= viewChunks; dz++) {
-                int cx = centerChunkX + dx;
-                int cz = centerChunkZ + dz;
-                visitedChunks.add(chunkKey(cx, cz));
-                if (chunkMemory.get() || !fogOfWar.get() || isNear(centerChunkX, centerChunkZ, cx, cz, viewChunks)) {
-                    updateChunk(level, cx, cz);
-                }
-            }
-        }
+        int diameter = viewChunks * 2 + 1;
 
-        // Incremental refresh for visible chunks to keep cost bounded.
-        int updates = 2;
-        for (int i = 0; i < updates; i++) {
-            int total = (viewChunks * 2 + 1) * (viewChunks * 2 + 1);
-            int idx = scanIndex++ % Math.max(1, total);
-            int row = idx / (viewChunks * 2 + 1) - viewChunks;
-            int col = idx % (viewChunks * 2 + 1) - viewChunks;
+        updateChunk(level, centerChunkX, centerChunkZ);
+        for (int i = 1; i < budget; i++) {
+            int idx = Math.floorMod(scanIndex++, diameter * diameter);
+            int row = idx / diameter - viewChunks;
+            int col = idx % diameter - viewChunks;
             updateChunk(level, centerChunkX + col, centerChunkZ + row);
         }
+
+        if (!chunkMemory.get()) prune(centerChunkX, centerChunkZ, viewChunks);
     }
 
     private void updateChunk(Level level, int chunkX, int chunkZ) {
@@ -120,6 +122,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             if (!chunkMemory.get()) chunkCache.remove(key);
             return;
         }
+        visitedChunks.add(key);
         int[] colors = chunkCache.computeIfAbsent(key, ignored -> new int[256]);
         int baseX = chunkX << 4;
         int baseZ = chunkZ << 4;
@@ -132,8 +135,8 @@ public final class MinimapModule extends Module implements PlacedHudElement {
 
     private int sampleColor(Level level, int x, int z) {
         int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-        BlockPos pos = new BlockPos(x, Math.max(level.dimensionType().minY(), y), z);
-        BlockState state = level.getBlockState(pos);
+        samplePos.set(x, Math.max(level.dimensionType().minY(), y), z);
+        BlockState state = level.getBlockState(samplePos);
         if (state.isAir()) return 0xFF101010;
         if (!state.getFluidState().isEmpty()) return 0xFF355FAF;
 
@@ -156,28 +159,19 @@ public final class MinimapModule extends Module implements PlacedHudElement {
         int centerX = playerPos.getX();
         int centerZ = playerPos.getZ();
         int half = Math.round(center);
-        int fogColor = 0xCC080808;
+        boolean fog = fogOfWar.get();
 
         for (int py = 0; py < half * 2; py++) {
             for (int px = 0; px < half * 2; px++) {
                 int worldX = centerX + Math.round((px - center) * zoomValue);
                 int worldZ = centerZ + Math.round((py - center) * zoomValue);
-                int chunkX = worldX >> 4;
-                int chunkZ = worldZ >> 4;
-                long ck = chunkKey(chunkX, chunkZ);
-                boolean visited = visitedChunks.contains(ck);
-                if (fogOfWar.get() && !visited) {
-                    renderer.fill(x + px, y + py, 1, 1, fogColor);
-                    continue;
-                }
-                int[] chunk = chunkCache.get(ck);
-                int color = 0xFF151515;
-                if (chunk != null) {
-                    int lx = worldX & 15;
-                    int lz = worldZ & 15;
-                    color = chunk[lz * 16 + lx];
-                } else if (!visited) {
-                    color = fogColor;
+                long ck = chunkKey(worldX >> 4, worldZ >> 4);
+                int color = UNKNOWN_COLOR;
+                if (fog && !visitedChunks.contains(ck)) {
+                    color = FOG_COLOR;
+                } else {
+                    int[] chunk = chunkCache.get(ck);
+                    if (chunk != null) color = chunk[(worldZ & 15) * 16 + (worldX & 15)];
                 }
                 renderer.fill(x + px, y + py, 1, 1, color);
             }
@@ -206,12 +200,25 @@ public final class MinimapModule extends Module implements PlacedHudElement {
         renderer.fill(fx - 2, fy - 2, 4, 4, 0xFFFFFFFF);
     }
 
+    private void prune(int centerChunkX, int centerChunkZ, int range) {
+        chunkCache.keySet().removeIf(key -> !isNear(centerChunkX, centerChunkZ, chunkX(key), chunkZ(key), range));
+        visitedChunks.removeIf(key -> !isNear(centerChunkX, centerChunkZ, chunkX(key), chunkZ(key), range));
+    }
+
     private static boolean isNear(int cx, int cz, int x, int z, int range) {
         return Math.abs(cx - x) <= range && Math.abs(cz - z) <= range;
     }
 
     private static long chunkKey(int x, int z) {
         return ((long) x << 32) | (z & 0xFFFFFFFFL);
+    }
+
+    private static int chunkX(long key) {
+        return (int) (key >> 32);
+    }
+
+    private static int chunkZ(long key) {
+        return (int) key;
     }
 
     @Override

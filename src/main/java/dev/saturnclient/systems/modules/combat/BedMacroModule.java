@@ -3,7 +3,6 @@ package dev.saturnclient.systems.modules.combat;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
-import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.MillisecondsSetting;
@@ -18,6 +17,7 @@ import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
+import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
 import dev.saturnclient.utils.rotation.RotationUtils;
 
@@ -74,18 +74,17 @@ public final class BedMacroModule extends Module {
     private int originalSlot = -1;
     private int bedSlot = -1;
     private long ticks;
-    private long tickBoundary;
     private long switchTick;
     private long breakAtTick;
     private long breakDeadline;
     private long nextStartTick;
-    private long restoreBoundary = -1;
+    private long restoreDueTick = -1;
     private Direction breakingDirection;
     private boolean breaking;
     private boolean restorePending;
 
     public BedMacroModule() {
-        super("Bed Macro", "Places and breaks a bed with anti-suicide checks and tick separation, reducing mechanical mismatches; no bypass claimed.", Category.COMBAT);
+        super("Bed Macro", "Beta bed chain with anti-suicide checks and local tick separation; no bypass claimed.", Category.COMBAT);
     }
 
     @Override
@@ -154,7 +153,7 @@ public final class BedMacroModule extends Module {
         phase = Phase.PLACE;
         switchTick = -1;
         SaturnClient.TARGETS.report(target);
-        CombatLabState.report("Bed plan", CombatLabState.Phase.SEARCH,
+        CombatLabState.report("BedMacro", "Plan", CombatLabState.Phase.SEARCH,
                 target.getName().getString(), originalSlot, "owned");
         requestAim(client, plan.aim());
     }
@@ -170,7 +169,7 @@ public final class BedMacroModule extends Module {
                 continue;
             }
             var point = AttackUtils.aimPoint(enemy, eyes, false, 0);
-            if (!CombatCone.contains(eyes, player.getYRot(), point, fov.get())) {
+            if (!CombatCone.contains(new Rotation(player.getYRot(), player.getXRot()), eyes, point, fov.get())) {
                 continue;
             }
             var feet = BlockPos.containing(enemy.position());
@@ -253,8 +252,12 @@ public final class BedMacroModule extends Module {
         int count = stack.getCount();
         var animation = stack.getInteractAnimation();
         var result = client.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-        if (result instanceof InteractionResult.Success success
-                && success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
+        if (!(result instanceof InteractionResult.Success success)) {
+            // Nothing was consumed, so the bed chain did not start.
+            reset(client, true);
+            return;
+        }
+        if (success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
             player.swing(InteractionHand.MAIN_HAND, animation, false);
             if (!stack.isEmpty() && (stack.getCount() != count || player.hasInfiniteMaterials())) {
                 player.itemUsed(InteractionHand.MAIN_HAND);
@@ -263,10 +266,10 @@ public final class BedMacroModule extends Module {
         phase = Phase.BREAK;
         breaking = false;
         breakAtTick = timing.get().equals("Same tick") ? ticks : ticks + 1;
-        restoreBoundary = tickBoundary;
+        restoreDueTick = ticks + 1;
         restorePending = true;
-        CombatLabState.report("Bed placed", CombatLabState.Phase.PLACE,
-                target == null ? "-" : target.getName().getString(), bedSlot, "deferred");
+        CombatLabState.report("BedMacro", "Bed placed", CombatLabState.Phase.PLACE,
+                target == null ? "-" : target.getName().getString(), bedSlot, "next tick");
     }
 
     private void breakBed(Minecraft client) {
@@ -296,8 +299,8 @@ public final class BedMacroModule extends Module {
             breakingDirection = hit.getDirection();
             breaking = true;
             breakDeadline = ticks + 12;
-            CombatLabState.report("Bed break", CombatLabState.Phase.BREAK,
-                    target == null ? "-" : target.getName().getString(), bedSlot, "deferred");
+            CombatLabState.report("BedMacro", "Bed break", CombatLabState.Phase.BREAK,
+                    target == null ? "-" : target.getName().getString(), bedSlot, "pending");
             return;
         }
         if (ticks >= breakDeadline || !(client.level.getBlockState(plan.position()).getBlock() instanceof BedBlock)) {
@@ -368,13 +371,14 @@ public final class BedMacroModule extends Module {
         if (client.player != null && client.level != null && SlotSelection.owns(this, client.player.getInventory())) {
             SlotSelection.complete(this, originalSlot);
             SlotSelection.syncCarriedItem(client);
-            CombatLabState.report("Slot restored", CombatLabState.Phase.RESTORE, "-", originalSlot, "free");
+            CombatLabState.report("BedMacro", "Slot restored", CombatLabState.Phase.RESTORE,
+                    "-", originalSlot, "free");
         }
         swappedPlayer = null;
         originalSlot = -1;
         bedSlot = -1;
         restorePending = false;
-        restoreBoundary = -1;
+        restoreDueTick = -1;
         stopBreaking();
     }
 
@@ -384,7 +388,7 @@ public final class BedMacroModule extends Module {
 
     private void reset(Minecraft client, boolean deferRestore) {
         if (deferRestore && originalSlot >= 0 && ownsSelection(client)) {
-            restoreBoundary = tickBoundary;
+            restoreDueTick = ticks + 1;
             restorePending = true;
         } else {
             restore(client);
@@ -424,18 +428,11 @@ public final class BedMacroModule extends Module {
     @EventHandler(priority = 160)
     private void onPreTick(PreTickEvent event) {
         ticks++;
-        CombatLabState.tick(ticks);
+        if (restorePending && ticks >= restoreDueTick) {
+            restore(event.client());
+        }
         if (isEnabled() && phase != Phase.IDLE && event.client().player != null && !active(event.client())) {
             reset(event.client());
-        }
-    }
-
-    @EventHandler(priority = 70)
-    private void onTickBoundary(TickBoundaryEvent event) {
-        tickBoundary++;
-        CombatLabState.boundary(tickBoundary);
-        if (restorePending && tickBoundary > restoreBoundary) {
-            restore(Minecraft.getInstance());
         }
     }
 }

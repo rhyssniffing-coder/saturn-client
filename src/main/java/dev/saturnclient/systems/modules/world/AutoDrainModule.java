@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.block.state.BlockState;
 
 public final class AutoDrainModule extends Module {
     private final BooleanSetting ignoreSelf = addSetting(new BooleanSetting("Ignore self", true));
@@ -187,9 +188,18 @@ public final class AutoDrainModule extends Module {
         if (!fluid.isSource() || (!fluid.is(FluidTags.WATER) && !fluid.is(FluidTags.LAVA))) {
             return false;
         }
-        return item == Items.BUCKET ? state.getBlock() instanceof BucketPickup
-                : state.getBlock() instanceof LiquidBlock && state.canBeReplaced();
+        if (item == Items.COBWEB) {
+            // Cobweb placement: need a solid block to attach to
+            if (!blockSupport.get()) return true;
+            BlockPos supportPos = pos.above();
+            BlockState supportState = client.level.getBlockState(supportPos);
+            if (supportState.isFaceSturdy(client.level, supportPos, Direction.DOWN)) return true;
+            return false;
+        }
+        return state.getBlock() instanceof BucketPickup;
     }
+
+    private final BooleanSetting blockSupport = addSetting(new BooleanSetting("Block support", true));
 
     private boolean validTarget(Minecraft client, Target target) {
         return validLiquid(client, target.position(), target.item()) && visible(client, target);

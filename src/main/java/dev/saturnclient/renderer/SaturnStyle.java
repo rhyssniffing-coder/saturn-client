@@ -139,13 +139,23 @@ public final class SaturnStyle {
         return color;
     }
 
-    /** Draws a small Saturn mark: themed core, gold ring, and a thin orbit line. */
+    /** Draws a small Saturn mark: themed core, gold ring, and a spinning orbit line. */
     public static void orbit(Renderer2D renderer, float centerX, float centerY, float radius) {
+        float t = (System.currentTimeMillis() % 3600_000L) / 1000f;
+        float angle = t * 1.8f;
+        float cos = (float) Math.cos(angle);
+        float sin = (float) Math.sin(angle);
+        float tilt = 0.28f;
+        float rx = radius * 1.25f;
+        float ry = radius * 0.34f;
+        float x1 = centerX - cos * rx - sin * ry * tilt;
+        float y1 = centerY - sin * rx + cos * ry;
+        float x2 = centerX + cos * rx + sin * ry * tilt;
+        float y2 = centerY + sin * rx - cos * ry;
         renderer.sdf.circle(centerX, centerY, radius, alpha(ring(), 0x55));
         renderer.sdf.circle(centerX, centerY, radius * 0.62f, panelInset());
         renderer.sdf.circle(centerX, centerY, radius * 0.26f, ring());
-        renderer.sdf.roundLine(centerX - radius * 1.25f, centerY + radius * 0.34f,
-                centerX + radius * 1.25f, centerY - radius * 0.34f, Math.max(1, radius * 0.12f), ring());
+        renderer.sdf.roundLine(x1, y1, x2, y2, Math.max(1, radius * 0.12f), ring());
     }
 
     private SaturnStyle() {

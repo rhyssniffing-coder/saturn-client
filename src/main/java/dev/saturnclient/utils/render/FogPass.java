@@ -3,6 +3,8 @@ package dev.saturnclient.utils.render;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.render.AmbienceModule;
+import dev.saturnclient.systems.modules.render.AnimeSkyModule;
+import dev.saturnclient.systems.modules.render.WetFloorModule;
 import dev.saturnclient.systems.modules.render.FogModule;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
@@ -27,6 +29,8 @@ import java.util.Set;
 public final class FogPass {
     private static final Identifier CHAIN = SaturnClient.id("accent_fog");
     private static final Identifier AMBIENCE = SaturnClient.id("ambience");
+    private static final Identifier ANIME_SKY = SaturnClient.id("anime_sky");
+    private static final Identifier WET_FLOOR = SaturnClient.id("wet_floor");
     private static CameraRenderState camera;
     private static final Matrix4f projection = new Matrix4f();
     private static CrossFrameResourcePool pool;
@@ -55,7 +59,7 @@ public final class FogPass {
     public static boolean deferCustomGeometry(FeatureRenderDispatcher.PreparedFrame frame, FeatureRenderPhase<?> phase,
                                               FeatureFrameContext context) {
         if (camera == null || pool == null || !PostProcessingModule.active()
-                || !wantsAmbience() && !SaturnClient.MODULES.get(FogModule.class).rendering()) return false;
+                || !wantsAmbience() && !wantsAnimeSky() && !wantsWetFloor() && !SaturnClient.MODULES.get(FogModule.class).rendering()) return false;
         if (deferredFrame != frame) {
             deferredPhases.clear();
         }
@@ -103,7 +107,22 @@ public final class FogPass {
         return chain != null && SaturnClient.MODULES.get(AmbienceModule.class).configure(chain, camera, projection, false) ? chain : null;
     }
 
+    public static boolean wantsAnimeSky() {
+        return camera != null && pool != null && PostProcessingModule.active()
+                && SaturnClient.MODULES.get(AnimeSkyModule.class).rendering();
+    }
+
+    public static PostChain animeSky() {
+        if (camera == null || pool == null) return null;
+        var chain = Minecraft.getInstance().getShaderManager().getPostChain(ANIME_SKY, Set.of(PostChain.MAIN_TARGET_ID));
+        return chain != null && SaturnClient.MODULES.get(AnimeSkyModule.class).configure(chain, camera, projection) ? chain : null;
+    }
+
     public static void applyAmbience(PostChain chain, RenderTarget target) {
+        process(chain, target);
+    }
+
+    public static void applyAnimeSky(PostChain chain, RenderTarget target) {
         process(chain, target);
     }
 
@@ -115,5 +134,20 @@ public final class FogPass {
         } finally {
             RenderSystem.setProjectionMatrix(previousProjection, previousType);
         }
+    }
+
+    public static boolean wantsWetFloor() {
+        return camera != null && pool != null && PostProcessingModule.active()
+                && SaturnClient.MODULES.get(WetFloorModule.class).rendering();
+    }
+
+    public static PostChain wetFloor() {
+        if (camera == null || pool == null) return null;
+        var chain = Minecraft.getInstance().getShaderManager().getPostChain(WET_FLOOR, Set.of(PostChain.MAIN_TARGET_ID));
+        return chain != null && SaturnClient.MODULES.get(WetFloorModule.class).configure(chain, camera, projection) ? chain : null;
+    }
+
+    public static void applyWetFloor(PostChain chain, RenderTarget target) {
+        process(chain, target);
     }
 }

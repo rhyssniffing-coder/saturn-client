@@ -19,35 +19,21 @@ import net.minecraft.world.entity.player.Player;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Set;
-
 /**
- * Local-only client user tags. Presence relay is intentionally opt-in and not networked by default.
+ * Local-only client user tags. Nothing is networked.
  */
 public final class ClientUsersModule extends Module {
     private static final float FONT_SIZE = 13f;
     private static final float TAG_LIFT = 0.72f;
     private final BooleanSetting self = addSetting(new BooleanSetting("Show self", true));
     private final BooleanSetting friends = addSetting(new BooleanSetting("Show friends", true));
-    private final BooleanSetting shareOutfitCode = addSetting(new BooleanSetting("Share outfit code", false));
-    private final BooleanSetting presenceRelayOptIn = addSetting(new BooleanSetting("Presence relay opt-in", false));
-    private final Set<String> localClientUsers = new HashSet<>();
 
     public ClientUsersModule() {
-        super("Client Users", "Shows local-only client user tags over heads. Presence sharing is opt-in and disabled by default.", Category.RENDER);
-    }
-
-    public void markLocalClientUser(String name) {
-        if (name == null || name.isBlank()) return;
-        localClientUsers.add(name.toLowerCase(Locale.ROOT));
+        super("Client Users", "Shows a local 'Saturn User' tag above yourself and friends. No presence data is sent.", Category.RENDER);
     }
 
     private boolean isClientUser(Player player, Minecraft client) {
         if (player == client.player) return self.get();
-        String key = player.getGameProfile().name().toLowerCase(Locale.ROOT);
-        if (localClientUsers.contains(key)) return true;
         return friends.get() && SaturnClient.FRIENDS.isFriend(player);
     }
 
@@ -77,9 +63,8 @@ public final class ClientUsersModule extends Module {
                 float bottomY = (1 - projected.y / projected.w) * viewportHeight / 2;
                 if (centerX < 0 || centerX > viewportWidth || bottomY < 0 || bottomY > viewportHeight) continue;
 
-                String tag = presenceRelayOptIn.get() && shareOutfitCode.get() ? "Saturn User" : "Saturn User";
                 float depth = DistanceScale.depth(projected.w, matrix);
-                drawTag(renderer, tag, centerX, bottomY, depth);
+                drawTag(renderer, "Saturn User", centerX, bottomY, depth);
             }
         } finally {
             pose.popMatrix();

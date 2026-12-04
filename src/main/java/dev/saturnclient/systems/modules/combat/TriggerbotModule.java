@@ -28,6 +28,7 @@ public final class TriggerbotModule extends Module {
     private final PercentSetting swordCooldown = addSetting(new PercentSetting("Sword cooldown", 90));
     private final PercentSetting itemCooldown = addSetting(new PercentSetting("Item cooldown", 100));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
+    private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
 
     public TriggerbotModule() {
         super("TriggerBot", "Attacks players you are looking at.", Category.COMBAT);
@@ -53,6 +54,7 @@ public final class TriggerbotModule extends Module {
                 || !TargetFinder.eligible(client, target, true) || !AttackUtils.isInRange(player, hit)) {
             return;
         }
+        if (weaponOnly.get() && !isWeapon(client)) return;
         var multiActions = SaturnClient.MODULES.get(MultiActionsModule.class);
         if (player.isUsingItem() && !multiActions.isEnabled()) return;
         SaturnClient.TARGETS.report(target);
@@ -72,6 +74,15 @@ public final class TriggerbotModule extends Module {
         if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) return;
         if (player.isUsingItem() && !multiActions.holdsWhileAttacking(player)) return;
         AttackUtils.attack(client, target);
+    }
+
+    private static boolean isWeapon(Minecraft client) {
+        var stack = client.player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (stack.isEmpty()) return false;
+        var item = stack.getItem();
+        var name = item.getDescriptionId().toLowerCase();
+        return name.contains("sword") || name.contains("axe") || name.contains("mace")
+                || name.contains("spear") || name.contains("trident");
     }
 
     private static EntityHitResult nearestTrace(Minecraft client, Rotation rotation) {

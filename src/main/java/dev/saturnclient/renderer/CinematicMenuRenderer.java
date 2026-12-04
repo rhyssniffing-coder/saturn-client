@@ -11,18 +11,27 @@ import net.minecraft.resources.Identifier;
 
 import org.joml.Matrix3x2f;
 
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Draws the custom Saturn title screen over the vanilla widgets, which keep their actions. */
 public final class CinematicMenuRenderer {
     private static final Identifier SATURN_SKY = SaturnClient.id("icons/saturn-sky.png");
     private static final Map<AbstractWidget, SpringAnimation> HOVERS = new IdentityHashMap<>();
+
     private static final FrameClock CLOCK = new FrameClock();
     private static final SpringAnimation SLIDER = new SpringAnimation();
     private static boolean sliderOpen;
     private static boolean suppressVanillaWidgets;
     private static float elapsed;
+    private static float nebulaDockX;
+    private static float nebulaDockY;
+    private static float nebulaDockW;
+    private static float nebulaDockH;
 
     private CinematicMenuRenderer() {
     }
@@ -38,7 +47,8 @@ public final class CinematicMenuRenderer {
 
     /** Vanilla widgets are redrawn in the Saturn style; third-party widgets are untouched. */
     public static boolean suppressVanillaWidget(AbstractWidget widget) {
-        return suppressVanillaWidgets && isVanillaWidget(widget) && !passthrough(widget);
+        return suppressVanillaWidgets && (ObservatoryMenuRenderer.manages(widget)
+                || isVanillaWidget(widget) && !passthrough(widget));
     }
 
     private static boolean isVanillaWidget(AbstractWidget widget) {
@@ -61,6 +71,13 @@ public final class CinematicMenuRenderer {
         } catch (RuntimeException missing) {
             return;
         }
+        if (module.observatory()) {
+            ObservatoryMenuRenderer.render(screen, graphics, module, mouseX, mouseY);
+            return;
+        }
+        ObservatoryMenuRenderer.deactivate();
+        String scene = module.scene();
+
         float delta = CLOCK.nextDelta();
         elapsed += delta;
         float width = graphics.guiWidth();
@@ -87,7 +104,7 @@ public final class CinematicMenuRenderer {
         }
     }
 
-    /** Cool indigo/navy wash over the frame pack with a restrained pale-pink corner. */
+    /** Cool indigo/navy wash fallback. */
     private static void drawCoolGradient(Renderer2D renderer, float width, float height) {
         renderer.gradient(0, 0, width, height,
                 0xD90D1024, 0xE014132E, 0x8FE5D2EA, 0x9C10142B);
@@ -118,6 +135,12 @@ public final class CinematicMenuRenderer {
                 topRight = 0xFF17100B;
             }
             case "Stars", "Void" -> {
+                topLeft = 0xFF03040A;
+                bottomLeft = 0xFF070A16;
+                bottomRight = 0xFF0B0A1B;
+                topRight = 0xFF020208;
+            }
+            case "Nebula" -> {
                 topLeft = 0xFF03040A;
                 bottomLeft = 0xFF070A16;
                 bottomRight = 0xFF0B0A1B;
@@ -181,6 +204,18 @@ public final class CinematicMenuRenderer {
                 renderer.sdf.circle(centerX, centerY, radius, SaturnStyle.alpha(SaturnStyle.secondary(), 0x18));
                 renderer.sdf.circle(centerX, centerY, radius * 0.62f, SaturnStyle.alpha(SaturnStyle.accent(), 0x14));
                 if (module.skySaturn()) SaturnStyle.orbit(renderer, centerX, centerY, radius * 0.18f);
+            }
+            case "Nebula" -> {
+                // Subtle animated accent circle
+                float nebRadius = Math.min(width, height) * 0.15f;
+                renderer.sdf.circle(centerX, centerY, nebRadius, 
+                        SaturnStyle.alpha(SaturnStyle.accent(), 0x22));
+                
+                // Animated nebula drift
+                float nebulaDrift = elapsed * 0.05f;
+                renderer.textures.image(SATURN_SKY, centerX - nebRadius * 1.5f - nebulaDrift * 10, 
+                        centerY - nebRadius * 1.5f, nebRadius * 3, nebRadius * 3, 
+                        SaturnStyle.alpha(SaturnStyle.secondary(), 0x30));
             }
             default -> renderer.sdf.circle(centerX, centerY, Math.min(width, height) * 0.3f,
                     SaturnStyle.alpha(SaturnStyle.secondary(), 0x10));
@@ -321,6 +356,12 @@ public final class CinematicMenuRenderer {
         return mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
     }
 
+    /** Click entry point used by the title screen mixin. */
+    public static boolean clicked(net.minecraft.client.input.MouseButtonEvent event, int guiWidth, int guiHeight) {
+        if (ObservatoryMenuRenderer.clicked(event)) return true;
+        return clicked(event.x(), event.y(), guiWidth, guiHeight);
+    }
+
     public static boolean clicked(double mouseX, double mouseY, int guiWidth, int guiHeight) {
         CinematicMenuModule module;
         try {
@@ -338,11 +379,20 @@ public final class CinematicMenuRenderer {
     }
 
     public static void reset() {
+        ObservatoryMenuRenderer.reset();
         HOVERS.clear();
         SLIDER.reset(0);
         sliderOpen = false;
         suppressVanillaWidgets = false;
         elapsed = 0;
         CLOCK.reset();
+    }
+
+    private static String getGreeting() {
+        int hour = LocalTime.now().getHour();
+        if (hour < 6) return "Good night";
+        if (hour < 12) return "Good morning";
+        if (hour < 18) return "Good afternoon";
+        return "Good evening";
     }
 }

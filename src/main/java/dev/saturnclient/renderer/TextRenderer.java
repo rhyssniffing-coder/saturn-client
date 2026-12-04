@@ -17,12 +17,23 @@ public final class TextRenderer {
     public enum Font {
         INTER("inter-regular"),
         INTER_MEDIUM("inter-medium"),
+        /** Inter Medium drawn with a thicker MSDF threshold: a true semibold weight. */
+        INTER_SEMIBOLD("inter-medium"),
         HITMARKER("hitmarker-bold");
 
         final String resourceName;
 
         Font(String resourceName) {
             this.resourceName = resourceName;
+        }
+
+        /** The font whose atlas this font draws from. */
+        Font atlas() {
+            return this == INTER_SEMIBOLD ? INTER_MEDIUM : this;
+        }
+
+        com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline() {
+            return this == INTER_SEMIBOLD ? Pipelines.TEXT_SEMIBOLD : Pipelines.TEXT;
         }
     }
 
@@ -120,7 +131,7 @@ public final class TextRenderer {
         }
         var setup = TextureSetup.singleTexture(layout.font.textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         Bounds bounds = layout.bounds;
-        renderer.submit(Pipelines.TEXT, setup, x + bounds.left, y + bounds.top,
+        renderer.submit(font.pipeline(), setup, x + bounds.left, y + bounds.top,
                 bounds.right - bounds.left, bounds.bottom - bounds.top, (vertices, pose) -> {
             for (Quad glyph : layout.glyphs) {
                 float left = x + glyph.left;
@@ -145,7 +156,7 @@ public final class TextRenderer {
         }
         var setup = TextureSetup.singleTexture(layout.font.textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
         Bounds bounds = layout.bounds;
-        renderer.submit(Pipelines.TEXT, setup, x + bounds.left, y + bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top, (vertices, pose) -> {
+        renderer.submit(font.pipeline(), setup, x + bounds.left, y + bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top, (vertices, pose) -> {
             for (Quad glyph : layout.glyphs) {
                 glyph(vertices, pose, glyph, x, y, color);
             }

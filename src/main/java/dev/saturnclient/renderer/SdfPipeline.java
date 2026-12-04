@@ -216,6 +216,42 @@ public final class SdfPipeline {
         }
     }
 
+    /** Rounded rectangle whose colour blends between its four corners. */
+    public void gradientRoundedRect(float x, float y, float width, float height, float radius,
+                                    int topLeft, int bottomLeft, int bottomRight, int topRight) {
+        gradientShape(x, y, width, height, corner(radius, width, height), 0, FILL, topLeft, bottomLeft, bottomRight, topRight);
+    }
+
+    /** Rounded outline whose colour blends between its four corners. */
+    public void gradientBorder(float x, float y, float width, float height, float radius, float borderWidth,
+                               int topLeft, int bottomLeft, int bottomRight, int topRight) {
+        if (borderWidth > 0) {
+            gradientShape(x, y, width, height, corner(radius, width, height), borderWidth, BORDER,
+                    topLeft, bottomLeft, bottomRight, topRight);
+        }
+    }
+
+    private void gradientShape(float x, float y, float width, float height, float radius, float border, int shapeType,
+                               int topLeft, int bottomLeft, int bottomRight, int topRight) {
+        if (!Renderer2D.drawable(x, y, width, height)
+                || ((topLeft | bottomLeft | bottomRight | topRight) >>> 24) == 0) {
+            return;
+        }
+        if (!Float.isFinite(radius + border) || radius < 0 || border < 0) {
+            return;
+        }
+        float maxRadius = Math.min(width, height) * 0.5f;
+        int encodedRadius = fixed(Math.min(radius, maxRadius));
+        int encodedBorder = fixed(Math.min(border, maxRadius));
+        float x1 = x - 1, y1 = y - 1, x2 = x + width + 1, y2 = y + height + 1;
+        renderer.submit(Pipelines.SDF, TextureSetup.noTexture(), x1, y1, x2 - x1, y2 - y1, (vertices, pose) -> {
+            vertex(vertices, pose, x1, y1, x1 - x, y1 - y, width, height, encodedRadius, encodedBorder, 0, shapeType, topLeft);
+            vertex(vertices, pose, x1, y2, x1 - x, y2 - y, width, height, encodedRadius, encodedBorder, 0, shapeType, bottomLeft);
+            vertex(vertices, pose, x2, y2, x2 - x, y2 - y, width, height, encodedRadius, encodedBorder, 0, shapeType, bottomRight);
+            vertex(vertices, pose, x2, y1, x2 - x, y1 - y, width, height, encodedRadius, encodedBorder, 0, shapeType, topRight);
+        });
+    }
+
     private void shape(float x, float y, float width, float height, float radius, float border, float sigma, int color, int shapeType) {
         shape(x, y, width, height, radius, border, sigma, color, shapeType,
                 Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY);

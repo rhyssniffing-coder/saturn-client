@@ -1,7 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
 import dev.saturnclient.SaturnClient;
-import dev.saturnclient.gui.screens.MenuText;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.HudPopAnimation;
@@ -99,9 +98,7 @@ public final class InventoryHudModule extends Module implements PlacedHudElement
                         pose.translate(-ITEM_SIZE / 2, -ITEM_SIZE / 2);
                     }
                     graphics.item(client.player, stack, 0, 0, i);
-                    MenuText.enable(graphics);
                     graphics.itemDecorations(client.font, stack, 0, 0);
-                    MenuText.end();
                     pose.popMatrix();
                 }
             }

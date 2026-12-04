@@ -21,6 +21,7 @@ import dev.saturnclient.utils.rotation.RotationUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -35,6 +36,8 @@ public final class KillauraModule extends Module {
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final PercentSetting aimInset = addSetting(new PercentSetting("Aim inset", 25));
     private final ModeSetting aimMode = addSetting(new ModeSetting("Aim mode", "Multipoint", "Multipoint", "Head"));
+    private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
+    private final dev.saturnclient.settings.BooleanSetting pauseOnPlace = addSetting(new dev.saturnclient.settings.BooleanSetting("Pause on place", true));
 
     public KillauraModule() {
         super("KillAura", "Attacks nearby valid targets within the configured range and angle.", Category.COMBAT);
@@ -92,6 +95,8 @@ public final class KillauraModule extends Module {
                 || !TargetFinder.eligible(client, target, true) || !AttackUtils.isInRange(player, hit)) {
             return;
         }
+        if (pauseOnPlace.get() && isPlacing(client)) return;
+        if (weaponOnly.get() && !isWeapon(client)) return;
         var multiActions = SaturnClient.MODULES.get(MultiActionsModule.class);
         if (player.isUsingItem() && !multiActions.isEnabled()) return;
         SaturnClient.TARGETS.report(target);
@@ -111,5 +116,21 @@ public final class KillauraModule extends Module {
         if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) return;
         if (player.isUsingItem() && !multiActions.holdsWhileAttacking(player)) return;
         AttackUtils.attack(client, target);
+    }
+
+    private boolean isPlacing(Minecraft client) {
+        if (client.player == null) return false;
+        if (!client.options.keyUse.isDown()) return false;
+        var stack = client.player.getMainHandItem();
+        return !stack.isEmpty() && stack.getItem() instanceof BlockItem;
+    }
+
+    private static boolean isWeapon(Minecraft client) {
+        var stack = client.player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (stack.isEmpty()) return false;
+        var item = stack.getItem();
+        var name = item.getDescriptionId().toLowerCase();
+        return name.contains("sword") || name.contains("axe") || name.contains("mace")
+                || name.contains("spear") || name.contains("trident");
     }
 }

@@ -7,28 +7,19 @@ import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.CombatProfiles;
 
 /**
- * Applies local-only combat settings of reducing mechanical mismatches.
+ * Beta combat profiles with explicit, validated Apply and Revert actions.
  *
- * <p>Profiles are explicit opt-ins and never enable another module. No anticheat
- * bypass is claimed.</p>
+ * <p>Profiles never enable another module and no bypass is claimed.</p>
  */
 public final class CombatProfileModule extends Module {
     private final ModeSetting profile = addSetting(new ModeSetting("Profile", "Saturn Guard",
             CombatProfiles.NAMES.toArray(String[]::new)));
     private final ActionSetting apply = addSetting(new ActionSetting("Apply profile",
             () -> CombatProfiles.apply(profile.get())));
+    private final ActionSetting revert = addSetting(new ActionSetting("Revert profile",
+            CombatProfiles::revert));
 
     public CombatProfileModule() {
-        super("Combat Profiles", "Beta-local profiles for reducing mechanical mismatches; no bypass claimed.", Category.COMBAT);
-        profile.onChanged(next -> {
-            if (isEnabled()) {
-                CombatProfiles.apply(next);
-            }
-        });
-    }
-
-    @Override
-    protected void onEnable() {
-        CombatProfiles.apply(profile.get());
+        super("Combat Profiles", "Beta profiles: validate, apply and revert module settings on demand; no bypass claimed.", Category.COMBAT);
     }
 }

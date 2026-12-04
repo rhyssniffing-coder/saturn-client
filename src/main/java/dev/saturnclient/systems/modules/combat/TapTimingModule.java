@@ -20,10 +20,10 @@ import net.minecraft.world.entity.player.Input;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * W-Tap / S-Tap input timing with configurable windows.
+ * Beta W-Tap / S-Tap input timing with configurable windows.
  *
- * <p>Local input only: no packet writes and no bypass claim. The goal is to
- * reduce mechanical mismatches in beta timing chains.</p>
+ * <p>Local input only: no packet writes and no bypass claim. Non-target input
+ * bits are preserved.</p>
  */
 public final class TapTimingModule extends Module {
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "WTap", "WTap", "STap"));
@@ -38,7 +38,7 @@ public final class TapTimingModule extends Module {
     private int blockUntil = Integer.MIN_VALUE;
 
     public TapTimingModule() {
-        super("TapTiming", "Local W-Tap / S-Tap input timing; no packet writes, reducing mechanical mismatches, no bypass claimed.", Category.COMBAT);
+        super("TapTiming", "Beta W-Tap / S-Tap input timing that preserves other input bits; no bypass claimed.", Category.COMBAT);
     }
 
     private void attacked(Minecraft client, int entityId) {
@@ -57,7 +57,7 @@ public final class TapTimingModule extends Module {
             return;
         }
         Input keys = player.input.keyPresses;
-        if (onlyForward.get() && (!keys.forward() || keys.backward() || keys.left() != keys.right())) {
+        if (onlyForward.get() && (!keys.forward() || keys.backward() || keys.left() || keys.right())) {
             return;
         }
         if (ThreadLocalRandom.current().nextInt(100) >= chance.get()) {
@@ -66,7 +66,7 @@ public final class TapTimingModule extends Module {
         int next = player.tickCount + 1 + delay.get();
         blockFrom = next;
         blockUntil = next + release.get();
-        CombatLabState.report(mode.get() + " window", CombatLabState.Phase.ATTACK,
+        CombatLabState.report("TapTiming", mode.get() + " window", CombatLabState.Phase.ATTACK,
                 target.getName().getString(), -1, "input only");
     }
 
@@ -80,9 +80,11 @@ public final class TapTimingModule extends Module {
             return input;
         }
         if (mode.get().equals("STap")) {
-            return new Input(false, true, false, false, input.jump(), input.shift(), input.sprint());
+            return new Input(false, true, input.left(), input.right(),
+                    input.jump(), input.shift(), input.sprint());
         }
-        return new Input(false, false, false, false, input.jump(), input.shift(), input.sprint());
+        return new Input(false, false, input.left(), input.right(),
+                input.jump(), input.shift(), input.sprint());
     }
 
     @Override

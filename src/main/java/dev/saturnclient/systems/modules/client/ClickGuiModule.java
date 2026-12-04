@@ -1,7 +1,6 @@
 package dev.saturnclient.systems.modules.client;
 
 import dev.saturnclient.SaturnClient;
-import dev.saturnclient.gui.fc27.FcScreen;
 import dev.saturnclient.gui.screens.HudEditorScreen;
 import dev.saturnclient.gui.screens.OgModernScreen;
 import dev.saturnclient.renderer.Theme;
@@ -29,10 +28,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 
 import java.util.Arrays;
 
-
 public class ClickGuiModule extends Module {
-    private static final String OG_MENU = "OG Saturn Client";
-    private static final String MODERN_MENU = "Modern Saturn Client";
 
     private final BooleanSetting reduceMotion = addSetting(new BooleanSetting("Reduce motion", false));
     private final BooleanSetting scanlines = addSetting(new BooleanSetting("Scanlines", false));
@@ -49,19 +45,12 @@ public class ClickGuiModule extends Module {
             .onChanged(choice -> {
                 if (Theme.named(choice).lowMotion) reduceMotion.setValue(true);
             }));
-    private final ModeSetting menuStyle = addSetting(new ModeSetting("Menu Style", MODERN_MENU,
-            OG_MENU, MODERN_MENU));
     private final BooleanSetting menuBackground = addSetting(new BooleanSetting("MenuBackground", false));
-    private final FcScreen modernScreen;
     private final OgModernScreen ogScreen;
-    private final ModuleManager manager;
     private boolean returning;
-    private boolean switchingStyle;
 
     public ClickGuiModule(ModuleManager manager) {
         super("ClickGUI", "Opens the Saturn Client menu to browse, configure, toggle, and search modules.", Category.CLIENT);
-        this.manager = manager;
-        modernScreen = new FcScreen(manager, this);
         ogScreen = new OgModernScreen(manager, this);
         bind().bind(InputConstants.KEY_RSHIFT);
     }
@@ -79,12 +68,10 @@ public class ClickGuiModule extends Module {
     public void openHudEditor() {
         var gui = Minecraft.getInstance().gui;
         var current = gui.screen();
-        if (current == modernScreen) {
-            modernScreen.openHudEditor();
-        } else if (current == ogScreen) {
+        if (current == ogScreen) {
             ogScreen.openHudEditor();
         } else if (!(current instanceof HudEditorScreen)) {
-            gui.setScreen(new HudEditorScreen(manager, this::accentColor,
+            gui.setScreen(new HudEditorScreen(SaturnClient.MODULES, this::accentColor,
                     current != null && restorable(current) ? current : null, false));
         }
     }
@@ -98,31 +85,19 @@ public class ClickGuiModule extends Module {
             editor.exit();
             return;
         }
-        Screen target = activeScreen();
-        if (current == target && reopen(target)) return;
+        if (current == ogScreen && ogScreen.reopen()) return;
         if (current instanceof HudEditorScreen editor) {
-            prepare(target, editor.returnTo(), true);
-        } else if (current != target) {
-            prepare(target, restorable(current) ? current : null, false);
+            prepare(ogScreen, editor.returnTo(), true);
+        } else if (current != ogScreen) {
+            prepare(ogScreen, restorable(current) ? current : null, false);
         }
-        gui.setScreen(target);
+        gui.setScreen(ogScreen);
     }
 
-    private static void prepare(Screen target, Screen behind, boolean carry) {
-        if (target instanceof FcScreen modern) {
-            modern.returnTo(behind);
-            modern.cleanViewBackground(behind);
-            if (carry) modern.carryWindow();
-        } else if (target instanceof OgModernScreen og) {
-            og.returnTo(behind);
-            og.cleanViewBackground(behind);
-            if (carry) og.carryWindow();
-        }
-    }
-
-    private static boolean reopen(Screen screen) {
-        return screen instanceof FcScreen modern ? modern.reopen()
-                : screen instanceof OgModernScreen og && og.reopen();
+    private static void prepare(OgModernScreen target, Screen behind, boolean carry) {
+        target.returnTo(behind);
+        target.cleanViewBackground(behind);
+        if (carry) target.carryWindow();
     }
 
     public boolean canOpenOver(Screen current) {
@@ -139,9 +114,6 @@ public class ClickGuiModule extends Module {
     @Override
     protected void onDisable() {
         var gui = Minecraft.getInstance().gui;
-        if (modernScreen.isOpen() && gui.screen() == modernScreen) {
-            modernScreen.onClose();
-        }
         if (ogScreen.isOpen() && gui.screen() == ogScreen) {
             ogScreen.onClose();
         }
@@ -191,63 +163,12 @@ public class ClickGuiModule extends Module {
         return theme().title;
     }
 
-    public boolean modernMenu() {
-        return MODERN_MENU.equals(menuStyle.get());
-    }
-
-    public String menuStyleLabel() {
-        return modernMenu() ? "Modern" : "OG";
-    }
-
-    public void cycleMenuStyle() {
-        if (switchingStyle) {
-            return;
-        }
-        var gui = Minecraft.getInstance().gui;
-        var current = gui.screen();
-        boolean fromMenu = current instanceof FcScreen || current instanceof OgModernScreen;
-        Screen behind = null;
-        if (current instanceof FcScreen modern) {
-            behind = modern.returnTo();
-        } else if (current instanceof OgModernScreen og) {
-            behind = og.returnTo();
-        }
-        menuStyle.cycle();
-        if (!fromMenu) {
-            return;
-        }
-        Screen target = activeScreen();
-        if (current == target) {
-            return;
-        }
-        switchingStyle = true;
-        try {
-            if (current instanceof FcScreen modern) {
-                modern.closeNow();
-            } else if (current instanceof OgModernScreen og) {
-                og.closeNow();
-            }
-            prepare(target, behind, false);
-            gui.setScreen(target);
-        } finally {
-            switchingStyle = false;
-        }
-    }
-
-    private Screen activeScreen() {
-        return modernMenu() ? modernScreen : ogScreen;
-    }
-
     public BooleanSetting menuBackground() {
         return menuBackground;
     }
 
     public int accentColor() {
         return theme().primary;
-    }
-
-    public String menuStyleKeyLabel() {
-        return bindLabel(MenuStyleModule.class, "M");
     }
 
     public String themeKeyLabel() {
@@ -264,9 +185,6 @@ public class ClickGuiModule extends Module {
 
     public boolean isBinding() {
         Screen current = currentMenuScreen();
-        if (current instanceof FcScreen modern) {
-            return modern.isBinding();
-        }
         if (current instanceof OgModernScreen og) {
             return og.isBinding();
         }
@@ -275,9 +193,6 @@ public class ClickGuiModule extends Module {
 
     public boolean isTyping() {
         Screen current = currentMenuScreen();
-        if (current instanceof FcScreen modern) {
-            return modern.isTyping();
-        }
         if (current instanceof OgModernScreen og) {
             return og.isTyping();
         }
@@ -286,11 +201,10 @@ public class ClickGuiModule extends Module {
 
     private static Screen currentMenuScreen() {
         Screen current = Minecraft.getInstance().gui.screen();
-        return current instanceof FcScreen || current instanceof OgModernScreen ? current : null;
+        return current instanceof OgModernScreen ? current : null;
     }
 
     public void tickAnimations() {
-        modernScreen.tickClosedAnimations();
         ogScreen.tickClosedAnimations();
     }
 }

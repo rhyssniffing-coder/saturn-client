@@ -2,36 +2,32 @@ package dev.saturnclient.systems.modules.combat;
 
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
-import dev.saturnclient.events.PreTickEvent;
-import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.settings.ActionSetting;
 import dev.saturnclient.settings.BooleanSetting;
-import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.CombatLabState;
-import dev.saturnclient.utils.combat.WeaponStateDocumentation;
-import dev.saturnclient.utils.player.SlotSelection;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
- * Beta Combat Lab panel: last action, tick phase, target, slot and restore
- * state. Local diagnostics only; no bypass claim.
+ * Beta Combat Lab panel: source-tagged local events and their timing.
+ * Diagnostics only; no bypass claim.
  */
 public final class CombatLabModule extends Module {
     private static final int BACKGROUND = 0xB00B1018;
     private static final int ACCENT = 0xFF7D8CFF;
     private static final int TEXT = 0xFFE7ECF5;
     private static final int MUTED = 0xFF9AA5B1;
+    private static final int HISTORY_SHOWN = 5;
 
     private final BooleanSetting showHistory = addSetting(new BooleanSetting("Show history", true));
-    private final ModeSetting docs = addSetting(new ModeSetting("Docs", "Off", "Off", "AutoMace", "SpearSwap", "DiveMace"));
-    private long boundaries;
+    private final ActionSetting clearLog = addSetting(new ActionSetting("Clear log", CombatLabState::clear));
 
     public CombatLabModule() {
-        super("Combat Lab", "Shows last action, tick phase, target, slot and restore state for local beta debugging.", Category.COMBAT);
+        super("Combat Lab", "Beta diagnostics: source, action, phase, target, slot, restore and recent events; no bypass claimed.", Category.COMBAT);
     }
 
     private void render(Minecraft client, GuiGraphicsExtractor graphics) {
@@ -40,84 +36,57 @@ public final class CombatLabModule extends Module {
         }
         var snapshot = CombatLabState.snapshot();
         var latest = snapshot.latest();
+        int historyCount = showHistory.get() ? Math.min(HISTORY_SHOWN, snapshot.history().size()) : 0;
+        int lines = 6 + (historyCount > 0 ? historyCount + 1 : 0);
         try (var renderer = new Renderer2D(graphics)) {
             float x = 8;
             float y = 8;
             float width = 286;
             float line = 11f;
-            int lines = 7;
-            if (showHistory.get()) {
-                lines += Math.min(4, snapshot.history().size()) + 1;
-            }
-            if (!docs.get().equals("Off")) {
-                lines += 6;
-            }
             renderer.fill(x, y, width, 16 + lines * line, BACKGROUND);
             renderer.text.draw("Combat Lab", x + 8, y + 6, 10, ACCENT);
             float row = y + 22;
-            draw(renderer, "Last  " + latest.action(), x + 8, row, TEXT);
+            draw(renderer, "Source " + latest.source(), x + 8, row, TEXT);
             row += line;
-            draw(renderer, "Phase " + latest.phase() + "   tick " + latest.tick()
-                    + "   boundary " + latest.boundary(), x + 8, row, TEXT);
+            draw(renderer, "Action " + latest.action(), x + 8, row, TEXT);
+            row += line;
+            draw(renderer, "Phase  " + latest.phase(), x + 8, row, TEXT);
             row += line;
             draw(renderer, "Target " + latest.target(), x + 8, row, TEXT);
             row += line;
             draw(renderer, "Slot   " + (latest.slot() < 0 ? "-" : latest.slot())
-                    + "   restore " + latest.restore(), x + 8, row, TEXT);
+                    + "   Restore " + latest.restore(), x + 8, row, TEXT);
             row += line;
-            draw(renderer, "Owner  " + (SlotSelection.isOwned() ? "held" : "free"), x + 8, row, MUTED);
+            draw(renderer, "Time   " + ago(latest.timeNanos()), x + 8, row, TEXT);
             row += line;
-            if (showHistory.get() && !snapshot.history().isEmpty()) {
-                row += line * 0.5f;
+            if (historyCount > 0) {
                 draw(renderer, "History", x + 8, row, ACCENT);
                 row += line;
-                for (int index = 0; index < Math.min(4, snapshot.history().size()); index++) {
+                for (int index = 0; index < historyCount; index++) {
                     var entry = snapshot.history().get(index);
-                    draw(renderer, entry.tick() + "  " + entry.action() + " / " + entry.phase(), x + 8, row, MUTED);
-                    row += line;
-                }
-            }
-            if (!docs.get().equals("Off")) {
-                row += line * 0.5f;
-                draw(renderer, docs.get() + " state machine", x + 8, row, ACCENT);
-                row += line;
-                for (String text : stateLines()) {
-                    draw(renderer, text, x + 8, row, MUTED);
+                    draw(renderer, entry.source() + " " + entry.action() + " / " + entry.phase()
+                            + " " + ago(entry.timeNanos()), x + 8, row, MUTED);
                     row += line;
                 }
             }
         }
+    }
+
+    private static String ago(long timeNanos) {
+        if (timeNanos <= 0) {
+            return "-";
+        }
+        long millis = Math.max(0, (System.nanoTime() - timeNanos) / 1_000_000L);
+        return millis + " ms ago";
     }
 
     private void draw(Renderer2D renderer, String text, float x, float y, int color) {
         renderer.text.draw(text, x, y, 8, color);
     }
 
-    private java.util.List<String> stateLines() {
-        return switch (docs.get()) {
-            case "AutoMace" -> WeaponStateDocumentation.autoMace();
-            case "SpearSwap" -> WeaponStateDocumentation.spear();
-            case "DiveMace" -> WeaponStateDocumentation.diveMace();
-            default -> java.util.List.of();
-        };
-    }
-
     @Override
     protected boolean alwaysListening() {
         return true;
-    }
-
-    @EventHandler(priority = 150)
-    private void onPreTick(PreTickEvent event) {
-        CombatLabState.tick(event.client().player == null ? 0 : event.client().player.tickCount);
-    }
-
-    @EventHandler(priority = 50)
-    private void onTickBoundary(TickBoundaryEvent event) {
-        CombatLabState.boundary(++boundaries);
-        if (SlotSelection.isOwned()) {
-            CombatLabState.report("Tick boundary", CombatLabState.Phase.RESTORE, "-", -1, "slot owned");
-        }
     }
 
     @EventHandler(priority = 40)

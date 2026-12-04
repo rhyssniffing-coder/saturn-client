@@ -36,7 +36,7 @@ final class FontAtlas {
     private GpuTextureView view;
 
     static synchronized FontAtlas forFont(TextRenderer.Font font) {
-        return FONTS.computeIfAbsent(font, key -> new FontAtlas(key.resourceName));
+        return FONTS.computeIfAbsent(font.atlas(), key -> new FontAtlas(key.resourceName));
     }
 
     private FontAtlas(String fontName) {

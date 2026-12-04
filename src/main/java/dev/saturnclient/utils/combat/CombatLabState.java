@@ -5,11 +5,11 @@ import java.util.Deque;
 import java.util.List;
 
 /**
- * Local beta-lab state shared by combat modules and the Combat Lab overlay.
+ * Small source-tagged event log for local combat diagnostics.
  *
- * <p>Nothing here writes packets. It records what a module believes happened so
- * the user can inspect tick phase, slot ownership and restore state while
- * checking timing chains.</p>
+ * <p>This is deliberately not a shared tick counter. Timing chains own their own
+ * clocks; this class only records what a module observed after it happened. It
+ * never writes packets or claims server state.</p>
  */
 public final class CombatLabState {
     public enum Phase {
@@ -18,24 +18,21 @@ public final class CombatLabState {
 
     private static final int HISTORY_LIMIT = 8;
     private static final Deque<Entry> HISTORY = new ArrayDeque<>();
-    private static Entry latest = new Entry("none", Phase.IDLE, "-", -1, "idle", 0, 0);
-    private static long tick;
-    private static long boundary;
+    private static Entry latest = new Entry("none", "Idle", Phase.IDLE, "-", -1, "idle", 0);
 
     private CombatLabState() {
     }
 
-    public static synchronized void tick(long value) {
-        tick = value;
-    }
-
-    public static synchronized void boundary(long value) {
-        boundary = value;
-    }
-
-    public static synchronized void report(String action, Phase phase, String target, int slot, String restore) {
-        Entry entry = new Entry(action == null ? "-" : action, phase, target == null ? "-" : target,
-                slot, restore == null ? "-" : restore, tick, boundary);
+    public static synchronized void report(String source, String action, Phase phase, String target,
+                                           int slot, String restore) {
+        Entry entry = new Entry(
+                source == null || source.isBlank() ? "combat" : source,
+                action == null || action.isBlank() ? "-" : action,
+                phase,
+                target == null || target.isBlank() ? "-" : target,
+                slot,
+                restore == null || restore.isBlank() ? "-" : restore,
+                System.nanoTime());
         latest = entry;
         HISTORY.addFirst(entry);
         while (HISTORY.size() > HISTORY_LIMIT) {
@@ -44,7 +41,7 @@ public final class CombatLabState {
     }
 
     public static synchronized void clear() {
-        latest = new Entry("none", Phase.IDLE, "-", -1, "idle", tick, boundary);
+        latest = new Entry("none", "Idle", Phase.IDLE, "-", -1, "idle", 0);
         HISTORY.clear();
     }
 
@@ -52,8 +49,8 @@ public final class CombatLabState {
         return new Snapshot(latest, List.copyOf(HISTORY));
     }
 
-    public record Entry(String action, Phase phase, String target, int slot, String restore,
-                        long tick, long boundary) {
+    public record Entry(String source, String action, Phase phase, String target, int slot,
+                        String restore, long timeNanos) {
     }
 
     public record Snapshot(Entry latest, List<Entry> history) {

@@ -75,6 +75,21 @@ public final class BlurRenderer implements AutoCloseable {
     }
 
 
+    /**
+     * Clear "liquid glass": the blurred backdrop bent through a convex bevel with a
+     * specular rim. {@code hover}, {@code tintStrength} and {@code refraction} are 0..1.
+     */
+    public synchronized void liquidGlass(Renderer2D renderer, float x, float y, float width, float height,
+                                         float radius, int tint, float hover, float tintStrength, float refraction) {
+        int params = channel(hover) << 16 | channel(tintStrength) << 8 | channel(refraction);
+        FROSTED_HUD.roundedSurface(renderer, x, y, width, height, radius, Glass.HUD.downsample, Glass.HUD.passes, tint,
+                Pipelines.LIQUID_GLASS, 0, params, 0);
+    }
+
+    private static int channel(float value) {
+        return Math.round(Math.clamp(value, 0, 1) * 255);
+    }
+
     public synchronized void hudGlass(Renderer2D renderer, float x, float y, float width, float height,
                                       float radius, int tint) {
         frostedGlass(renderer, Glass.HUD, x, y, width, height, radius, tint, MENU_GLASS_SPLIT, tint, 0);
@@ -94,6 +109,18 @@ public final class BlurRenderer implements AutoCloseable {
     public synchronized void frostedGlassWithHeader(Renderer2D renderer, Glass glass, float x, float y, float width,
                                                     float height, float radius, int tint, float headerHeight,
                                                     int headerColor, int edges) {
+        if (glass == Glass.HUD) {
+            int body = SaturnStyle.alpha(SaturnStyle.mix(0xFF0A101A, tint, 0.55f), 0xA8);
+            liquidGlass(renderer, x, y, width, height, radius, body, 0.10f, 0.28f, 0.42f);
+            float hh = Math.clamp(headerHeight, 0, height);
+            if (hh > 0) {
+                int hTint = SaturnStyle.alpha(SaturnStyle.mix(headerColor, 0xFFFFFFFF, 0.08f), 0x34);
+                renderer.sdf.roundedRect(x + 1, y + 1, width - 2, hh, Math.max(0, radius - 1), hTint);
+                renderer.sdf.roundLine(x + 10, y + hh, x + width - 10, y + hh, 1, SaturnStyle.alpha(0xFFFFFFFF, 0x18));
+            }
+            renderer.sdf.border(x, y, width, height, radius, 1, SaturnStyle.alpha(0xFFFFFFFF, 0x1A));
+            return;
+        }
         frostedGlass(renderer, glass, x, y, width, height, radius, tint, -Math.clamp(headerHeight, 0, height),
                 headerColor, edges);
     }
@@ -181,12 +208,21 @@ public final class BlurRenderer implements AutoCloseable {
     }
 
     public synchronized void backdrop(Renderer2D renderer, float x, float y, float width, float height, int downsample, int passes, int tint) {
+        backdrop(renderer, x, y, width, height, downsample, passes, tint, RenderPipelines.GUI_TEXTURED);
+    }
+
+    public synchronized void backdropSaturated(Renderer2D renderer, float x, float y, float width, float height, int downsample, int passes, int tint) {
+        backdrop(renderer, x, y, width, height, downsample, passes, tint, Pipelines.SATURATED_BACKDROP);
+    }
+
+    private void backdrop(Renderer2D renderer, float x, float y, float width, float height, int downsample, int passes, int tint,
+                          RenderPipeline pipeline) {
         Request request = request(renderer, downsample, passes);
         float u0 = x / renderer.graphics.guiWidth();
         float v0 = 1 - y / renderer.graphics.guiHeight();
         float u1 = (x + width) / renderer.graphics.guiWidth();
         float v1 = 1 - (y + height) / renderer.graphics.guiHeight();
-        renderer.submitDeferred(RenderPipelines.GUI_TEXTURED, () -> textureSetup(request), x, y, width, height, (vertices, pose) -> {
+        renderer.submitDeferred(pipeline, () -> textureSetup(request), x, y, width, height, (vertices, pose) -> {
             vertices.addVertexWith2DPose(pose, x, y).setUv(u0, v0).setColor(tint);
             vertices.addVertexWith2DPose(pose, x, y + height).setUv(u0, v1).setColor(tint);
             vertices.addVertexWith2DPose(pose, x + width, y + height).setUv(u1, v1).setColor(tint);

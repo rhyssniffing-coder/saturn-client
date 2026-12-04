@@ -24,5 +24,17 @@ public abstract class LevelRendererFogMixin {
                 FogPass.applyAmbience(ambience, target);
             }
         }
+        if (FogPass.wantsAnimeSky()) {
+            var sky = FogPass.animeSky();
+            if (sky != null) {
+                FogPass.applyAnimeSky(sky, target);
+            }
+        }
+        if (FogPass.wantsWetFloor()) {
+            var wet = FogPass.wetFloor();
+            if (wet != null) {
+                FogPass.applyWetFloor(wet, target);
+            }
+        }
     }
 }

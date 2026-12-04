@@ -17,16 +17,17 @@ import dev.saturnclient.utils.rotation.RotationRaycast;
 import net.minecraft.client.Minecraft;
 
 /**
- * Burst click timing with humanized gaps and rests.
+ * Beta burst clicker with bounded local gaps and rests.
  *
- * <p>Uses normal attack actions only. The distribution is local timing for
- * reducing mechanical mismatches in beta tests; no bypass is claimed.</p>
+ * <p>A burst is a fixed number of scheduled attempts; each attempt consumes one
+ * whether or not a target is hit. Only normal attack actions are used and no
+ * bypass is claimed.</p>
  */
 public final class BurstClickerModule extends Module {
     private final IntSetting burstSize = addSetting(new IntSetting("Burst size", 3, 1, 10));
     private final MillisecondsSetting gap = addSetting(new MillisecondsSetting("Gap", 60, 10, 500));
     private final MillisecondsSetting rest = addSetting(new MillisecondsSetting("Rest", 800, 100, 5000));
-    private final IntSetting jitter = addSetting(new IntSetting("Jitter", 20, 0, 200));
+    private final IntSetting jitter = addSetting(new IntSetting("Jitter (ms)", 20, 0, 200));
     private final BooleanSetting requireHold = addSetting(new BooleanSetting("Require hold", true));
     private final BooleanSetting playersOnly = addSetting(new BooleanSetting("Players only", true));
 
@@ -35,7 +36,7 @@ public final class BurstClickerModule extends Module {
     private long nextClick = Long.MAX_VALUE;
 
     public BurstClickerModule() {
-        super("Burst Clicker", "Humanized burst click timing using normal attack actions, reducing mechanical mismatches; no bypass claimed.", Category.COMBAT);
+        super("Burst Clicker", "Beta burst click timing with bounded local gaps and normal attack actions; no bypass claimed.", Category.COMBAT);
     }
 
     @Override
@@ -74,8 +75,11 @@ public final class BurstClickerModule extends Module {
         }
         if (!bursting) {
             bursting = true;
-            remaining = ClickTiming.nextBurstCount(burstSize.get(), jitter.get());
+            remaining = Math.max(1, burstSize.get());
         }
+        // The scheduled attempt is consumed now, regardless of whether it hits.
+        remaining--;
+
         Rotation rotation = SaturnClient.ROTATIONS.packetRotation();
         if (rotation == null) {
             rotation = new Rotation(player.getYRot(), player.getXRot());
@@ -85,10 +89,9 @@ public final class BurstClickerModule extends Module {
         boolean eligible = entity != null && entity.isAlive()
                 && (!playersOnly.get() || Targets.attackable(client, entity));
         if (eligible && AttackUtils.attack(client, entity)) {
-            CombatLabState.report("Burst attack", CombatLabState.Phase.ATTACK,
+            CombatLabState.report("BurstClicker", "Burst attack", CombatLabState.Phase.ATTACK,
                     entity.getName().getString(), -1, "normal action");
         }
-        remaining--;
         if (remaining <= 0) {
             bursting = false;
             nextClick = now + ClickTiming.nextDelayNanos(rest.get(), rest.get(), jitter.get());

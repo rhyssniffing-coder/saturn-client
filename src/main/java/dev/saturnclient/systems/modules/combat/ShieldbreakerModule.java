@@ -3,7 +3,6 @@ package dev.saturnclient.systems.modules.combat;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
-import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -18,9 +17,9 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * Swaps to an axe on the attack action and restores the original slot only
- * after a real tick boundary. Local beta logic for reducing mechanical
- * mismatches; no bypass is claimed.
+ * Beta module: swaps to an axe on the attack action and restores the original
+ * slot on a locally counted tick when ownership is still held. No bypass is
+ * claimed.
  */
 public final class ShieldbreakerModule extends Module {
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
@@ -28,12 +27,10 @@ public final class ShieldbreakerModule extends Module {
     private int originalSlot = -1;
     private int axeSlot = -1;
     private long ticks;
-    private long tickBoundary;
     private long restoreTick;
-    private long restoreBoundary = -1;
 
     public ShieldbreakerModule() {
-        super("ShieldBreaker", "Swaps to an axe on attack and restores after a tick boundary, reducing mechanical mismatches; no bypass claimed.", Category.COMBAT);
+        super("ShieldBreaker", "Beta axe swap on attack with ownership-checked, tick-based slot restore; no bypass claimed.", Category.COMBAT);
     }
 
     public void beforeAttack(Minecraft client, int entityId) {
@@ -73,24 +70,22 @@ public final class ShieldbreakerModule extends Module {
         originalSlot = selected;
         axeSlot = axe;
         scheduleRestore();
-        CombatLabState.report("Axe swap on attack", CombatLabState.Phase.SWAP,
+        CombatLabState.report("Shieldbreaker", "Axe swap", CombatLabState.Phase.SWAP,
                 target.getName().getString(), axe, "owned");
     }
 
     public void tickSwap(Minecraft client) {
         ticks++;
-        CombatLabState.tick(ticks);
         validateSwap(client);
         tryRestore(client);
     }
 
     private void scheduleRestore() {
         restoreTick = ticks + swapBackDelay.get();
-        restoreBoundary = tickBoundary;
     }
 
     private void tryRestore(Minecraft client) {
-        if (originalSlot < 0 || ticks < restoreTick || tickBoundary <= restoreBoundary) {
+        if (originalSlot < 0 || ticks < restoreTick) {
             return;
         }
         restore(client);
@@ -128,7 +123,8 @@ public final class ShieldbreakerModule extends Module {
         if (ownsSelection(client)) {
             SlotSelection.complete(this, originalSlot);
             SlotSelection.syncCarriedItem(client);
-            CombatLabState.report("Slot restored", CombatLabState.Phase.RESTORE, "-", originalSlot, "free");
+            CombatLabState.report("Shieldbreaker", "Slot restored", CombatLabState.Phase.RESTORE,
+                    "-", originalSlot, "free");
         }
         clearSwap();
     }
@@ -138,7 +134,6 @@ public final class ShieldbreakerModule extends Module {
         originalSlot = -1;
         axeSlot = -1;
         restoreTick = 0;
-        restoreBoundary = -1;
     }
 
     @Override
@@ -149,13 +144,6 @@ public final class ShieldbreakerModule extends Module {
     @EventHandler(priority = 160)
     private void onPreTick(PreTickEvent event) {
         tickSwap(event.client());
-    }
-
-    @EventHandler(priority = 70)
-    private void onTickBoundary(TickBoundaryEvent event) {
-        tickBoundary++;
-        CombatLabState.boundary(tickBoundary);
-        tryRestore(Minecraft.getInstance());
     }
 
     @EventHandler(priority = 60)

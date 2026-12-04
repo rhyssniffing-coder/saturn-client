@@ -1,0 +1,57 @@
+{
+  "targets": {
+    "anime_sky_output": {}
+  },
+  "passes": [
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "saturnclient:post/anime_sky",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "minecraft:main"
+        },
+        {
+          "sampler_name": "Depth",
+          "target": "minecraft:main",
+          "use_depth_buffer": true
+        }
+      ],
+      "output": "anime_sky_output",
+      "uniforms": {
+        "SaturnAnimeSkyInverse": [
+          { "name": "Column0", "type": "vec4", "value": [1, 0, 0, 0] },
+          { "name": "Column1", "type": "vec4", "value": [0, 1, 0, 0] },
+          { "name": "Column2", "type": "vec4", "value": [0, 0, 1, 0] },
+          { "name": "Column3", "type": "vec4", "value": [0, 0, 0, 1] }
+        ],
+        "SaturnAnimeSkyConfig": [
+          { "name": "Config", "type": "vec4", "value": [0.55, 0, 0, 0] },
+          { "name": "Extra", "type": "vec4", "value": [0, 0, 0.7, 0.55] }
+        ],
+        "SaturnAnimeSkyTint": [
+          { "name": "Top", "type": "vec4", "value": [0.04, 0.03, 0.16, 1] },
+          { "name": "Bottom", "type": "vec4", "value": [0.42, 0.18, 0.85, 1] },
+          { "name": "Accent", "type": "vec4", "value": [0.95, 0.33, 0.43, 1] },
+          { "name": "Camera", "type": "vec4", "value": [0, 0, 0, 0] }
+        ]
+      }
+    },
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "minecraft:post/blit",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "anime_sky_output"
+        }
+      ],
+      "output": "minecraft:main",
+      "uniforms": {
+        "BlitConfig": [
+          { "name": "ColorModulate", "type": "vec4", "value": [1, 1, 1, 1] }
+        ]
+      }
+    }
+  ]
+}
