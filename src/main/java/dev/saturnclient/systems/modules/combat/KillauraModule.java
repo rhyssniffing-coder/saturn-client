@@ -55,6 +55,8 @@ public final class KillauraModule extends Module {
         if (SaturnClient.MODULES.get(AutoTrapModule.class).trapping(client)) return;
         var target = target(client);
         if (target == null) return;
+        // Weapon Only: no weapon in hand means no attack AND no aim tracking.
+        if (weaponOnly.get() && !isWeapon(client)) return;
         SaturnClient.TARGETS.report(target);
         var eyes = client.player.getEyePosition();
         rotations.request(client, RotationUtils.lookAt(eyes, aimPoint(target, eyes)), 1);

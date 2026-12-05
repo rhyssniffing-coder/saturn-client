@@ -6,6 +6,8 @@ import static dev.saturnclient.gui.screens.ClickGuiDraw.inside;
 import static dev.saturnclient.gui.screens.ClickGuiDraw.label;
 import static dev.saturnclient.gui.screens.ClickGuiDraw.mix;
 
+import dev.saturnclient.audio.SaturnSounds;
+import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.GuiViewport;
@@ -1028,10 +1030,14 @@ public class ClickGuiScreen extends Screen {
             setting.cycle();
             settingAnimation(setting).pulse = 1;
             settingAnimation(setting).pulseMotion.reset(1);
+            if (setting instanceof BooleanSetting booleanSetting) {
+                UiSounds.play(booleanSetting.get() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+            }
         }
     }
 
     private void startEditingSlider(IntSetting slider, float clickX) {
+        UiSounds.play(SaturnSounds.SLIDER);
         configPanel.unfocus();
         editingSlider = slider;
         sliderInput.setFocused(true);

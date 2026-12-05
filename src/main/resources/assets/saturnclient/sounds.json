@@ -1,0 +1,12 @@
+{
+  "ui.click": { "sounds": [{ "name": "ui/click", "volume": 0.7 }] },
+  "ui.hover": { "sounds": [{ "name": "ui/hover", "volume": 0.5 }] },
+  "ui.toggle_on": { "sounds": [{ "name": "ui/toggle_on", "volume": 0.7 }] },
+  "ui.toggle_off": { "sounds": [{ "name": "ui/toggle_off", "volume": 0.7 }] },
+  "ui.slider": { "sounds": [{ "name": "ui/slider", "volume": 0.6 }] },
+  "ui.tab": { "sounds": [{ "name": "ui/tab", "volume": 0.6 }] },
+  "ui.panel_open": { "sounds": [{ "name": "ui/panel_open", "volume": 0.7 }] },
+  "ui.panel_close": { "sounds": [{ "name": "ui/panel_close", "volume": 0.7 }] },
+  "ui.key_latch": { "sounds": [{ "name": "ui/key_latch", "volume": 0.6 }] },
+  "ui.reject": { "sounds": [{ "name": "ui/reject", "volume": 0.6 }] }
+}

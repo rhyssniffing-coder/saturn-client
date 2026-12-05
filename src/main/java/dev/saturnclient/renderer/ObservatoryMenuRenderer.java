@@ -1814,6 +1814,9 @@ public final class ObservatoryMenuRenderer {
     private static void drawFooter(Renderer2D r, float width, float height, float ui, int mouseX, int mouseY) {
         float size = 7 * ui;
         String left = "Saturn Client " + version() + "   Minecraft " + minecraftVersion();
+        if (dev.saturnclient.utils.network.UpdateChecker.available()) {
+            left += "   •   UPDATE AVAILABLE: " + dev.saturnclient.utils.network.UpdateChecker.latestTag();
+        }
         float leftW = r.text.measure(left, size).width();
         Slot first = DOCK.isEmpty() ? null : DOCK.getFirst();
         float dockLeft = first == null ? width : first.x - 6 * ui;

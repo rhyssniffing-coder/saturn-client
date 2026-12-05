@@ -1,7 +1,9 @@
 package dev.saturnclient;
 
+import dev.saturnclient.audio.SaturnSounds;
 import dev.saturnclient.events.EventBus;
 import dev.saturnclient.systems.modules.ModuleManager;
+import dev.saturnclient.utils.network.UpdateChecker;
 import dev.saturnclient.systems.config.ConfigManager;
 import dev.saturnclient.systems.friends.Friends;
 import dev.saturnclient.utils.combat.CombatTargets;
@@ -27,6 +29,8 @@ public class SaturnClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        SaturnSounds.registerAll();
+        UpdateChecker.start();
         MODULES.init();
         CONFIGS.init();
         FRIENDS.init();
