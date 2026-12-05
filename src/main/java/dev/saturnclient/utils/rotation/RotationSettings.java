@@ -20,6 +20,16 @@ public final class RotationSettings {
     private final BooleanSetting humanize = new BooleanSetting("Humanize", true);
     private final IntSetting jitter = new IntSetting("Aim jitter", 2, 0, 10);
     private final MoveFixSettings correction;
+    // Gesture state (per module): velocity profile, hesitations, overshoot corrections.
+    private boolean gestureActive;
+    private double gesturePhase;
+    private float gestureDistance;
+    private float gestureSpeedFactor;
+    private int gestureDuration;
+    private int pauseTicks;
+    private float overshootYaw;
+    private float overshootPitch;
+    private int overshootTicks;
 
     public RotationSettings(Consumer<Setting<?>> register) {
         register.accept(speed);
@@ -94,14 +104,31 @@ public final class RotationSettings {
     }
 
     public Rotation interpolate(Minecraft client, Rotation target) {
-        if (rotationMode.get().equals("Linear")) {
+        if (rotationMode.get().equals("Linear") && !humanize.get()) {
             return target;
         }
         Rotation current = current(client);
         float yawDelta = RotationUtils.yawDifference(current.yaw(), target.yaw());
         float pitchDelta = target.pitch() - current.pitch();
-        float yawStep = rotationStep(yawDelta);
-        float pitchStep = rotationStep(pitchDelta);
+        float distance = Math.max(Math.abs(yawDelta), Math.abs(pitchDelta));
+        updateGesture(distance);
+        // Human gestures accelerate, peak, and brake instead of approaching linearly
+        // (port of ABCurves' core insight; ABCurves itself is Python/ML and MIT-licensed).
+        float bell = gestureBell();
+        float yawStep = rotationStep(yawDelta) * bell;
+        float pitchStep = rotationStep(pitchDelta) * bell;
+        if (humanize.get() && overshootTicks == 0 && gesturePhase >= 1f
+                && gestureDistance > 12 && RANDOM.nextFloat() < 0.35f) {
+            float factor = 0.02f + RANDOM.nextFloat() * 0.04f;
+            overshootYaw = yawDelta * factor;
+            overshootPitch = pitchDelta * factor * 0.6f;
+            overshootTicks = 1 + RANDOM.nextInt(2);
+        }
+        if (overshootTicks > 0) {
+            yawStep += overshootYaw;
+            pitchStep += overshootPitch;
+            overshootTicks--;
+        }
         if (silent.get()) {
             var snapped = RotationUtils.snapToSensitivity(
                     new Rotation(current.yaw() + yawStep, current.pitch() + pitchStep), current);
@@ -115,6 +142,43 @@ public final class RotationSettings {
             }
         }
         return new Rotation(current.yaw() + yawStep, current.pitch() + pitchStep);
+    }
+
+    /** Starts a fresh gesture when the target jumps, and advances the velocity profile. */
+    private void updateGesture(float distance) {
+        if (!humanize.get()) {
+            gestureActive = false;
+            return;
+        }
+        boolean jumped = distance > gestureDistance * 1.4f + 2f;
+        if (!gestureActive || jumped || gesturePhase >= 1f) {
+            gestureActive = distance > 1f;
+            gesturePhase = 0;
+            gestureDistance = Math.max(distance, 1f);
+            gestureSpeedFactor = 0.75f + RANDOM.nextFloat() * 0.35f;
+            gestureDuration = Math.clamp((int) ((4 + Math.log1p(gestureDistance / 6.0) * 9)
+                    * gestureSpeedFactor * (float) Math.sqrt(100f / Math.max(1, speed.get()))), 2, 45);
+            pauseTicks = RANDOM.nextFloat() < 0.25f ? 1 : 0;
+        }
+        if (pauseTicks > 0) {
+            pauseTicks--;
+        }
+        gesturePhase += 1.0 / gestureDuration;
+    }
+
+    /** Bell-shaped velocity: slow start, fast middle, braking into the target. */
+    private float gestureBell() {
+        if (!gestureActive) {
+            return 1f;
+        }
+        if (pauseTicks > 0) {
+            return 0.15f;
+        }
+        double t = gesturePhase;
+        if (t >= 1) {
+            return 1f;
+        }
+        return (float) (0.4 + 1.35 * Math.sin(Math.PI * t));
     }
 
     private float speedVariance() {
