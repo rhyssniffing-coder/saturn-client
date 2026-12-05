@@ -880,30 +880,38 @@ public final class ObservatoryMenuRenderer {
             }
         } catch (Exception ignored) {
         }
-        float w = maxW;
+        float breathe = 1f + 0.006f * (float) Math.sin(time * 0.45f);
+        float w = maxW * breathe;
         float h = w / aspect;
-        if (h > maxH) { h = maxH; w = h * aspect; }
+        if (h > maxH) { h = maxH * breathe; w = h * aspect; }
         float x0 = cx - w / 2;
         float y0 = bottom - h + bob;
 
         blob(r, cx, y0 + h * 0.45f, w * 0.95f, h * 0.75f, ObservatoryPalette.alpha(PALETTE.accent, 0.18f));
         blob(r, cx, y0 + h * 0.55f, w * 0.75f, h * 0.55f, ObservatoryPalette.alpha(PALETTE.nebulaA, 0.12f));
+        // Grounding contact shadow so the art feels planted in the scene.
+        r.sdf.shadow(cx - w * 0.34f, bottom - 4 * su, w * 0.68f, 6 * su, w * 0.34f, 10 * su,
+                ObservatoryPalette.alpha(0xFF000010, 0.35f));
 
         int grid = 24;
         float cellW = w / grid;
         float cellH = h / grid;
-        int tint = ObservatoryPalette.mix(WHITE, PALETTE.accent, 0.04f);
         int[][] colors = new int[grid + 1][grid + 1];
         for (int gy = 0; gy <= grid; gy++) {
             for (int gx = 0; gx <= grid; gx++) {
                 float fx = gx / (float) grid;
                 float fy = gy / (float) grid;
-                float edge = Math.min(Math.min(fx, 1 - fx), Math.min(fy, 1 - fy));
-                float fade = smoother(edge / 0.14f);
-                float bottomFade = smoother((1 - fy) / 0.18f);
-                float topFade = smoother(fy / 0.08f);
-                float sideSoft = smoother(Math.min(fx, 1 - fx) / 0.10f);
-                colors[gy][gx] = ObservatoryPalette.alpha(tint, fade * bottomFade * topFade * sideSoft);
+                // Asymmetric dissolve: melts into the nebula on the screen-edge side,
+                // keeps the character readable toward the center.
+                float leftFade = smoother(fx / 0.22f);
+                float rightFade = smoother((1 - fx) / 0.10f);
+                float bottomFade = smoother((1 - fy) / 0.20f);
+                float topFade = smoother(fy / 0.12f);
+                float fade = leftFade * rightFade * bottomFade * topFade;
+                // Edges glow toward the theme accent instead of fading to grey.
+                float edgeGlow = 1 - Math.min(1f, Math.min(leftFade, rightFade));
+                int tint = ObservatoryPalette.mix(WHITE, PALETTE.accent, 0.30f * edgeGlow);
+                colors[gy][gx] = ObservatoryPalette.alpha(tint, fade);
             }
         }
         try {

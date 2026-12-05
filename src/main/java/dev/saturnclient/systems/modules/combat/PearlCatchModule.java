@@ -34,6 +34,7 @@ public final class PearlCatchModule extends Module {
     private boolean switchPending;
     private boolean finished;
     private float yaw;
+    private long lastFinishMs;
 
     public PearlCatchModule() {
         super("PearlCatch", "Combines ender pearls and wind charges for controlled movement catches.", Category.COMBAT);
@@ -42,6 +43,11 @@ public final class PearlCatchModule extends Module {
     @Override
     protected void onEnable() {
         var client = Minecraft.getInstance();
+        // Anti-thrash: ignore rapid re-enables right after a finished/aborted combo.
+        if (System.currentTimeMillis() - lastFinishMs < 1000) {
+            setEnabled(false);
+            return;
+        }
         player = client.player;
         level = client.level;
         originalSlot = selectedSlot = -1;
@@ -101,6 +107,10 @@ public final class PearlCatchModule extends Module {
                 || packetRotation != null && packetRotation.pitch() > -89.5f
                 || ticks - switchedAt < switchDelay.get()) {
             readyAt = -1;
+            // Never hold the user's hotbar hostage waiting for the rotation: abort instead.
+            if (ticks - switchedAt > 40) {
+                setEnabled(false);
+            }
             return;
         }
         if (readyAt < 0) readyAt = ticks;
@@ -159,6 +169,7 @@ public final class PearlCatchModule extends Module {
         player = null;
         level = null;
         originalSlot = selectedSlot = -1;
+        lastFinishMs = System.currentTimeMillis();
     }
 
     @EventHandler(priority = 70)

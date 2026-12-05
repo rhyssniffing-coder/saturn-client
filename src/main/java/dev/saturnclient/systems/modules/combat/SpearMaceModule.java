@@ -4,8 +4,9 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
 import dev.saturnclient.events.ManualUseEvent;
-import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.events.PreTickEvent;
+import dev.saturnclient.systems.hud.PlacedHudElement;
+import dev.saturnclient.utils.hud.HudPlacement;
 import dev.saturnclient.mixin.EntityEventPacketAccessor;
 import dev.saturnclient.mixin.KeyMappingAccessor;
 import dev.saturnclient.mixin.LocalPlayerInputAccess;
@@ -72,7 +73,8 @@ import java.util.function.Predicate;
  *       {@link SlotSelection}, and applies the combo cooldown.</li>
  * </ol>
  */
-public final class SpearMaceModule extends Module {
+public final class SpearMaceModule extends Module implements PlacedHudElement {
+    private final HudPlacement placement = new HudPlacement(0.5f, 0.78f, false).withCenterSnap();
     private enum Phase {
         IDLE, CHARGING, WAITING_MACE, STRUCK
     }
@@ -97,6 +99,7 @@ public final class SpearMaceModule extends Module {
     private final IntSetting shieldSwitchDelay = addSetting(new IntSetting("Shield switch delay", 1, 0, 10));
     private final BooleanSetting swapChestplate = addSetting(new BooleanSetting("Swap chestplate", false));
     private final BooleanSetting autoGrab = addSetting(new BooleanSetting("Auto grab", true));
+    private final BooleanSetting humanize = addSetting(new BooleanSetting("Humanize", true));
     private final BooleanSetting autoRepeat = addSetting(new BooleanSetting("Auto repeat", true));
     private final IntSetting range = addSetting(new IntSetting("Range", 6, 1, 6));
     private final IntSetting fov = addSetting(new IntSetting("FOV", 360, 10, 360));
@@ -131,6 +134,7 @@ public final class SpearMaceModule extends Module {
     private long restoreTick;
     private long retryTick;
     private long nextComboTick;
+    private long slotChangedTick = -999;
     private Player lastComboTarget;
 
     public SpearMaceModule() {
@@ -435,6 +439,18 @@ public final class SpearMaceModule extends Module {
                 return StrikeResult.FAILED;
             }
             selectedSlot = slot;
+            slotChangedTick = ticks;
+            // Never send the attack on the same tick as the carried-item change.
+            return StrikeResult.WAITING;
+        }
+        if (humanize.get()) {
+            if (ticks - slotChangedTick < 1) {
+                return StrikeResult.WAITING;
+            }
+            // Flag magnet: attacks while the vanilla charge is still refilling.
+            if (player.getAttackStrengthScale(0) < 0.9f) {
+                return StrikeResult.WAITING;
+            }
         }
         if (!raycastPasses(client, target)) {
             return StrikeResult.WAITING;
@@ -758,22 +774,28 @@ public final class SpearMaceModule extends Module {
         }
     }
 
-    @EventHandler(priority = 100)
-    private void onOverlay(OverlayRenderEvent event) {
-        if (!isEnabled() || !showIndicator.get()) {
+    @Override
+    public void render(Minecraft client, net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
+        if (!showIndicator.get()) {
             return;
         }
-        String text = indicatorText(event.client());
+        String text = indicatorText(client);
         if (text == null) {
             return;
         }
-        var window = event.client().getWindow();
-        try (Renderer2D r = new Renderer2D(event.graphics(), TextRenderer.Font.INTER)) {
+        try (Renderer2D r = new Renderer2D(graphics, TextRenderer.Font.INTER)) {
             float size = 8;
             float width = r.text.measure(text, size).width();
-            r.text.draw(text, window.getGuiScaledWidth() / 2f - width / 2,
-                    window.getGuiScaledHeight() - 58, size, 0xFFFFFFFF, true);
+            float height = r.text.lineHeight(size);
+            placement.clearSize();
+            placement.updateAnchored(client, width, height, height);
+            r.text.draw(text, placement.x(), placement.y(), size, 0xFFFFFFFF, true);
         }
+    }
+
+    @Override
+    public HudPlacement placement() {
+        return placement;
     }
 
     private String indicatorText(Minecraft client) {
