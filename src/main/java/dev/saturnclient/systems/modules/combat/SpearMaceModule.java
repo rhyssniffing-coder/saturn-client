@@ -52,6 +52,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
+import java.util.Random;
 import java.util.function.Predicate;
 
 /**
@@ -84,6 +85,7 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
     }
 
     private static final byte KINETIC_HIT_EVENT = 2;
+    private static final Random RANDOM = new Random();
     private static final int ROTATION_PRIORITY = 2;
     private static final int RETRY_COOLDOWN_TICKS = 10;
     private static final int OWNERSHIP_WAIT_TICKS = 10;
@@ -92,6 +94,7 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
     private static final double MIN_SMASH_FALL = MaceItem.SMASH_ATTACK_FALL_THRESHOLD + 0.01;
 
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Follow-up", "Follow-up", "Full auto"));
+    private final IntSetting startDelay = addSetting(new IntSetting("Start delay", 15, 0, 40));
     private final IntSetting maceDelay = addSetting(new IntSetting("Mace delay", 0, 0, 20));
     private final IntSetting fallDistance = addSetting(new IntSetting("Fall distance", 2, 1, 10));
     private final IntSetting smashWindow = addSetting(new IntSetting("Smash window", 20, 1, 60));
@@ -118,6 +121,8 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
     private long lastChargeUseTick = -1;
 
     private Player comboTarget;
+    private Player seenTarget;
+    private long targetSeenTick;
     private LocalPlayer swappedPlayer;
     private int originalSlot = -1;
     private int selectedSlot = -1;
@@ -276,7 +281,19 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
             return;
         }
         Player target = findTarget(client);
-        if (target == null || (!autoRepeat.get() && target == lastComboTarget)
+        if (target == null) {
+            seenTarget = null;
+            return;
+        }
+        // Grace period after a target appears: never machine-fire the instant a duel loads.
+        if (target != seenTarget) {
+            seenTarget = target;
+            targetSeenTick = ticks;
+        }
+        if (ticks - targetSeenTick < startDelay.get()) {
+            return;
+        }
+        if (!autoRepeat.get() && target == lastComboTarget
                 || !maceAvailable(client) || !spearAvailable(client)) {
             return;
         }
@@ -327,7 +344,7 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
     private void enterWaitingMace(Minecraft client) {
         releaseUseKey(client);
         phase = Phase.WAITING_MACE;
-        maceDue = ticks + maceDelay.get();
+        maceDue = ticks + maceDelay.get() + (humanize.get() ? RANDOM.nextInt(2) : 0);
         smashDeadline = maceDue + smashWindow.get();
     }
 

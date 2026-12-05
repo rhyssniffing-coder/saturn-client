@@ -917,7 +917,8 @@ public class ClickGuiScreen extends Screen {
             stopEditingSlider(true);
         }
         if (binding != null) {
-            binding.bindMouse(event.button());
+            // MouseButtonEvent buttons are 0-based (0 = LMB); binds are 1-based (1 = LMB).
+            binding.bindMouse(event.button() + 1);
             binding = null;
             return true;
         }

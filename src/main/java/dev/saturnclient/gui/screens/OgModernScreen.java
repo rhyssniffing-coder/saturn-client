@@ -2331,7 +2331,8 @@ public final class OgModernScreen extends Screen {
             stopEditingSlider(true);
         }
         if (binding != null) {
-            binding.bindMouse(button);
+            // 0-based mouse event -> 1-based bind encoding (1 = LMB).
+            binding.bindMouse(button + 1);
             binding = null;
             capturedBindKey = -1;
             return true;
