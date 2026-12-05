@@ -1,0 +1,13 @@
+name = "saturn-configs"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Free plan: Workers + KV are both included (100k requests/day, 1 GB KV).
+[[kv_namespaces]]
+binding = "CONFIGS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+# Leave TOKEN empty here and set it as a secret instead (recommended):
+#   npx wrangler secret put TOKEN
+# Then use that token in the client for uploads/deletes. Reads stay public.
