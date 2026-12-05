@@ -40,6 +40,7 @@ import dev.saturnclient.systems.modules.combat.KeyWindModule;
 import dev.saturnclient.systems.modules.combat.ShieldbreakerModule;
 import dev.saturnclient.systems.modules.combat.SilentAimModule;
 import dev.saturnclient.systems.modules.combat.SpearSwapModule;
+import dev.saturnclient.systems.modules.combat.SpearMaceModule;
 import dev.saturnclient.systems.modules.combat.TriggerbotModule;
 import dev.saturnclient.systems.modules.combat.velocity.VelocityModule;
 import dev.saturnclient.systems.modules.combat.BedMacroModule;
@@ -182,6 +183,7 @@ public class ModuleManager {
         register(spearSwap);
         register(autoMace);
         register(new DiveMaceModule());
+        register(new SpearMaceModule());
         register(velocity);
         register(new AutoAnchorModule());
         register(new AnchorAuraModule());
