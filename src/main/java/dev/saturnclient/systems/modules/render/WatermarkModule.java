@@ -166,6 +166,8 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
             int edges = placement.touchedEdges();
             renderer.blur.frostedGlass(renderer, Glass.HUD, placement.x(), placement.y(), width, height, CORNER_RADIUS,
                     ThemeColors.hudPanel(), edges);
+            dev.saturnclient.renderer.BlurRenderer.drawGlassFinish(renderer, placement.x(), placement.y(), width, height,
+                    CORNER_RADIUS, ThemeColors.primary());
             preceding = 0;
             for (String id : badgeOrder) {
                 Segment segment = available.get(id);

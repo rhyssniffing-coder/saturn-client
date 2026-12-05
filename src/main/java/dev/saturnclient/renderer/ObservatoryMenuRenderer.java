@@ -113,6 +113,8 @@ public final class ObservatoryMenuRenderer {
     private static final Map<AbstractWidget, SpringAnimation> WIDGET_HOVERS = new IdentityHashMap<>();
     private static final SpringAnimation SPLIT_HOVER = new SpringAnimation();
     private static final SpringAnimation DROPDOWN = new SpringAnimation();
+    private static final SpringAnimation ACCOUNT_HOVER = new SpringAnimation();
+    private static final SpringAnimation THEME_PILL_HOVER = new SpringAnimation();
     private static final SpringAnimation[] ROW_HOVERS = {
             new SpringAnimation(), new SpringAnimation(), new SpringAnimation(), new SpringAnimation()};
     private static final Meteor[] METEORS = {new Meteor(), new Meteor(), new Meteor(), new Meteor(),
@@ -146,6 +148,8 @@ public final class ObservatoryMenuRenderer {
     private static float rowH;
     private static float dropPad;
     private static float dockRight;
+    private static float accountX, accountY, accountW, accountH;
+    private static float themePillX, themePillY, themePillW, themePillH;
 
     private ObservatoryMenuRenderer() {
     }
@@ -169,6 +173,8 @@ public final class ObservatoryMenuRenderer {
         WIDGET_HOVERS.clear();
         SPLIT_HOVER.reset(0);
         DROPDOWN.reset(0);
+        ACCOUNT_HOVER.reset(0);
+        THEME_PILL_HOVER.reset(0);
         for (SpringAnimation row : ROW_HOVERS) row.reset(0);
         for (Meteor meteor : METEORS) meteor.active = false;
         dropdownOpen = false;
@@ -220,7 +226,9 @@ public final class ObservatoryMenuRenderer {
         try (Renderer2D renderer = new Renderer2D(graphics, TextRenderer.Font.INTER_MEDIUM)) {
             drawSky(renderer, width, height);
             drawNebula(renderer, width, height, time, module);
+            if (module.aurora()) drawAurora(renderer, width, height, su, time);
             drawStars(renderer, module, width, height, time);
+            if (module.constellations()) drawConstellations(renderer, width, height, time);
             if (module.shootingStars() && !still) drawMeteors(renderer, width, height, su, delta);
             drawPlanet(renderer, width, height, su, time);
             float groundY = drawHills(renderer, width, height, su);
@@ -230,10 +238,10 @@ public final class ObservatoryMenuRenderer {
 
             float intro = FrameClock.smoothStep(Math.clamp((elapsed - 0.08f) / 0.85f, 0, 1));
             try (var fade = renderer.pushOpacity(intro)) {
-                drawHeader(renderer, width, height, ui, intro);
+                drawHeader(renderer, module, width, height, ui, intro);
                 drawStack(renderer, module, ui, mouseX, mouseY, delta, intro);
                 drawDock(renderer, module, ui, mouseX, mouseY, delta, intro);
-                drawAccountChip(renderer, ui);
+                drawAccountChip(renderer, module, width, ui, mouseX, mouseY, delta);
                 drawFooter(renderer, width, height, ui, mouseX, mouseY);
                 drawDropdown(renderer, module, ui, mouseX, mouseY, delta);
                 drawToast(renderer, width, ui);
@@ -436,6 +444,16 @@ public final class ObservatoryMenuRenderer {
             return true;
         }
 
+        if (mx >= themePillX && mx <= themePillX + themePillW && my >= themePillY && my <= themePillY + themePillH) {
+            click(minecraft);
+            cycleTheme();
+            return true;
+        }
+        if (mx >= accountX && mx <= accountX + accountW && my >= accountY && my <= accountY + accountH) {
+            click(minecraft);
+            spinStart = elapsed;
+            return true;
+        }
         if (mx >= modelLeft && mx <= modelRight && my >= modelTop && my <= modelBottom) {
             spinStart = elapsed;
             return true;
@@ -479,7 +497,7 @@ public final class ObservatoryMenuRenderer {
         try {
             CapeModule cape = SaturnClient.MODULES.get(CapeModule.class);
             cape.cycleCosmetic();
-            showToast(cape.isEnabled() ? "Cape  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  " + cape.capeName() : "Cape  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  Off");
+            showToast(cape.isEnabled() ? "Cape  \u00b7  " + cape.capeName() : "Cape  \u00b7  Off");
             spinStart = elapsed;
         } catch (RuntimeException error) {
             showToast("Cosmetics unavailable");
@@ -490,7 +508,7 @@ public final class ObservatoryMenuRenderer {
         try {
             CinematicMenuModule module = SaturnClient.MODULES.get(CinematicMenuModule.class);
             module.cycleSkyTheme();
-            showToast("Theme  ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â·  " + module.skyTheme());
+            showToast("Theme  \u00b7  " + module.skyTheme());
         } catch (RuntimeException ignored) {
         }
     }
@@ -544,6 +562,78 @@ public final class ObservatoryMenuRenderer {
         float coreW = Math.max(1, w - sigma * 3.2f);
         float coreH = Math.max(1, h - sigma * 3.2f);
         r.sdf.shadow(cx - coreW / 2, cy - coreH / 2, coreW, coreH, 0, sigma, color);
+    }
+
+    private static void drawAurora(Renderer2D r, float width, float height, float su, float time) {
+        int bands = 2;
+        int slices = 28;
+        float step = width / slices;
+        for (int b = 0; b < bands; b++) {
+            int colA = b == 0 ? PALETTE.nebulaA : PALETTE.nebulaB;
+            int colB = b == 0 ? PALETTE.nebulaB : PALETTE.accent;
+            float baseTop = height * (b == 0 ? 0.08f : 0.14f);
+            float ribbonH = height * (b == 0 ? 0.23f : 0.18f);
+            float phase = b * 2.1f;
+            float alphaBase = b == 0 ? 0.14f : 0.10f;
+            QuadBatch batch = new QuadBatch(slices * 2);
+            for (int i = 0; i < slices; i++) {
+                float u0 = i / (float) slices, u1 = (i + 1) / (float) slices;
+                float x0 = i * step, x1 = Math.min(width, (i + 1) * step);
+                float px0 = x0 - parallaxX * width * 0.012f * (b + 1);
+                float px1 = x1 - parallaxX * width * 0.012f * (b + 1);
+                float wave0 = (float) Math.sin(u0 * 6.5f + time * 0.35f + phase) * 18 * su
+                        + (float) Math.cos(u0 * 11.2f - time * 0.22f + phase) * 8 * su;
+                float wave1 = (float) Math.sin(u1 * 6.5f + time * 0.35f + phase) * 18 * su
+                        + (float) Math.cos(u1 * 11.2f - time * 0.22f + phase) * 8 * su;
+                float env0 = (float) Math.sin(Math.PI * u0);
+                float env1 = (float) Math.sin(Math.PI * u1);
+                float midY0 = baseTop + ribbonH * 0.55f + wave0;
+                float midY1 = baseTop + ribbonH * 0.55f + wave1;
+                float botY0 = baseTop + ribbonH + wave0 * 0.6f;
+                float botY1 = baseTop + ribbonH + wave1 * 0.6f;
+                int tint0 = ObservatoryPalette.mix(colA, colB, (float) (0.5 + 0.5 * Math.sin(u0 * 4.5f + time * 0.25f)));
+                int tint1 = ObservatoryPalette.mix(colA, colB, (float) (0.5 + 0.5 * Math.sin(u1 * 4.5f + time * 0.25f)));
+                int cMid0 = ObservatoryPalette.alpha(tint0, alphaBase * env0);
+                int cMid1 = ObservatoryPalette.alpha(tint1, alphaBase * env1);
+                int cTop0 = tint0 & 0xFFFFFF, cTop1 = tint1 & 0xFFFFFF;
+                batch.add(px0, baseTop + wave0 * 0.35f, cTop0, px0, midY0, cMid0, px1, midY1, cMid1, px1, baseTop + wave1 * 0.35f, cTop1);
+                batch.add(px0, midY0, cMid0, px0, botY0, cTop0, px1, botY1, cTop1, px1, midY1, cMid1);
+            }
+            batch.flush(r);
+        }
+    }
+
+    private static void drawConstellations(Renderer2D r, float width, float height, float time) {
+        if (stars.length < 12) return;
+        List<Star> anchors = new ArrayList<>();
+        for (Star s : stars) {
+            if (s.y() < 0.58f && (s.bright() || s.radius() > 0.85f)) {
+                anchors.add(s);
+                if (anchors.size() >= 26) break;
+            }
+        }
+        float maxDist = Math.min(width, height) * 0.16f;
+        float maxDistSq = maxDist * maxDist;
+        for (int i = 0; i < anchors.size(); i++) {
+            Star a = anchors.get(i);
+            float ax = a.x() * width - parallaxX * width * 0.02f * a.depth();
+            float ay = a.y() * height - parallaxY * height * 0.02f * a.depth();
+            int links = 0;
+            for (int j = i + 1; j < anchors.size() && links < 2; j++) {
+                Star b = anchors.get(j);
+                float bx = b.x() * width - parallaxX * width * 0.02f * b.depth();
+                float by = b.y() * height - parallaxY * height * 0.02f * b.depth();
+                float dx = bx - ax, dy = by - ay;
+                float dSq = dx * dx + dy * dy;
+                if (dSq > 140 && dSq < maxDistSq) {
+                    float fade = 1 - (float) Math.sqrt(dSq) / maxDist;
+                    float pulse = 0.65f + 0.35f * (float) Math.sin(time * 0.8f + i * 0.7f);
+                    r.sdf.roundLine(ax, ay, bx, by, 0.45f,
+                            ObservatoryPalette.alpha(ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.35f), 0.11f * fade * pulse));
+                    links++;
+                }
+            }
+        }
     }
 
     private static void drawStars(Renderer2D r, CinematicMenuModule module, float width, float height, float time) {
@@ -720,6 +810,9 @@ public final class ObservatoryMenuRenderer {
         r.area(xs, ys, count, height, hill);
         int hillRim = ObservatoryPalette.mix(hill, PALETTE.accent, 0.30f);
         for (int i = 0; i + 1 < count; i++) r.sdf.roundLine(xs[i], ys[i], xs[i + 1], ys[i + 1], 0.7f, hillRim);
+        r.gradient(0, height * 0.74f, width, height * 0.14f, 0x00000000,
+                ObservatoryPalette.alpha(PALETTE.nebulaC, 0.14f), ObservatoryPalette.alpha(PALETTE.nebulaC, 0.14f),
+                0x00000000, false);
 
         float[] groundYs = new float[count];
         for (int i = 0; i < count; i++) groundYs[i] = frontGround(xs[i], width, height, su);
@@ -1317,7 +1410,7 @@ public final class ObservatoryMenuRenderer {
 
     // ------------------------------------------------------------------ UI
 
-    private static void drawHeader(Renderer2D r, float width, float height, float ui, float intro) {
+    private static void drawHeader(Renderer2D r, CinematicMenuModule module, float width, float height, float ui, float intro) {
         if (STACK.isEmpty()) return;
         float top = STACK.getFirst().y - 70 * ui + (1 - intro) * 8 * ui;
         float titleSize = 25 * ui;
@@ -1336,6 +1429,9 @@ public final class ObservatoryMenuRenderer {
                 markSize * 0.7f, markSize * 0.7f, markSize * 0.35f, (6 + 5 * breathe) * ui,
                 ObservatoryPalette.alpha(PALETTE.accent, 0.25f + 0.25f * breathe));
         r.textures.image(MARK, x, titleY + (titleSize - markSize) / 2 - 1 * ui, markSize, markSize, WHITE);
+        float markCx = x + markSize / 2, markCy = titleY + (titleSize - markSize) / 2 - 1 * ui + markSize / 2;
+        r.sdf.border(markCx - markSize * 0.68f, markCy - markSize * 0.68f, markSize * 1.36f, markSize * 1.36f,
+                markSize * 0.68f, 0.6f * ui, ObservatoryPalette.alpha(PALETTE.accent, 0.22f + 0.14f * breathe));
         float textX = x + markSize + gap;
         int from = TEXT;
         int to = ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.25f);
@@ -1349,18 +1445,23 @@ public final class ObservatoryMenuRenderer {
             return ObservatoryPalette.mix(base, WHITE, (float) Math.exp(-d * d) * 0.85f);
         });
 
-        String subtitle = "OBSERVATORY";
-        float subSize = 7.5f * ui;
-        float subW = r.text.measure(subtitle, subSize).width();
-        float subY = titleY + titleSize + 9 * ui;
-        r.text.centered(subtitle, width / 2, subY, subSize, MUTED);
-        float lineW = 30 * ui;
-        float lineY = subY + subSize * 0.45f;
+        String subtitle = "OBSERVATORY  \u00b7  " + module.skyTheme().toUpperCase(Locale.ROOT);
+        float subSize = 7.2f * ui;
+        float subW = semibold(r).measure(subtitle, subSize).width();
+        float subY = titleY + titleSize + 7 * ui;
+        float pillW = subW + 16 * ui, pillH = subSize + 6 * ui;
+        float pillX = width / 2 - pillW / 2, pillY = subY - 3 * ui;
+        r.sdf.roundedRect(pillX, pillY, pillW, pillH, pillH / 2, ObservatoryPalette.alpha(GLASS, 0.45f));
+        r.sdf.border(pillX, pillY, pillW, pillH, pillH / 2, 0.6f, ObservatoryPalette.alpha(PALETTE.accent, 0.30f));
+        semibold(r).centered(subtitle, width / 2, r.text.topInBox(pillY, pillH, subSize), subSize,
+                ObservatoryPalette.mix(MUTED, WHITE, 0.35f));
+        float lineW = 28 * ui;
+        float lineY = pillY + pillH * 0.5f;
         int accent = PALETTE.accent;
-        r.gradient(width / 2 - subW / 2 - 10 * ui - lineW, lineY, lineW, Math.max(r.pixelSize(), 0.6f),
-                accent & 0xFFFFFF, accent & 0xFFFFFF, ObservatoryPalette.alpha(accent, 0.8f), ObservatoryPalette.alpha(accent, 0.8f), false);
-        r.gradient(width / 2 + subW / 2 + 10 * ui, lineY, lineW, Math.max(r.pixelSize(), 0.6f),
-                ObservatoryPalette.alpha(accent, 0.8f), ObservatoryPalette.alpha(accent, 0.8f), accent & 0xFFFFFF, accent & 0xFFFFFF, false);
+        r.gradient(pillX - 8 * ui - lineW, lineY, lineW, Math.max(r.pixelSize(), 0.6f),
+                accent & 0xFFFFFF, accent & 0xFFFFFF, ObservatoryPalette.alpha(accent, 0.75f), ObservatoryPalette.alpha(accent, 0.75f), false);
+        r.gradient(pillX + pillW + 8 * ui, lineY, lineW, Math.max(r.pixelSize(), 0.6f),
+                ObservatoryPalette.alpha(accent, 0.75f), ObservatoryPalette.alpha(accent, 0.75f), accent & 0xFFFFFF, accent & 0xFFFFFF, false);
     }
 
     private static float splitWidth(Slot slot) {
@@ -1458,7 +1559,7 @@ public final class ObservatoryMenuRenderer {
         if (!any && r.text.measure(detail, detailSize).width() > room) detail = "None yet";
         String clipped = clip(r, detail, detailSize, room);
         // A two-letter stub with an ellipsis reads as a glitch: show all of it or nothing.
-        if (!clipped.equals(detail) && clipped.replace("...", "").replace("ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦", "").length() < 6) clipped = "";
+        if (!clipped.equals(detail) && clipped.replace("...", "").replace("\u2026", "").length() < 6) clipped = "";
         if (!clipped.isEmpty()) {
             float detailW = r.text.measure(clipped, detailSize).width();
             r.text.draw(clipped, detailRight - detailW, r.text.topInBox(y, h, detailSize), detailSize, 0xC7E2E4F8);
@@ -1558,9 +1659,25 @@ public final class ObservatoryMenuRenderer {
                 : ObservatoryPalette.mix(PALETTE.nebulaC, PALETTE.accent, 0.35f * hover);
         float tintStrength = primary ? 0.26f + 0.08f * hover : 0.08f + 0.10f * hover;
         r.blur.liquidGlass(r, x, y, w, h, radius, tintColor | 0xFF000000, hover, tintStrength, 0.55f);
+        float innerR = Math.max(1f, radius - 1.2f * ui);
+        r.sdf.roundedRect(x + 1.5f * ui, y + 1 * ui, w - 3 * ui, Math.min(h * 0.38f, 8 * ui), innerR,
+                ObservatoryPalette.alpha(WHITE, 0.08f + 0.05f * hover));
+        if (hover > 0.02f || primary) {
+            float bounce = primary ? Math.max(0.45f, hover) : hover;
+            r.sdf.roundedRect(x + 3 * ui, y + h - 3.6f * ui, w - 6 * ui, 2.4f * ui, 1.2f * ui,
+                    ObservatoryPalette.alpha(PALETTE.accent, 0.14f * bounce));
+        }
+        r.sdf.border(x + 0.85f, y + 0.85f, w - 1.7f, h - 1.7f, Math.max(1f, radius - 0.85f), 0.55f,
+                ObservatoryPalette.alpha(WHITE, 0.12f + 0.10f * hover));
         int top = ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.45f), ObservatoryPalette.alpha(PALETTE.accent, 1f), hover * 0.7f);
         int bottom = ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.10f), ObservatoryPalette.alpha(PALETTE.accent, 0.45f), hover);
         r.sdf.gradientBorder(x, y, w, h, radius, 0.6f, top, bottom, bottom, ObservatoryPalette.alpha(WHITE, 0.25f));
+        if (primary || hover > 0.04f) {
+            float barStrength = primary ? Math.max(0.55f, hover) : hover;
+            float barH = h * (0.42f + 0.16f * barStrength);
+            r.sdf.roundedRect(x + 1.8f * ui, y + (h - barH) / 2, 1.8f * ui, barH, 0.9f * ui,
+                    ObservatoryPalette.alpha(PALETTE.accent, 0.85f * barStrength));
+        }
     }
 
     private static void drawDock(Renderer2D r, CinematicMenuModule module, float ui, int mouseX, int mouseY,
@@ -1573,6 +1690,10 @@ public final class ObservatoryMenuRenderer {
         float w = last.x + last.w + pad - x, h = first.h + pad * 2;
         r.sdf.shadow(x, y, w, h, h / 2, 14 * ui, 0x80000000);
         r.blur.liquidGlass(r, x, y, w, h, h / 2, PALETTE.skyTop | 0xFF000000, 0, 0.35f, 0.35f);
+        r.sdf.roundedRect(x + 6 * ui, y + 1.1f * ui, w - 12 * ui, Math.min(h * 0.35f, 7 * ui), h / 2,
+                ObservatoryPalette.alpha(WHITE, 0.07f));
+        r.sdf.border(x + 0.85f, y + 0.85f, w - 1.7f, h - 1.7f, h / 2 - 0.85f, 0.5f,
+                ObservatoryPalette.alpha(WHITE, 0.11f));
         r.sdf.gradientBorder(x, y, w, h, h / 2, 0.6f, ObservatoryPalette.alpha(WHITE, 0.38f),
                 ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.22f));
 
@@ -1630,25 +1751,56 @@ public final class ObservatoryMenuRenderer {
         }
     }
 
-    private static void drawAccountChip(Renderer2D r, float ui) {
+    private static void drawAccountChip(Renderer2D r, CinematicMenuModule module, float width, float ui,
+                                        int mouseX, int mouseY, float delta) {
         String name = Minecraft.getInstance().getUser().getName();
         String greeting = greeting();
         float nameSize = 8.5f * ui, greetSize = 6.5f * ui;
         float h = 26 * ui;
         float textW = Math.max(semibold(r).measure(name, nameSize).width(), r.text.measure(greeting, greetSize).width());
         float x = 12 * ui, y = 12 * ui;
-        float w = h + 4 * ui + textW + 12 * ui;
-        r.blur.liquidGlass(r, x, y, w, h, h / 2, PALETTE.skyTop | 0xFF000000, 0, 0.30f, 0.5f);
-        r.sdf.gradientBorder(x, y, w, h, h / 2, 0.6f, ObservatoryPalette.alpha(WHITE, 0.40f),
+        float w = h + 4 * ui + textW + 14 * ui;
+        accountX = x; accountY = y; accountW = w; accountH = h;
+        boolean accHovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
+        float accHover = Math.clamp(ACCOUNT_HOVER.update(accHovered ? 1 : 0, 18, 1, delta), 0, 1);
+
+        r.blur.liquidGlass(r, x, y, w, h, h / 2, PALETTE.skyTop | 0xFF000000, accHover * 0.6f, 0.30f + 0.08f * accHover, 0.5f);
+        r.sdf.roundedRect(x + 6 * ui, y + 1 * ui, w - 12 * ui, 5 * ui, h / 2, ObservatoryPalette.alpha(WHITE, 0.07f));
+        r.sdf.gradientBorder(x, y, w, h, h / 2, 0.6f,
+                ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.40f), ObservatoryPalette.alpha(PALETTE.accent, 0.9f), accHover),
                 ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.22f));
         float face = h - 9 * ui;
         float fx = x + 4.5f * ui, fy = y + 4.5f * ui;
         r.sdf.roundedRect(fx - 0.8f * ui, fy - 0.8f * ui, face + 1.6f * ui, face + 1.6f * ui, 2.5f * ui,
-                ObservatoryPalette.alpha(PALETTE.accent, 0.6f));
+                ObservatoryPalette.alpha(PALETTE.accent, 0.6f + 0.3f * accHover));
         ObservatoryPlayerModel.face(r, fx, fy, face);
         float tx = x + h + 2 * ui;
         r.text.draw(greeting, tx, y + 5 * ui, greetSize, MUTED);
         semibold(r).draw(name, tx, y + 5 * ui + greetSize + 3 * ui, nameSize, WHITE);
+
+        String themeLabel = module.skyTheme();
+        float pillSize = 7.6f * ui;
+        float pillTextW = semibold(r).measure(themeLabel, pillSize).width();
+        float px = x + w + 8 * ui;
+        float pw = 24 * ui + pillTextW + 12 * ui;
+        if (px + pw < width - 160 * ui) {
+            themePillX = px; themePillY = y; themePillW = pw; themePillH = h;
+            boolean pillHovered = mouseX >= px && mouseX <= px + pw && mouseY >= y && mouseY <= y + h;
+            float pillHover = Math.clamp(THEME_PILL_HOVER.update(pillHovered ? 1 : 0, 18, 1, delta), 0, 1);
+            r.blur.liquidGlass(r, px, y, pw, h, h / 2, PALETTE.nebulaC | 0xFF000000, pillHover * 0.7f, 0.22f + 0.14f * pillHover, 0.5f);
+            r.sdf.roundedRect(px + 6 * ui, y + 1 * ui, pw - 12 * ui, 5 * ui, h / 2, ObservatoryPalette.alpha(WHITE, 0.07f));
+            r.sdf.gradientBorder(px, y, pw, h, h / 2, 0.6f,
+                    ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.35f), ObservatoryPalette.alpha(PALETTE.accent, 1f), pillHover),
+                    ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.20f));
+            float dotY = y + h / 2;
+            r.sdf.circle(px + 10 * ui, dotY, 2.3f * ui, PALETTE.nebulaA);
+            r.sdf.circle(px + 14.5f * ui, dotY, 2.3f * ui, PALETTE.nebulaB);
+            r.sdf.circle(px + 19 * ui, dotY, 2.3f * ui, PALETTE.accent);
+            semibold(r).draw(themeLabel, px + 26 * ui, r.text.topInBox(y, h, pillSize), pillSize,
+                    ObservatoryPalette.mix(MUTED, WHITE, 0.55f + 0.45f * pillHover));
+        } else {
+            themePillX = themePillY = themePillW = themePillH = -1;
+        }
     }
 
     private static void drawFooter(Renderer2D r, float width, float height, float ui, int mouseX, int mouseY) {
@@ -1819,7 +1971,7 @@ public final class ObservatoryMenuRenderer {
 
     private static String clip(Renderer2D r, String text, float size, float maxWidth) {
         if (r.text.measure(text, size).width() <= maxWidth) return text;
-        String ellipsis = "ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦";
+        String ellipsis = "\u2026";
         int end = text.length();
         while (end > 0 && r.text.measure(text.substring(0, end) + ellipsis, size).width() > maxWidth) end--;
         return end <= 0 ? "" : text.substring(0, end).stripTrailing() + ellipsis;

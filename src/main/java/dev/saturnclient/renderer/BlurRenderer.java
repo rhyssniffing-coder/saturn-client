@@ -93,6 +93,7 @@ public final class BlurRenderer implements AutoCloseable {
     public synchronized void hudGlass(Renderer2D renderer, float x, float y, float width, float height,
                                       float radius, int tint) {
         frostedGlass(renderer, Glass.HUD, x, y, width, height, radius, tint, MENU_GLASS_SPLIT, tint, 0);
+        drawGlassFinish(renderer, x, y, width, height, radius, ThemeColors.primary());
     }
 
     public synchronized void frostedGlassShape(Renderer2D renderer, float x, float y, float width, float height, int tint,
@@ -118,11 +119,32 @@ public final class BlurRenderer implements AutoCloseable {
                 renderer.sdf.roundedRect(x + 1, y + 1, width - 2, hh, Math.max(0, radius - 1), hTint);
                 renderer.sdf.roundLine(x + 10, y + hh, x + width - 10, y + hh, 1, SaturnStyle.alpha(0xFFFFFFFF, 0x18));
             }
-            renderer.sdf.border(x, y, width, height, radius, 1, SaturnStyle.alpha(0xFFFFFFFF, 0x1A));
+            drawGlassFinish(renderer, x, y, width, height, radius, ThemeColors.primary());
             return;
         }
         frostedGlass(renderer, glass, x, y, width, height, radius, tint, -Math.clamp(headerHeight, 0, height),
                 headerColor, edges);
+    }
+
+    public static void drawGlassFinish(Renderer2D renderer, float x, float y, float width, float height,
+                                       float radius, int accent) {
+        if (width <= 6 || height <= 6) return;
+        float corner = SdfPipeline.corner(radius, width, height);
+        float innerR = Math.max(1f, corner - 1f);
+        float sheenH = Math.clamp(height * 0.28f, 2.5f, 8f);
+        renderer.sdf.roundedRect(x + 1.2f, y + 0.9f, width - 2.4f, sheenH, innerR, SaturnStyle.alpha(0xFFFFFFFF, 0x10));
+        if (height > 12) {
+            float causticH = Math.clamp(height * 0.18f, 2f, 5f);
+            renderer.sdf.roundedRect(x + 2.5f, y + height - causticH - 1f, width - 5f, causticH, innerR,
+                    SaturnStyle.alpha(accent, 0x16));
+        }
+        renderer.sdf.border(x + 0.8f, y + 0.8f, width - 1.6f, height - 1.6f, innerR, 0.7f,
+                SaturnStyle.alpha(0xFFFFFFFF, 0x14));
+        renderer.sdf.gradientBorder(x, y, width, height, corner, 0.8f,
+                SaturnStyle.alpha(SaturnStyle.mix(0xFFFFFFFF, accent, 0.45f), 0x42),
+                SaturnStyle.alpha(0xFFFFFFFF, 0x14),
+                SaturnStyle.alpha(accent, 0x26),
+                SaturnStyle.alpha(0xFFFFFFFF, 0x22));
     }
 
     private void roundedSurface(Renderer2D renderer, float x, float y, float width, float height,

@@ -41,6 +41,8 @@ public final class CinematicMenuModule extends Module {
     private final ColorSetting customNebulaB = addSetting(new ColorSetting("Custom nebula B", 0xFF22D3EE));
     private final ColorSetting customNebulaC = addSetting(new ColorSetting("Custom nebula C", 0xFF3B2BB8));
     private final BooleanSetting shootingStars = addSetting(new BooleanSetting("Shooting stars", true));
+    private final BooleanSetting aurora = addSetting(new BooleanSetting("Aurora", true));
+    private final BooleanSetting constellations = addSetting(new BooleanSetting("Constellations", true));
     private final PercentSetting starDensity = addSetting(new PercentSetting("Star density", 100));
     private final BooleanSetting skinPreview = addSetting(new BooleanSetting("Skin preview", true));
     private final BooleanSetting parallax = addSetting(new BooleanSetting("Parallax", true));
@@ -81,6 +83,8 @@ public final class CinematicMenuModule extends Module {
         parallax.visibleWhen(() -> !lowMotion());
         skyTheme.visibleWhen(this::observatorySelected);
         shootingStars.visibleWhen(this::observatorySelected);
+        aurora.visibleWhen(this::observatorySelected);
+        constellations.visibleWhen(this::observatorySelected);
         starDensity.visibleWhen(this::observatorySelected);
         skinPreview.visibleWhen(this::observatorySelected);
         customNebulaA.visibleWhen(() -> observatorySelected() && "Custom".equals(skyTheme.get()));
@@ -331,6 +335,14 @@ public final class CinematicMenuModule extends Module {
 
     public boolean shootingStars() {
         return shootingStars.get();
+    }
+
+    public boolean aurora() {
+        return aurora.get();
+    }
+
+    public boolean constellations() {
+        return constellations.get();
     }
 
     public int starDensity() {

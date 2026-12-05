@@ -173,6 +173,7 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
         float headRadius = 6;
         renderer.blur.frostedGlass(renderer, Glass.HUD, 0, 0, width, HEIGHT, radius, ThemeColors.hudPanel(),
                 HEAD_PANEL_WIDTH, ThemeColors.hudHeader(), edges);
+        dev.saturnclient.renderer.BlurRenderer.drawGlassFinish(renderer, 0, 0, width, HEIGHT, radius, ThemeColors.primary());
         float headX = (HEAD_PANEL_WIDTH - HEAD_SIZE) / 2;
         float headY = (HEIGHT - HEAD_SIZE) / 2;
         SaturnStyle.orbit(renderer, headX + HEAD_SIZE / 2, headY + HEAD_SIZE / 2, HEAD_SIZE * 0.42f);
@@ -186,6 +187,10 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
                 8f / 64, 8f / 64, 16f / 64, 16f / 64, headColor);
         renderer.textures.roundedRegion(skin, headX + headOffset, headY + headOffsetY, HEAD_SIZE, HEAD_SIZE, headRadius,
                 40f / 64, 8f / 64, 48f / 64, 16f / 64, headColor);
+        if (hurt > 0.02f) {
+            renderer.sdf.border(headX + headOffset - 0.8f, headY + headOffsetY - 0.8f, HEAD_SIZE + 1.6f, HEAD_SIZE + 1.6f,
+                    headRadius, 1.2f, SaturnStyle.alpha(SaturnStyle.danger(), Math.round(210 * hurt)));
+        }
         float contentX = HEAD_PANEL_WIDTH + INFO_PADDING;
         float contentWidth = width - HEAD_PANEL_WIDTH - INFO_PADDING * 2;
         float nameHeight = renderer.text.lineHeight(FONT_SIZE);
@@ -203,7 +208,8 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
         float heartOffset = (pulsingHeartSize - heartSize) / 2;
         renderer.textures.icon(SaturnClient.id("icons/hud/heart.png"), contentX - heartOffset, heartY - heartOffset,
                 pulsingHeartSize, AccentWave.text(SaturnStyle.danger(), 1 - hurt));
-        float displayedHealth = Math.round(health * player.getMaxHealth() * 10) / 10f;
+        float absorption = Math.max(0f, player.getAbsorptionAmount());
+        float displayedHealth = Math.round((health * player.getMaxHealth() + absorption) * 10) / 10f;
         String healthText = displayedHealth == Math.round(displayedHealth)
                 ? Integer.toString(Math.round(displayedHealth)) : String.format(Locale.ROOT, "%.1f", displayedHealth);
         healthDigits.update(renderer, healthText, delta);
@@ -223,6 +229,13 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
         if (filled > 0) {
             renderer.sdf.clippedRoundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3, SaturnStyle.good(),
                     contentX - 1, barY - 1, contentX + filled + (health >= 1 ? 1 : 0), barY + HEALTH_BAR_HEIGHT + 1);
+        }
+        if (absorption > 0.05f) {
+            float absFraction = Math.clamp(absorption / Math.max(1f, player.getMaxHealth()), 0f, 1f);
+            float absWidth = barWidth * absFraction;
+            renderer.sdf.clippedRoundedRect(contentX, barY, barWidth, HEALTH_BAR_HEIGHT, 3,
+                    SaturnStyle.alpha(0xFFFFD84D, 0xEE),
+                    contentX - 1, barY - 1, contentX + absWidth, barY + 3.2f);
         }
     }
 

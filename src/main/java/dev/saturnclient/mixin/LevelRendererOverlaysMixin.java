@@ -7,8 +7,10 @@ import dev.saturnclient.renderer.TargetStrafeRingRenderer;
 import dev.saturnclient.renderer.TrajectoryRenderer;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.movement.TargetStrafeModule;
+import dev.saturnclient.systems.modules.render.HitEffectsModule;
 import dev.saturnclient.systems.modules.render.PlaceModule;
 import dev.saturnclient.systems.modules.render.TargetEspModule;
+import dev.saturnclient.systems.modules.render.TotemPopChamsModule;
 import dev.saturnclient.systems.modules.render.TrajectoryModule;
 import dev.saturnclient.systems.modules.render.esp.EspModule;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -28,6 +30,8 @@ public abstract class LevelRendererOverlaysMixin {
             TrajectoryRenderer.submit(SaturnClient.MODULES.get(TrajectoryModule.class), pose, state, collector);
             TargetStrafeRingRenderer.submit(SaturnClient.MODULES.get(TargetStrafeModule.class), pose, state, collector);
             TargetEspRenderer.submit(SaturnClient.MODULES.get(TargetEspModule.class), pose, state, collector);
+            SaturnClient.MODULES.get(HitEffectsModule.class).submit(pose, state, collector);
+            SaturnClient.MODULES.get(TotemPopChamsModule.class).submit(pose, state, collector);
             CombatLagRenderer.submit(pose, state, collector);
             SaturnClient.MODULES.get(PlaceModule.class).submit(pose, state, collector);
         }

@@ -77,13 +77,24 @@ public final class TargetEspRenderer {
         var center = target.getPosition(state.worldPartialTicks)
                 .add(0, target.getBbHeight() * 0.55, 0).subtract(state.cameraRenderState.pos);
         double time = snapshot.time();
-        int color = hurtColor(target, SaturnStyle.accent(), state.worldPartialTicks);
+        int baseColor = SaturnStyle.accent();
+        if (snapshot.healthColor() && target instanceof LivingEntity living) {
+            float hp = Math.clamp((living.getHealth() + living.getAbsorptionAmount()) / Math.max(1f, living.getMaxHealth()), 0f, 1f);
+            baseColor = hp < 0.5f
+                    ? SaturnStyle.mix(SaturnStyle.danger(), SaturnStyle.caution(), hp * 2f)
+                    : SaturnStyle.mix(SaturnStyle.caution(), SaturnStyle.good(), (hp - 0.5f) * 2f);
+        }
+        int color = hurtColor(target, baseColor, state.worldPartialTicks);
         if (snapshot.mode().equals("Crosshair")) {
             crosshair(snapshot, pose, state, collector, center, time, color);
             return;
         }
         if (snapshot.mode().equals("Ring")) {
             ring(snapshot, pose, state, collector, time, color);
+            return;
+        }
+        if (snapshot.mode().equals("Helix")) {
+            helix(snapshot, pose, state, collector, center, time, color);
             return;
         }
         float radius = Math.max(0.45f, target.getBbWidth() * 1.05f);
@@ -166,6 +177,73 @@ public final class TargetEspRenderer {
             }
             int ribbonColor = ARGB.srgbLerp(0.5f, color, SaturnStyle.ring());
             ribbon(vertices, matrix, base, y, radius, RING_WIDTH * scale, ARGB.multiplyAlpha(ribbonColor, opacity));
+        });
+    }
+
+    private static void helix(TargetEspModule.Snapshot snapshot, PoseStack pose, LevelRenderState state,
+                              SubmitNodeCollector collector, Vec3 center, double time, int color) {
+        var target = snapshot.target();
+        var base = target.getPosition(state.worldPartialTicks).subtract(state.cameraRenderState.pos);
+        float height = target.getBbHeight();
+        float scale = snapshot.size() / 0.75f;
+        float radius = (target.getBbWidth() * 0.65f + 0.38f) * scale;
+        float opacity = snapshot.opacity();
+        double phase = time * 2.4;
+        double waveY = base.y + height * (0.5 + 0.42 * Math.sin(phase));
+        double tailMag = Math.min(0.42, height * 0.28);
+        double tailY = Math.clamp(waveY + (Math.cos(phase) >= 0 ? -tailMag : tailMag), base.y + 0.02, base.y + height + 0.1);
+        int hot = ARGB.srgbLerp(0.55f, color, SaturnStyle.ring());
+
+        collector.submitCustomGeometry(pose, RING, (transform, vertices) -> {
+            var matrix = transform.pose();
+            int topCol = ARGB.multiplyAlpha(hot, opacity * 0.48f);
+            int botCol = ARGB.multiplyAlpha(color, 0f);
+            for (int i = 0; i < RING_POINTS; i++) {
+                double a0 = i * Math.PI * 2 / RING_POINTS;
+                double a1 = (i + 1) * Math.PI * 2 / RING_POINTS;
+                ringVertex(vertices, matrix, base, radius, a0, waveY, topCol);
+                ringVertex(vertices, matrix, base, radius, a0, tailY, botCol);
+                ringVertex(vertices, matrix, base, radius, a1, tailY, botCol);
+                ringVertex(vertices, matrix, base, radius, a1, waveY, topCol);
+            }
+            ribbon(vertices, matrix, base, waveY, radius, RING_WIDTH * 1.35f * scale, ARGB.multiplyAlpha(hot, opacity * 0.95f));
+            ribbon(vertices, matrix, base, base.y + 0.04, radius * 1.06f, RING_WIDTH * 0.9f * scale, ARGB.multiplyAlpha(color, opacity * 0.65f));
+
+            // Tilted orbital Saturn ring
+            double tiltX = Math.sin(phase * 0.65) * 0.38;
+            double tiltZ = Math.cos(phase * 0.65) * 0.38;
+            float orbR = radius * 1.12f;
+            int orbCol = ARGB.multiplyAlpha(ARGB.srgbLerp(0.4f, color, ThemeColors.secondary()), opacity * 0.72f);
+            for (int i = 0; i < RING_POINTS; i++) {
+                double a0 = i * Math.PI * 2 / RING_POINTS;
+                double a1 = (i + 1) * Math.PI * 2 / RING_POINTS;
+                Vec3 p0 = new Vec3(center.x + Math.cos(a0) * orbR, center.y + (Math.cos(a0) * tiltX + Math.sin(a0) * tiltZ) * orbR, center.z + Math.sin(a0) * orbR);
+                Vec3 p1 = new Vec3(center.x + Math.cos(a1) * orbR, center.y + (Math.cos(a1) * tiltX + Math.sin(a1) * tiltZ) * orbR, center.z + Math.sin(a1) * orbR);
+                Vec3 side = new Vec3(0, RING_WIDTH * 0.9f * scale, 0);
+                ribbonVertex(vertices, matrix, p0.subtract(side), orbCol);
+                ribbonVertex(vertices, matrix, p0.add(side), orbCol);
+                ribbonVertex(vertices, matrix, p1.add(side), orbCol);
+                ribbonVertex(vertices, matrix, p1.subtract(side), orbCol);
+            }
+        });
+
+        // 3 orbiting moons with glowing comet tails
+        var rightVector = new Vector3f(1, 0, 0).rotate(state.cameraRenderState.orientation);
+        var upVector = new Vector3f(0, 1, 0).rotate(state.cameraRenderState.orientation);
+        var right = new Vec3(rightVector.x, rightVector.y, rightVector.z);
+        var up = new Vec3(upVector.x, upVector.y, upVector.z);
+        collector.submitCustomGeometry(pose, GHOST, (transform, vertices) -> {
+            for (int moon = 0; moon < 3; moon++) {
+                double headAng = phase * 1.45 + moon * (Math.PI * 2 / 3);
+                for (int step = 6; step >= 0; step--) {
+                    double ang = headAng - step * 0.11;
+                    float frac = step / 6f;
+                    Vec3 pos = new Vec3(base.x + Math.cos(ang) * radius, waveY, base.z + Math.sin(ang) * radius);
+                    float orbSize = (step == 0 ? 0.16f : 0.11f * (1 - frac * 0.65f)) * scale;
+                    int orbTint = step == 0 ? SaturnStyle.ring() : color;
+                    glow(vertices, transform.pose(), pos, right, up, orbSize, orbTint, opacity * (1 - frac * 0.8f));
+                }
+            }
         });
     }
 

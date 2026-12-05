@@ -18,10 +18,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 
 public final class TargetEspModule extends Module {
-    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Ghost", "Ghost", "Crosshair", "Ring"));
+    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Ghost", "Ghost", "Crosshair", "Ring", "Helix"));
     private final IntSetting size = addSetting(new IntSetting("Size", 75, 25, 150));
     private final IntSetting speed = addSetting(new IntSetting("Speed", 10, 2, 30));
     private final IntSetting length = addSetting(new IntSetting("Trail length", 25, 10, 40));
+    private final BooleanSetting healthColor = addSetting(new BooleanSetting("Health color", false));
     private final SecondsSetting holdTime = addSetting(new SecondsSetting("Hold time", 15, 50));
     private final BooleanSetting others = addSetting(new BooleanSetting("Others", false));
     private final FrameClock clock = new FrameClock();
@@ -69,7 +70,7 @@ public final class TargetEspModule extends Module {
         animationTime += delta * speed.get() / 10.0;
         float opacity = visibility.update(selected == null ? 0 : 1, 20, 1, delta);
         if (target == null || opacity <= 0.001f) return null;
-        return new Snapshot(target, opacity, mode.get(), size.get() / 100f, animationTime, length.get());
+        return new Snapshot(target, opacity, mode.get(), size.get() / 100f, animationTime, length.get(), healthColor.get());
     }
 
     private boolean valid(Minecraft client, Entity candidate) {
@@ -92,6 +93,6 @@ public final class TargetEspModule extends Module {
         reset();
     }
 
-    public record Snapshot(Entity target, float opacity, String mode, float size, double time, int length) {
+    public record Snapshot(Entity target, float opacity, String mode, float size, double time, int length, boolean healthColor) {
     }
 }
