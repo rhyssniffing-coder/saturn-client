@@ -34,6 +34,7 @@ import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Random;
 import java.util.function.Predicate;
 
 /**
@@ -53,7 +54,9 @@ import java.util.function.Predicate;
 public final class AutoMaceModule extends Module {
     /** Backoff before re-arming after a failed or completed strike; stops rapid hotbar thrash. */
     private static final int RETRY_COOLDOWN_TICKS = 10;
+    private static final Random RANDOM = new Random();
     private final BooleanSetting shieldBreaker = addSetting(new BooleanSetting("Shield breaker", true));
+    private final BooleanSetting humanize = addSetting(new BooleanSetting("Humanize", true));
     private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 20));
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
     private final IntSetting range = addSetting(new IntSetting("Range", 6, 1, 6));
@@ -76,6 +79,8 @@ public final class AutoMaceModule extends Module {
     private long switchTick;
     private long restoreTick;
     private long retryTick;
+    private long pendingStrikeTick;
+    private int pendingStrikeSlot = -1;
 
     public AutoMaceModule() {
         super("AutoMace", "Times mace strikes and smash attacks against nearby targets.", Category.COMBAT);
@@ -88,6 +93,7 @@ public final class AutoMaceModule extends Module {
         sourcePlayer = null;
         sourceItem = null;
         sourceSlot = -1;
+        pendingStrikeSlot = -1;
         SaturnClient.ROTATIONS.clear();
     }
 
@@ -117,6 +123,10 @@ public final class AutoMaceModule extends Module {
             if (sourcePlayer != client.player || ticks < sourceReadyTick) {
                 return;
             }
+        }
+        if (pendingStrikeSlot >= 0) {
+            executePendingStrike(client);
+            return;
         }
         if (originalSlot >= 0 && !waitingForMace) {
             return;
@@ -163,18 +173,53 @@ public final class AutoMaceModule extends Module {
         attackTarget = target;
         if (breakShield) {
             int axe = prepareWeapon(client, stack -> stack.is(ItemTags.AXES));
-            if (axe < 0 || !AttributeSwap.attackWithSlot(client, target, axe)) {
+            if (axe < 0 || !AttributeSwap.swap(client, axe)) {
                 retryTick = ticks + RETRY_COOLDOWN_TICKS;
                 restore(client);
                 return;
             }
+            selectedSlot = axe;
+            scheduleStrike(axe);
             waitingForMace = true;
-            switchTick = ticks + switchDelay.get();
-            if (switchDelay.get() > 0) {
-                return;
-            }
+            switchTick = ticks + switchDelay.get() + (humanize.get() ? RANDOM.nextInt(2) : 0);
+            return;
         }
         attackMace(client);
+    }
+
+    /**
+     * Swaps only; the attack is sent on a later tick. Same-tick swap+attack is the
+     * packet-order pattern server anticheats flag first (see docs/DETECTION.md).
+     */
+    private void scheduleStrike(int slot) {
+        pendingStrikeSlot = slot;
+        pendingStrikeTick = ticks;
+    }
+
+    private void executePendingStrike(Minecraft client) {
+        if (!isCurrentSwap(client) || !validAttackTarget(client, attackTarget)) {
+            retryTick = ticks + RETRY_COOLDOWN_TICKS;
+            restore(client);
+            return;
+        }
+        if (humanize.get() && client.player.getAttackStrengthScale(0) < 0.75f) {
+            return;
+        }
+        if (!AttackUtils.attack(client, attackTarget)) {
+            retryTick = ticks + RETRY_COOLDOWN_TICKS;
+            restore(client);
+            return;
+        }
+        pendingStrikeSlot = -1;
+        if (waitingForMace) {
+            return;
+        }
+        waitingForMace = false;
+        restoreTick = ticks + swapBackDelay.get() + (humanize.get() ? RANDOM.nextInt(2) : 0);
+        retryTick = Math.max(retryTick, restoreTick + RETRY_COOLDOWN_TICKS);
+        if (swapBackDelay.get() == 0) {
+            restore(client);
+        }
     }
 
     private void attackMace(Minecraft client) {
@@ -184,17 +229,13 @@ public final class AutoMaceModule extends Module {
             return;
         }
         int mace = prepareWeapon(client, stack -> stack.is(Items.MACE));
-        if (mace < 0 || !AttributeSwap.attackWithSlot(client, attackTarget, mace)) {
+        if (mace < 0 || !AttributeSwap.swap(client, mace)) {
             retryTick = ticks + RETRY_COOLDOWN_TICKS;
             restore(client);
             return;
         }
-        waitingForMace = false;
-        restoreTick = ticks + swapBackDelay.get();
-        retryTick = Math.max(retryTick, restoreTick + RETRY_COOLDOWN_TICKS);
-        if (swapBackDelay.get() == 0) {
-            restore(client);
-        }
+        selectedSlot = mace;
+        scheduleStrike(mace);
     }
 
     public void tickSwap(Minecraft client) {
