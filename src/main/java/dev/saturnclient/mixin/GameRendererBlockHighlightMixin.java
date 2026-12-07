@@ -3,6 +3,7 @@ package dev.saturnclient.mixin;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.render.BlockHighlightModule;
+import dev.saturnclient.systems.modules.render.WaypointsModule;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
@@ -26,6 +27,7 @@ public abstract class GameRendererBlockHighlightMixin {
             "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V",
             shift = At.Shift.AFTER))
     private void saturn$blockHighlight(CallbackInfo ci, @Local CameraRenderState camera) {
+        SaturnClient.MODULES.get(WaypointsModule.class).render(camera, featureRenderDispatcher, mainRenderTarget, resourcePool);
         if (!PostProcessingModule.active()) return;
         SaturnClient.MODULES.get(BlockHighlightModule.class).render(camera, featureRenderDispatcher, mainRenderTarget, resourcePool);
     }

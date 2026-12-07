@@ -2,6 +2,8 @@ package dev.saturnclient.gui.screens;
 
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
+import dev.saturnclient.audio.SaturnSounds;
+import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.hud.HudOrder;
 import dev.saturnclient.systems.hud.PlacedHudElement;
@@ -54,6 +56,7 @@ public final class HudChatOverlay extends Screen {
         if (hud == null || !hud.mouseClicked(event)) return false;
         dragging = hud;
         HudOrder.raise(hud);
+        UiSounds.play(SaturnSounds.KEY_LATCH);
         return true;
     }
 
@@ -97,6 +100,7 @@ public final class HudChatOverlay extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (dragging instanceof PlacedHudElement placed) {
             placed.placement().resize(vertical);
+            UiSounds.play(SaturnSounds.SLIDER);
             return true;
         }
         return false;

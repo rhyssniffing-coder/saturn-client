@@ -220,10 +220,17 @@ public abstract class BlockInteractionController<T extends BlockInteractionContr
     }
 
     public void tickInput(Minecraft client) {
-        if (restorePending || manualUseTick == ticks || !prepare(client)) {
+        if (restorePending || manualUseTick == ticks || ticks < nextPlace || !prepare(client)) {
             return;
         }
-        if (ticks < nextPlace || ticks - switchTick < switchDelay.get()
+        if (ticks - switchTick > 12) {
+            // Rotation never aligned to the support face: release the slot instead of
+            // holding the hotbar hostage and retrying robotically.
+            nextPlace = ticks + 10;
+            restore(client);
+            return;
+        }
+        if (ticks - switchTick < switchDelay.get()
                 || !holding(client, target)) {
             return;
         }

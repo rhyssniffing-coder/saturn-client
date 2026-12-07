@@ -121,6 +121,19 @@ import dev.saturnclient.systems.modules.render.TotemPopChamsModule;
 import dev.saturnclient.systems.modules.render.VignetteModule;
 import dev.saturnclient.systems.modules.render.WatermarkModule;
 import dev.saturnclient.systems.modules.render.WetFloorModule;
+import dev.saturnclient.systems.modules.render.SpearChargeDamageModule;
+import dev.saturnclient.systems.modules.render.WaypointsModule;
+import dev.saturnclient.systems.modules.combat.StunCobModule;
+import dev.saturnclient.systems.modules.combat.XbowCartModule;
+import dev.saturnclient.systems.modules.player.TeamsModule;
+import dev.saturnclient.systems.modules.player.TotemFlowModule;
+import dev.saturnclient.systems.modules.player.ArmorAlertModule;
+import dev.saturnclient.systems.modules.player.AutoEatModule;
+import dev.saturnclient.systems.modules.player.AutoReconnectModule;
+import dev.saturnclient.systems.modules.player.VisualRangeModule;
+import dev.saturnclient.systems.modules.player.MouseTweaksModule;
+import dev.saturnclient.systems.modules.player.ChatWaypointsModule;
+import dev.saturnclient.systems.modules.client.DiscordRpcModule;
 import dev.saturnclient.systems.modules.render.DynamicIslandModule;
 import dev.saturnclient.systems.modules.render.esp.EspModule;
 import dev.saturnclient.systems.modules.render.MinimapModule;
@@ -280,6 +293,19 @@ public class ModuleManager {
         register(new AmbienceModule());
         register(new AnimeSkyModule());
         register(new WetFloorModule());
+        register(new SpearChargeDamageModule());
+        register(new WaypointsModule());
+        register(new StunCobModule());
+        register(new XbowCartModule());
+        register(new TeamsModule());
+        register(new TotemFlowModule());
+        register(new ArmorAlertModule());
+        register(new AutoEatModule());
+        register(new AutoReconnectModule());
+        register(new VisualRangeModule());
+        register(new MouseTweaksModule());
+        register(new ChatWaypointsModule());
+        register(new DiscordRpcModule());
         register(new MinimapModule());
         register(new CrosshairModule());
         register(new ClientUsersModule());
@@ -350,7 +376,7 @@ public class ModuleManager {
         for (Module module : modulesSnapshot) {
             BindState state = bindStates.computeIfAbsent(module, ignored -> new BindState());
             int key = module.bind().get();
-            boolean pressed = module.bind().isDown();
+            boolean pressed = !module.toggleBindBlocked() && module.bind().isDown();
             BindModeSetting.Mode mode = module.bindMode().get();
             updateBind(module, state, key, mode, pressed, canUseBind(client, module));
         }
@@ -411,6 +437,12 @@ public class ModuleManager {
 
     public void tick(Minecraft client) {
         if (client.player == null) {
+            // Menus / disconnect screens: only modules that opted in keep running.
+            for (Module module : modules) {
+                if (module.isEnabled() && module.runsWithoutPlayer()) {
+                    module.tick(client);
+                }
+            }
             return;
         }
         for (Module module : modules) {

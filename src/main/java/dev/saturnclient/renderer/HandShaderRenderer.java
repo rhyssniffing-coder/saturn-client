@@ -114,6 +114,39 @@ public final class HandShaderRenderer implements AutoCloseable {
         }
     }
 
+    /** True when the shared glow post effect loaded, so callers can fall back to direct draws. */
+    public boolean glowAvailable() {
+        return Minecraft.getInstance().getShaderManager()
+                .getPostChain(POST_EFFECT, Set.of(PostChain.MAIN_TARGET_ID)) != null;
+    }
+
+    /**
+     * Draws the submitted geometry straight into the main target with no glow pass.
+     * Used as a fallback so world overlays still show if the post chain is missing.
+     */
+    public void renderDirect(CameraRenderState camera, FeatureRenderDispatcher dispatcher, SubmitNodeStorage storage,
+                             RenderTarget output, GraphicsResourceAllocator allocator) {
+        var view = RenderSystem.getModelViewStack();
+        view.pushMatrix();
+        try {
+            view.mul(camera.viewRotationMatrix);
+            try (var frame = dispatcher.prepareFrame(storage)) {
+                if (frame.isEmpty()) {
+                    return;
+                }
+                var encoder = RenderSystem.getDevice().createCommandEncoder();
+                try (var pass = encoder.createRenderPass(() -> "Saturn direct world overlay",
+                        output.getColorTextureView(), Optional.empty(),
+                        output.getDepthTextureView(), OptionalDouble.empty())) {
+                    RenderSystem.bindDefaultUniforms(pass);
+                    FeatureRenderDispatcher.renderAllFeatures(pass, frame);
+                }
+            }
+        } finally {
+            view.popMatrix();
+        }
+    }
+
     private void ensureTarget(int width, int height) {
         if (mask != null && mask.width == width && mask.height == height) {
             return;

@@ -7,6 +7,7 @@ import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.settings.Setting;
+import dev.saturnclient.settings.StringSetting;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
 import dev.saturnclient.systems.modules.Module;
@@ -14,6 +15,7 @@ import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.modules.render.WatermarkModule;
 import dev.saturnclient.systems.modules.render.DynamicIslandModule;
+import dev.saturnclient.systems.modules.render.WaypointsModule;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -48,7 +50,7 @@ public final class ConfigManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(ConfigManager.class);
 
     private final ModuleManager manager;
-    /** Original Genuise/Saturn data directory, kept readable for config continuity. */
+    /** Original Saturn data directory, kept readable for config continuity. */
     private final Path directory;
     /** Active game-version namespace under {@code configs/}. */
     private final Path versionDirectory;
@@ -272,6 +274,24 @@ public final class ConfigManager {
                 for (var entry : settings(module).entrySet()) {
                     if (savedSettings.has(entry.getKey())) changes.add(change(entry.getValue(), savedSettings.get(entry.getKey())));
                 }
+                // Waypoints used to expose two identically named "Bind" rows, so
+                // bind:Bind:1 became the create bind and bind:Bind:2 the module toggle.
+                // Both ended up on the same key and pressing it turned the module off.
+                // Move the create bind to its new name and drop the conflicting toggle.
+                if (module instanceof WaypointsModule) {
+                    var current = settings(module);
+                    var create = current.get("bind:Create bind:1");
+                    var toggle = current.get("bind:Bind:1");
+                    if (create != null && !savedSettings.has("bind:Create bind:1")
+                            && savedSettings.has("bind:Bind:2")) {
+                        changes.add(change(create, savedSettings.get("bind:Bind:2")));
+                    }
+                    if (toggle != null && savedSettings.has("bind:Bind:2")) {
+                        changes.add(change(toggle, new JsonPrimitive(-1)));
+                        // That stale toggle is what disabled the module; restore it.
+                        enabled = true;
+                    }
+                }
                 if (!(module instanceof DynamicIslandModule) && module instanceof PlacedHudElement hud && data.has("hud")) {
                     var placement = data.getAsJsonObject("hud");
                     float horizontal = number(placement.get("horizontal"), 0, 1);
@@ -291,6 +311,7 @@ public final class ConfigManager {
             for (var plan : plans) if (!(plan.module() instanceof ClickGuiModule)) plan.module().setEnabled(false);
             for (var plan : plans) for (var change : plan.changes()) change.run();
             for (var plan : plans) if (!(plan.module() instanceof ClickGuiModule)) plan.module().setEnabled(plan.enabled());
+            for (var plan : plans) plan.module().onConfigLoaded();
         } finally {
             notifications.mute(false);
         }
@@ -446,7 +467,8 @@ public final class ConfigManager {
         for (var setting : module.settings()) {
             String type = setting instanceof BindModeSetting ? "bind-mode" : setting instanceof BindSetting ? "bind"
                     : setting instanceof ColorSetting ? "color" : setting instanceof IntSetting ? "number"
-                    : setting instanceof BooleanSetting ? "boolean" : setting instanceof ModeSetting ? "mode" : null;
+                    : setting instanceof BooleanSetting ? "boolean" : setting instanceof ModeSetting ? "mode"
+                    : setting instanceof StringSetting ? "string" : null;
             if (type == null) continue;
             String key = type + ":" + setting.name();
             int occurrence = counts.merge(key, 1, Integer::sum);
@@ -468,6 +490,11 @@ public final class ConfigManager {
             String choice = value.getAsString();
             if (!mode.choices().contains(choice)) return () -> { };
             return () -> mode.selectChoice(choice);
+        }
+        if (setting instanceof StringSetting text) {
+            if (!value.isJsonPrimitive()) throw new IllegalArgumentException("Expected a string");
+            String stored = value.getAsString();
+            return () -> text.setValue(stored);
         }
         int number = integer(value);
         if (setting instanceof ColorSetting color) {

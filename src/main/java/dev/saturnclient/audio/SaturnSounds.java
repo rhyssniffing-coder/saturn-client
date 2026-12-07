@@ -6,7 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 
-/** GUI sound events (sounds sourced from the KOTH client, MIT-friendly usage). */
+/** GUI sound events (original Saturn Client recordings). */
 public final class SaturnSounds {
     public static final SoundEvent CLICK = register("ui.click");
     public static final SoundEvent HOVER = register("ui.hover");

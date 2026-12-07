@@ -2,6 +2,8 @@ package dev.saturnclient.gui.screens;
 
 import dev.saturnclient.SaturnClient;
 
+import dev.saturnclient.audio.SaturnSounds;
+import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
@@ -14,6 +16,7 @@ import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.Setting;
 import dev.saturnclient.settings.SliderSetting;
+import dev.saturnclient.settings.StringSetting;
 import dev.saturnclient.systems.beta.BetaBuildInfo;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.modules.Category;
@@ -139,6 +142,7 @@ public final class OgModernScreen extends Screen {
     private ColorSetting draggedColor;
     private SliderSetting draggedSlider;
     private IntSetting editingSlider;
+    private StringSetting editingText;
     private BindSetting binding;
     private boolean draggingHue;
 
@@ -229,6 +233,8 @@ public final class OgModernScreen extends Screen {
         closing = false;
         releaseDrags();
         stopEditingSlider(false);
+        stopEditingText(false);
+        UiSounds.play(SaturnSounds.PANEL_OPEN);
         expanded = null;
         searching = false;
         capturedBindKey = -1;
@@ -301,7 +307,9 @@ public final class OgModernScreen extends Screen {
     private List<Module> visibleModules() {
         String needle = query.strip().toLowerCase(Locale.ROOT);
         List<Module> result = new ArrayList<>();
-        Category railCategory = categoryAtRail(railIndex);
+        // An active search looks across every category; the rail filter only
+        // applies while browsing, otherwise results silently come up empty.
+        Category railCategory = needle.isEmpty() ? categoryAtRail(railIndex) : null;
         for (Module module : manager.modules()) {
             if (friendsOnly) {
                 if (module.category() != Category.PLAYER
@@ -327,6 +335,7 @@ public final class OgModernScreen extends Screen {
             settingsScroll = settingsTarget = 0;
             expanded = null;
             stopEditingSlider(false);
+            stopEditingText(false);
             releaseDrags();
         }
         return selected;
@@ -422,14 +431,16 @@ public final class OgModernScreen extends Screen {
             if (orbitHome) {
                 // Ring menu: keep the blurred world visible and bright instead of dimming it.
                 if (dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
-                    renderer.blur.backdropSaturated(renderer, 0, 0, width, height, 3, 5, 0xFFFFFFFF);
+                    // Cheaper blur: the menu is re-rendered every frame, so keep the
+                    // downsample high and the pass count low to stay responsive.
+                    renderer.blur.backdropSaturated(renderer, 0, 0, width, height, 5, 3, 0xFFFFFFFF);
                     graphics.nextStratum();
                 }
                 drawOrbit(renderer, graphics, mouseX, mouseY);
                 return;
             }
             if (dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
-                renderer.blur.backdrop(renderer, 0, 0, width, height, 4, 3, 0xFFFFFFFF);
+                renderer.blur.backdrop(renderer, 0, 0, width, height, 6, 2, 0xFFFFFFFF);
                 graphics.nextStratum();
             }
             renderer.fill(0, 0, width, height, 0x22000000, false);
@@ -1992,6 +2003,31 @@ public final class OgModernScreen extends Screen {
             drawLabel(renderer.text, fit(renderer.text, value, SETTING_FONT, 124),
                     DETAIL_RIGHT - 130, centerY, SETTING_FONT,
                     setting == binding ? 0xFFFFFFFF : CREAM);
+        } else if (setting instanceof StringSetting text) {
+            drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
+                    DETAIL_CONTENT_W - 150), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+            boolean editing = setting == editingText;
+            controlBox(renderer, DETAIL_RIGHT - 140, y + 8, 140, 26, editing);
+            if (editing) {
+                sliderInputLeft = DETAIL_RIGHT - 140;
+                sliderInputRight = DETAIL_RIGHT;
+                sliderInputCenterY = centerY;
+                String value = fit(renderer.text, sliderText, SETTING_FONT, 124);
+                drawLabel(renderer.text, value, DETAIL_RIGHT - 130, centerY, SETTING_FONT, 0xFFFFFFFF);
+                if (!value.isEmpty() || sliderCaret == 0) {
+                    String before = sliderText.substring(0, Math.clamp(sliderCaret, 0, sliderText.length()));
+                    float caret = DETAIL_RIGHT - 130 + renderer.text.measure(
+                            fit(renderer.text, before, SETTING_FONT, 124), SETTING_FONT).width();
+                    float idle = (System.nanoTime() - sliderEditedAt) * 1e-9f;
+                    if (idle < 0.5f || idle % 1f < 0.5f) {
+                        renderer.fill(Math.min(caret, DETAIL_RIGHT - 12), centerY - 8, 1, 16, 0xFFFFFFFF, false);
+                    }
+                }
+            } else {
+                String value = text.get().isBlank() ? "Not set" : text.get();
+                drawLabel(renderer.text, fit(renderer.text, value, SETTING_FONT, 124),
+                        DETAIL_RIGHT - 130, centerY, SETTING_FONT, text.get().isBlank() ? FAINT : CREAM);
+            }
         } else if (setting instanceof ActionSetting) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
                     DETAIL_CONTENT_W - 60), DETAIL_LEFT, centerY, SETTING_FONT, CREAM);
@@ -2193,7 +2229,9 @@ public final class OgModernScreen extends Screen {
     }
 
     private void selectRail(int index) {
+        UiSounds.play(SaturnSounds.TAB);
         stopEditingSlider(false);
+        stopEditingText(false);
         releaseDrags();
         expanded = null;
         binding = null;
@@ -2210,6 +2248,7 @@ public final class OgModernScreen extends Screen {
     private void selectModule(Module module) {
         if (selected == module) return;
         stopEditingSlider(false);
+        stopEditingText(false);
         releaseDrags();
         expanded = null;
         binding = null;
@@ -2246,6 +2285,7 @@ public final class OgModernScreen extends Screen {
                         float[] toggle = orbitHeroToggleRect();
                         if (inside(mx, my, toggle[0], toggle[1], toggle[2], toggle[3])) {
                             orbitDetail.toggle();
+                            UiSounds.play(orbitDetail.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
                             orbitPop = 1;
                             return true;
                         }
@@ -2254,6 +2294,7 @@ public final class OgModernScreen extends Screen {
                         float dmy = (my - orbitPanelY()) / s + DETAIL_Y;
                         if (inside(dmx, dmy, DETAIL_RIGHT - 40, 228, 40, 24)) {
                             orbitDetail.toggle();
+                            UiSounds.play(orbitDetail.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
                             return true;
                         }
                         if (inside(dmx, dmy, DETAIL_LEFT - 6, SETTINGS_TOP - 8,
@@ -2279,6 +2320,7 @@ public final class OgModernScreen extends Screen {
                             settingsScroll = settingsTarget = 0;
                         } else {
                             module.toggle();
+                            UiSounds.play(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
                             if (cell < orbitRowPop.length) {
                                 orbitRowPop[cell] = 1;
                                 orbitRippleX[cell] = mx;
@@ -2329,6 +2371,15 @@ public final class OgModernScreen extends Screen {
                 return true;
             }
             stopEditingSlider(true);
+        }
+        if (editingText != null) {
+            if (inside(x, y, sliderInputLeft - 4, sliderInputCenterY - 10,
+                    sliderInputRight - sliderInputLeft + 8, 20)) {
+                sliderCaret = caretAt(sliderText, x - sliderInputLeft);
+                sliderEditedAt = System.nanoTime();
+                return true;
+            }
+            stopEditingText(true);
         }
         if (binding != null) {
             // 0-based mouse event -> 1-based bind encoding (1 = LMB).
@@ -2385,7 +2436,10 @@ public final class OgModernScreen extends Screen {
         if (row >= 0) {
             Module module = modules.get(row);
             selectModule(module);
-            if (left) module.toggle();
+            if (left) {
+                module.toggle();
+                UiSounds.play(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+            }
             return true;
         }
 
@@ -2447,6 +2501,10 @@ public final class OgModernScreen extends Screen {
             configPanel.unfocus();
             return;
         }
+        if (setting instanceof StringSetting text) {
+            startEditingText(text, x);
+            return;
+        }
         if (setting instanceof IntSetting number && y < rowY + SETTING_ROW_H
                 && x >= numberBounds(number)[0] - 4) {
             startEditingSlider(number, x, rowY);
@@ -2460,6 +2518,9 @@ public final class OgModernScreen extends Screen {
             return;
         }
         setting.cycle();
+        if (setting instanceof BooleanSetting booleanSetting) {
+            UiSounds.play(booleanSetting.get() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+        }
     }
 
     private static boolean inColorField(float x, float y, float rowY) {
@@ -2479,6 +2540,7 @@ public final class OgModernScreen extends Screen {
     }
 
     private void startEditingSlider(IntSetting slider, float clickX, float rowY) {
+        UiSounds.play(SaturnSounds.SLIDER);
         editingSlider = slider;
         sliderText = slider.typedValue();
         float[] bounds = numberBounds(slider);
@@ -2498,6 +2560,28 @@ public final class OgModernScreen extends Screen {
             }
         }
         editingSlider = null;
+        sliderText = "";
+        sliderCaret = 0;
+    }
+
+    private void startEditingText(StringSetting setting, float clickX) {
+        UiSounds.play(SaturnSounds.SLIDER);
+        editingText = setting;
+        sliderText = setting.get();
+        float[] bounds = {DETAIL_RIGHT - 140, DETAIL_RIGHT - 16, DETAIL_RIGHT};
+        sliderInputLeft = bounds[0];
+        sliderInputRight = bounds[2];
+        sliderInputCenterY = 0;
+        sliderCaret = caretAt(sliderText, clickX - sliderInputLeft);
+        sliderEditedAt = System.nanoTime();
+    }
+
+    private void stopEditingText(boolean apply) {
+        if (editingText == null) return;
+        if (apply) {
+            editingText.setValue(sliderText.strip());
+        }
+        editingText = null;
         sliderText = "";
         sliderCaret = 0;
     }
@@ -2606,6 +2690,15 @@ public final class OgModernScreen extends Screen {
     public boolean charTyped(CharacterEvent event) {
         if (closing || binding != null || capturedBindKey != -1) return true;
         int codepoint = event.codepoint();
+        if (editingText != null) {
+            if (codepoint >= 32 && codepoint < 127 && sliderText.length() < 64) {
+                sliderText = sliderText.substring(0, sliderCaret) + (char) codepoint
+                        + sliderText.substring(sliderCaret);
+                sliderCaret++;
+                sliderEditedAt = System.nanoTime();
+            }
+            return true;
+        }
         if (editingSlider != null) {
             if (Character.isDigit(codepoint) || codepoint == '.' || codepoint == '-'
                     || codepoint == '+') {
@@ -2650,9 +2743,33 @@ public final class OgModernScreen extends Screen {
             return true;
         }
         if (key == capturedBindKey) return true;
+        if (editingText != null) {
+            if (key == InputConstants.KEY_ESCAPE) {
+                stopEditingText(false);
+            } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                stopEditingText(true);
+            } else if (key == InputConstants.KEY_BACKSPACE && sliderCaret > 0) {
+                sliderText = sliderText.substring(0, sliderCaret - 1) + sliderText.substring(sliderCaret);
+                sliderCaret--;
+                sliderEditedAt = System.nanoTime();
+            } else if (key == InputConstants.KEY_DELETE && sliderCaret < sliderText.length()) {
+                sliderText = sliderText.substring(0, sliderCaret) + sliderText.substring(sliderCaret + 1);
+                sliderEditedAt = System.nanoTime();
+            } else if (key == InputConstants.KEY_LEFT && sliderCaret > 0) {
+                sliderCaret--;
+            } else if (key == InputConstants.KEY_RIGHT && sliderCaret < sliderText.length()) {
+                sliderCaret++;
+            } else if (key == InputConstants.KEY_HOME) {
+                sliderCaret = 0;
+            } else if (key == InputConstants.KEY_END) {
+                sliderCaret = sliderText.length();
+            }
+            return true;
+        }
         if (editingSlider != null) {
             if (key == InputConstants.KEY_ESCAPE) {
                 stopEditingSlider(false);
+        stopEditingText(false);
             } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 stopEditingSlider(true);
             } else if (key == InputConstants.KEY_BACKSPACE && sliderCaret > 0) {
@@ -2773,8 +2890,10 @@ public final class OgModernScreen extends Screen {
         expanded = null;
         searching = false;
         stopEditingSlider(false);
+        stopEditingText(false);
         configPanel.unfocus();
         if (owner != null) owner.setEnabled(false);
+        UiSounds.play(SaturnSounds.PANEL_CLOSE);
     }
 
     private void closeMenu() {
@@ -2795,6 +2914,7 @@ public final class OgModernScreen extends Screen {
         binding = null;
         capturedBindKey = -1;
         stopEditingSlider(false);
+        stopEditingText(false);
         configPanel.unfocus();
         if (owner != null && open) owner.setEnabled(false);
         open = false;
@@ -2813,7 +2933,7 @@ public final class OgModernScreen extends Screen {
 
     public boolean isTyping() {
         return searching || binding != null || capturedBindKey != -1 || editingSlider != null
-                || configPanel.focused();
+                || editingText != null || configPanel.focused();
     }
 
     public boolean reopen() {
@@ -2845,6 +2965,7 @@ public final class OgModernScreen extends Screen {
         binding = null;
         searching = false;
         stopEditingSlider(false);
+        stopEditingText(false);
         configPanel.unfocus();
     }
 
@@ -2859,6 +2980,7 @@ public final class OgModernScreen extends Screen {
 
     public void openHudEditor() {
         stopEditingSlider(false);
+        stopEditingText(false);
         configPanel.unfocus();
         Screen behind = returnTo;
         returnTo = null;

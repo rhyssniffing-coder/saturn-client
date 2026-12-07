@@ -123,4 +123,26 @@ public abstract class Module {
 
     public void tickInput(Minecraft client) {
     }
+
+    /** Called after settings have been restored from a config file. */
+    public void onConfigLoaded() {
+    }
+
+    /**
+     * True when this module's toggle bind is also used as an in-game action bind,
+     * in which case it must not toggle the module.
+     */
+    public boolean toggleBindBlocked() {
+        return false;
+    }
+
+    /**
+     * True when this module must keep ticking while no world is loaded
+     * (menus, disconnect screens). ModuleManager skips the normal tick loop
+     * when {@code client.player == null}, so modules that need to run there
+     * (AutoReconnect, DiscordRPC) override this.
+     */
+    public boolean runsWithoutPlayer() {
+        return false;
+    }
 }

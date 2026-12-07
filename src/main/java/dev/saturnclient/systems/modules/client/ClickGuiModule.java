@@ -149,7 +149,7 @@ public class ClickGuiModule extends Module {
         theme.cycle();
     }
 
-    /** Safe defaults keep the original Genuise-style layout and disable accents. */
+    /** Safe defaults keep the original Saturn layout and disable accents. */
     public void applyBetaSafeDefaults() {
         theme.selectChoice(Theme.SATURN.title);
         reduceMotion.setValue(true);

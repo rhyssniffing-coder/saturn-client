@@ -14,4 +14,7 @@ public interface KeyMappingAccessor {
 
     @Accessor("clickCount")
     int saturn$getPendingClicks();
+
+    @Accessor("clickCount")
+    void saturn$setPendingClicks(int clicks);
 }

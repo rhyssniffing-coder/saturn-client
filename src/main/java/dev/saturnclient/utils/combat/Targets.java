@@ -3,6 +3,7 @@ package dev.saturnclient.utils.combat;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.combat.AntiBotModule;
 import dev.saturnclient.systems.modules.player.OptimizerModule;
+import dev.saturnclient.systems.modules.player.TeamsModule;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -18,7 +19,8 @@ public final class Targets {
                 || player.level() != client.level || !player.isAlive() || player.isRemoved() || player.isSpectator()) {
             return false;
         }
-        return !bot(player) && !SaturnClient.FRIENDS.isFriend(player);
+        return !bot(player) && !SaturnClient.FRIENDS.isFriend(player)
+                && !SaturnClient.MODULES.get(TeamsModule.class).blocks(player);
     }
 
     public static boolean hurtReady(Minecraft client, Player enemy) {

@@ -26,6 +26,7 @@ import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.Setting;
 import dev.saturnclient.settings.SliderSetting;
+import dev.saturnclient.settings.StringSetting;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -112,6 +113,8 @@ public class ClickGuiScreen extends Screen {
 
     private static float resizeScale = 1;
     private static float targetResizeScale = 1;
+    private int lastLayoutWidth = -1;
+    private int lastLayoutHeight = -1;
 
     private final ModuleManager manager;
     private final Category[] categories;
@@ -142,6 +145,7 @@ public class ClickGuiScreen extends Screen {
     private Module describedModule;
     private Module shownDescription;
     private IntSetting editingSlider;
+    private StringSetting editingText;
     private float sliderClickX = Float.NaN;
     private float sliderInputLeft;
     private float sliderInputRight;
@@ -178,7 +182,8 @@ public class ClickGuiScreen extends Screen {
         else configPanel.refresh();
         if (sliderInput == null) {
             sliderInput = new EditBox(minecraft.font, Component.literal("Slider value"));
-            sliderInput.setMaxLength(12);
+            // Long enough for a Discord application ID (18-19 digits).
+            sliderInput.setMaxLength(64);
         }
         boolean opening = !open;
         if (opening) tickClosedAnimations();
@@ -187,10 +192,16 @@ public class ClickGuiScreen extends Screen {
             closing = false;
             capturedBindKey = -1;
             windowPop.reset(fadeIn ? 1 : 0);
+            UiSounds.play(SaturnSounds.PANEL_OPEN);
         }
         panelFade = fadeIn ? 0 : 1;
         fadeIn = false;
-        if (panels.isEmpty()) layoutPanels();
+        if (panels.isEmpty() || width != lastLayoutWidth || height != lastLayoutHeight) {
+            panels.clear();
+            layoutPanels();
+            lastLayoutWidth = width;
+            lastLayoutHeight = height;
+        }
         for (Panel panel : panels) {
             clampPanel(panel);
             panel.x = panel.targetX;
@@ -692,13 +703,14 @@ public class ClickGuiScreen extends Screen {
             drawChevron(renderer, right - MODE_TEXT_PAD - 3.5f, boxCenter, 3.5f, 1.9f, 1.3f, animation.dropdown, text);
             return;
         }
-        boolean editing = setting == editingSlider;
+        boolean editing = setting == editingSlider || setting == editingText;
         String value = setting instanceof BooleanSetting || setting instanceof ColorSetting ? ""
                 : fitLabel(renderer, getSettingValue(setting), SETTING_FONT, (right - left) * 0.5f);
         float valueWidth = renderer.text.measure(value, SETTING_FONT).width();
+        String typed = editing ? sliderInput.getValue() + (editingSlider != null ? editingSlider.typedSuffix() : "") : "";
         float reserved = setting instanceof BooleanSetting ? SWITCH_WIDTH + 6
                 : setting instanceof ColorSetting ? 14
-                : editing ? renderer.text.measure(sliderInput.getValue() + editingSlider.typedSuffix(), SETTING_FONT).width() + 6
+                : editing ? renderer.text.measure(typed, SETTING_FONT).width() + 6
                 : valueWidth + 6;
         float lit = setting instanceof BooleanSetting ? Math.clamp(animation.enabled, 0, 1) : 0;
         label(renderer, fitLabel(renderer, setting.name(), SETTING_FONT, right - left - reserved), left, centerY, SETTING_FONT,
@@ -727,7 +739,7 @@ public class ClickGuiScreen extends Screen {
 
     private void drawSliderInput(Renderer2D renderer, float right, float centerY) {
         String typed = sliderInput.getValue();
-        String suffix = editingSlider.typedSuffix();
+        String suffix = editingSlider != null ? editingSlider.typedSuffix() : "";
         float numberRight = right - renderer.text.measure(suffix, SETTING_FONT).width();
         float left = numberRight - renderer.text.measure(typed, SETTING_FONT).width();
         sliderInputLeft = left;
@@ -918,6 +930,14 @@ public class ClickGuiScreen extends Screen {
             }
             stopEditingSlider(true);
         }
+        if (editingText != null) {
+            if (inside(x, y, sliderInputLeft - 4, sliderInputCenterY - 10, sliderInputRight - sliderInputLeft + 8, 20)) {
+                sliderClickX = x;
+                sliderEditedAt = System.nanoTime();
+                return true;
+            }
+            stopEditingText(true);
+        }
         if (binding != null) {
             // MouseButtonEvent buttons are 0-based (0 = LMB); binds are 1-based (1 = LMB).
             binding.bindMouse(event.button() + 1);
@@ -977,6 +997,7 @@ public class ClickGuiScreen extends Screen {
             boolean onArrow = !module.settings().isEmpty() && Math.abs(x - arrowCenter(panel.x)) <= ARROW_HALF + 4;
             if (button == InputConstants.MOUSE_BUTTON_LEFT && !onArrow) {
                 module.toggle();
+                UiSounds.play(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
             } else if (!module.settings().isEmpty()
                     && (button == InputConstants.MOUSE_BUTTON_RIGHT || button == InputConstants.MOUSE_BUTTON_LEFT)) {
                 if (!expanded.remove(module)) expanded.add(module);
@@ -1019,6 +1040,8 @@ public class ClickGuiScreen extends Screen {
             binding = bind;
             capturedBindKey = -1;
             configPanel.unfocus();
+        } else if (setting instanceof StringSetting text) {
+            startEditingText(text, x);
         } else if (setting instanceof IntSetting slider && y < rowY + SETTING_ROW_HEIGHT
                 && x >= settingAnimation(slider).valueLeft - 4) {
             startEditingSlider(slider, x);
@@ -1057,6 +1080,27 @@ public class ClickGuiScreen extends Screen {
             }
         }
         editingSlider = null;
+        sliderInput.setFocused(false);
+    }
+
+    private void startEditingText(StringSetting setting, float clickX) {
+        UiSounds.play(SaturnSounds.SLIDER);
+        configPanel.unfocus();
+        editingText = setting;
+        sliderInput.setFocused(true);
+        sliderInput.setValue(setting.get());
+        sliderClickX = clickX;
+        sliderEditedAt = System.nanoTime();
+    }
+
+    private void stopEditingText(boolean apply) {
+        if (editingText == null) return;
+        if (apply) {
+            editingText.setValue(sliderInput.getValue().strip());
+            settingAnimation(editingText).pulse = 1;
+            settingAnimation(editingText).pulseMotion.reset(1);
+        }
+        editingText = null;
         sliderInput.setFocused(false);
     }
 
@@ -1258,6 +1302,7 @@ public class ClickGuiScreen extends Screen {
         cleanViewBackground = null;
         releaseDrags();
         stopEditingSlider(false);
+        stopEditingText(false);
         if (configPanel != null) configPanel.unfocus();
     }
 
@@ -1275,6 +1320,7 @@ public class ClickGuiScreen extends Screen {
         closing = true;
         releaseDrags();
         if (owner != null) owner.setEnabled(false);
+        UiSounds.play(SaturnSounds.PANEL_CLOSE);
     }
 
     @Override
@@ -1289,6 +1335,7 @@ public class ClickGuiScreen extends Screen {
     @Override
     public void removed() {
         stopEditingSlider(false);
+        stopEditingText(false);
         capturedBindKey = -1;
         configPanel.unfocus();
         if (owner != null && open) owner.setEnabled(false);
@@ -1310,7 +1357,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     public boolean isTyping() {
-        return binding != null || capturedBindKey != -1 || editingSlider != null
+        return binding != null || capturedBindKey != -1 || editingSlider != null || editingText != null
                 || configPanel != null && configPanel.focused();
     }
 
@@ -1322,6 +1369,17 @@ public class ClickGuiScreen extends Screen {
     public boolean keyPressed(KeyEvent event) {
         if (closing) return true;
         if (event.key() == capturedBindKey) return true;
+        if (editingText != null) {
+            if (event.key() == InputConstants.KEY_ESCAPE) {
+                stopEditingText(false);
+            } else if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+                stopEditingText(true);
+            } else {
+                sliderInput.keyPressed(event);
+                sliderEditedAt = System.nanoTime();
+            }
+            return true;
+        }
         if (editingSlider != null) {
             if (event.key() == InputConstants.KEY_ESCAPE) {
                 stopEditingSlider(false);
@@ -1362,6 +1420,10 @@ public class ClickGuiScreen extends Screen {
     public boolean charTyped(CharacterEvent event) {
         if (closing || binding != null || capturedBindKey != -1) return true;
         int typed = event.codepoint();
+        if (editingText != null) {
+            sliderEditedAt = System.nanoTime();
+            return sliderInput.charTyped(event);
+        }
         if (editingSlider != null) {
             if (!Character.isDigit(typed) && typed != '.' && typed != '-' && typed != '+') return true;
             sliderEditedAt = System.nanoTime();

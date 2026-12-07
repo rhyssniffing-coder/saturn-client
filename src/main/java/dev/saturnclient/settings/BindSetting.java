@@ -6,7 +6,11 @@ import org.lwjgl.sdl.SDLMouse;
 
 public class BindSetting extends Setting<Integer> {
     public BindSetting() {
-        super("Bind", -1);
+        this("Bind");
+    }
+
+    public BindSetting(String name) {
+        super(name, -1);
     }
 
     public void bind(int key) {

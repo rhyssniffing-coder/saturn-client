@@ -2,273 +2,396 @@ package dev.saturnclient.systems.modules.render;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-
-import dev.saturnclient.events.EventHandler;
-import dev.saturnclient.events.OverlayRenderEvent;
-import dev.saturnclient.settings.ActionSetting;
+import dev.saturnclient.SaturnClient;
+import dev.saturnclient.renderer.HandShaderRenderer;
+import dev.saturnclient.renderer.ScreenSpaceLine;
+import dev.saturnclient.renderer.ThemeColors;
+import dev.saturnclient.settings.BindSetting;
 import dev.saturnclient.settings.BooleanSetting;
-import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
-import dev.saturnclient.utils.hud.HudPlacement;
-
-import net.fabricmc.loader.api.FabricLoader;
+import dev.saturnclient.utils.render.GlowSettings;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.resources.Identifier;
-
-import org.slf4j.LoggerFactory;
+import net.minecraft.client.renderer.PostChain;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.Random;
 
 /**
- * Local waypoints keyed by server address (or singleplayer) and dimension identifier. Import and
- * export use a local JSON file; no network requests are made.
+ * World-anchored waypoints: press the create bind on a block to start a waypoint,
+ * keep holding to expand it across more blocks (multi-block
+ * regions), release to commit. Remove bind deletes the waypoint under the
+ * crosshair. Regions are per-dimension and persist to config/saturn-waypoints.json.
  */
 public final class WaypointsModule extends Module {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final long MAX_FILE_BYTES = 1_048_576L;
+    private static final Random RANDOM = new Random();
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("SaturnClient");
+    /** Screen-space thick quads for the region edges (LINES needs normals + width and drew nothing). */
+    private static final RenderType EDGE = RenderType.create("saturn_waypoint_edge",
+            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LIGHTNING_SNIPPET)
+                    .withLocation(SaturnClient.id("pipeline/waypoint_edge"))
+                    .withCull(false)
+                    .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build()).createRenderSetup());
+    private static WaypointsModule instance;
 
-    private final BooleanSetting showHud = addSetting(new BooleanSetting("Show HUD", true));
-    private final IntSetting maxShown = addSetting(new IntSetting("Max shown", 8, 1, 16));
-    private final ActionSetting addHere = addSetting(new ActionSetting("Add here", () -> pendingAdd = true));
-    private final ActionSetting removeNearest = addSetting(new ActionSetting("Remove nearest", () -> pendingRemove = true));
-    private final ActionSetting exportJson = addSetting(new ActionSetting("Export JSON", () -> pendingExport = true));
-    private final ActionSetting importJson = addSetting(new ActionSetting("Import JSON", () -> pendingImport = true));
+    private final BindSetting createBind = addSetting(new BindSetting("Create bind"));
+    private final BooleanSetting fill = addSetting(new BooleanSetting("Fill", true));
+    private final BooleanSetting glow = addSetting(new BooleanSetting("Glow", true));
+    private final BooleanSetting pulse = addSetting(new BooleanSetting("Pulse", true));
+    private final dev.saturnclient.settings.ActionSetting clearAll = addSetting(new dev.saturnclient.settings.ActionSetting("Clear all", this::clearAll));
+    private final GlowSettings shader = new GlowSettings(this::addSetting, () -> true, 0);
+    private final HandShaderRenderer renderer = new HandShaderRenderer();
+    private final List<Waypoint> waypoints = new ArrayList<>();
+    private Waypoint expanding;
+    private boolean createWasDown;
+    private boolean loaded;
 
-    private final Path file;
-    private final Path exportFile;
-    private final Map<String, Map<String, List<Waypoint>>> points = new TreeMap<>();
+    private static class Waypoint {
+        String name;
+        String dimension;
+        int minX, minY, minZ, maxX, maxY, maxZ;
 
-    private boolean pendingAdd;
-    private boolean pendingRemove;
-    private boolean pendingExport;
-    private boolean pendingImport;
+        boolean contains(int x, int y, int z) {
+            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
+        }
+
+        void expand(BlockPos pos) {
+            minX = Math.min(minX, pos.getX());
+            minY = Math.min(minY, pos.getY());
+            minZ = Math.min(minZ, pos.getZ());
+            maxX = Math.max(maxX, pos.getX());
+            maxY = Math.max(maxY, pos.getY());
+            maxZ = Math.max(maxZ, pos.getZ());
+        }
+    }
+
+    private static class Store {
+        List<Waypoint> waypoints = new ArrayList<>();
+    }
 
     public WaypointsModule() {
-        super("Waypoints", "Beta, local only: per-server/dimension waypoints with local JSON import/export.",
-                Category.RENDER);
-        Path directory = FabricLoader.getInstance().getGameDir().resolve("Saturn Client");
-        file = directory.resolve("waypoints.json").toAbsolutePath().normalize();
-        exportFile = directory.resolve("waypoints-export.json").toAbsolutePath().normalize();
-        load();
+        super("Waypoints", "Marks and highlights world regions; hold the create bind to span multiple blocks.", Category.RENDER);
+        instance = this;
+        setEnabled(true);
     }
 
     @Override
-    protected void onEnable() {
-        load();
+    public void onConfigLoaded() {
+        // Never let the module toggle share the create bind: pressing it would
+        // then switch the module (and therefore the waypoint handler) off.
+        if (createBind.get() != -1 && createBind.get().equals(bind().get())) {
+            bind().bind(-1);
+        }
+    }
+
+    @Override
+    public boolean toggleBindBlocked() {
+        return createBind.get() != -1 && createBind.get().equals(bind().get());
+    }
+
+    /** Adds a single-block waypoint from chat-coordinate parsing. */
+    public static void addChatWaypoint(int x, int y, int z) {
+        if (instance == null) {
+            return;
+        }
+        instance.load();
+        String name = "Chat " + x + " " + z;
+        String dimension = instance.dimension();
+        // Repeated chat lines (death spam, mob info) must not rewrite the file
+        // or shuffle the list - only replace the waypoint when it moved.
+        for (Waypoint existing : instance.waypoints) {
+            if (existing.name.equals(name) && existing.dimension.equals(dimension)
+                    && existing.minX == x && existing.maxX == x
+                    && existing.minY == y && existing.maxY == y
+                    && existing.minZ == z && existing.maxZ == z) {
+                return;
+            }
+        }
+        Waypoint waypoint = new Waypoint();
+        waypoint.name = name;
+        waypoint.dimension = dimension;
+        waypoint.minX = waypoint.maxX = x;
+        waypoint.minY = waypoint.maxY = y;
+        waypoint.minZ = waypoint.maxZ = z;
+        instance.waypoints.removeIf(existing -> existing.name.equals(waypoint.name));
+        instance.waypoints.add(waypoint);
+        instance.save();
+    }
+
+    public boolean active() {
+        var client = Minecraft.getInstance();
+        return isEnabled() && client.player != null && client.level != null && !client.gui.hud.isHidden();
     }
 
     @Override
     public void tick(Minecraft client) {
-        if (client.player == null || client.level == null) return;
-        if (pendingAdd) {
-            pendingAdd = false;
-            addCurrent(client);
+        if (client.player == null || client.level == null) {
+            expanding = null;
+            createWasDown = false;
+            return;
         }
-        if (pendingRemove) {
-            pendingRemove = false;
-            removeNearest(client);
+        load();
+        boolean createDown = createBind.isDown();
+        if (!createDown) {
+            if (createWasDown) {
+                // Release commits the region.
+                expanding = null;
+                save();
+            }
+            createWasDown = false;
+            return;
         }
-        if (pendingExport) {
-            pendingExport = false;
-            write(exportFile, root());
+        if (!(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+            createWasDown = true;
+            return;
         }
-        if (pendingImport) {
-            pendingImport = false;
-            read(exportFile, true);
+        BlockPos pos = hit.getBlockPos();
+        boolean sneak = com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT)
+                || com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT);
+        if (!createWasDown) {
+            Waypoint existing = regionAt(pos);
+            if (sneak) {
+                // Sneak + create bind = delete the region under the crosshair.
+                if (existing != null) {
+                    waypoints.remove(existing);
+                    save();
+                    notify(client, "Waypoint removed");
+                }
+                expanding = null;
+            } else if (existing != null) {
+                // Press on an existing region and drag to extend it.
+                expanding = existing;
+            } else {
+                expanding = new Waypoint();
+                expanding.name = "Waypoint " + (waypoints.size() + 1);
+                expanding.dimension = dimension();
+                expanding.minX = expanding.maxX = pos.getX();
+                expanding.minY = expanding.maxY = pos.getY();
+                expanding.minZ = expanding.maxZ = pos.getZ();
+                waypoints.add(expanding);
+                save();
+                notify(client, expanding.name + " created");
+            }
+        } else if (expanding != null && !expanding.contains(pos.getX(), pos.getY(), pos.getZ())) {
+            // Held: keep absorbing blocks the crosshair passes over.
+            expanding.expand(pos);
         }
+        createWasDown = true;
     }
 
-    private void addCurrent(Minecraft client) {
-        String scope = scope(client);
-        String dimension = dimension(client);
-        var list = points.computeIfAbsent(scope, ignored -> new TreeMap<>())
-                .computeIfAbsent(dimension, ignored -> new ArrayList<>());
-        String name = "Waypoint " + (list.size() + 1);
-        list.add(new Waypoint(name, client.player.getX(), client.player.getY(), client.player.getZ()));
+    private void clearAll() {
+        waypoints.clear();
+        expanding = null;
         save();
+        notify(Minecraft.getInstance(), "Waypoints cleared");
     }
 
-    private void removeNearest(Minecraft client) {
-        String scope = scope(client);
-        String dimension = dimension(client);
-        var dimensions = points.get(scope);
-        if (dimensions == null) return;
-        var list = dimensions.get(dimension);
-        if (list == null || list.isEmpty()) return;
-        var nearest = list.stream().min(Comparator.comparingDouble(point -> distance(client, point)));
-        nearest.ifPresent(point -> {
-            list.remove(point);
-            if (list.isEmpty()) dimensions.remove(dimension);
-            if (dimensions.isEmpty()) points.remove(scope);
-            save();
-        });
+    private static void notify(Minecraft client, String message) {
+        if (client.player != null) {
+            client.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(message));
+        }
     }
 
-    private static String scope(Minecraft client) {
-        ServerData server = client.getCurrentServer();
-        return server == null || server.ip == null || server.ip.isBlank() ? "singleplayer" : server.ip;
+    private Waypoint regionAt(BlockPos pos) {
+        String dimension = dimension();
+        for (Waypoint waypoint : waypoints) {
+            if (waypoint.dimension.equals(dimension) && waypoint.contains(pos.getX(), pos.getY(), pos.getZ())) {
+                return waypoint;
+            }
+        }
+        return null;
     }
 
-    private static String dimension(Minecraft client) {
-        Identifier identifier = client.level.dimension().identifier();
-        return identifier.toString();
+    private String dimension() {
+        var client = Minecraft.getInstance();
+        return client.level == null ? "" : client.level.dimension().identifier().toString();
     }
 
-    private static double distance(Minecraft client, Waypoint point) {
-        double dx = point.x() - client.player.getX();
-        double dy = point.y() - client.player.getY();
-        double dz = point.z() - client.player.getZ();
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    public void render(CameraRenderState camera, FeatureRenderDispatcher dispatcher, RenderTarget output,
+                       GraphicsResourceAllocator allocator) {
+        if (!active() || camera.isPanoramicMode) {
+            return;
+        }
+        load();
+        if (waypoints.isEmpty()) {
+            return;
+        }
+        var storage = new SubmitNodeStorage();
+        var origin = camera.pos;
+        String dimension = dimension();
+        var projection = new Matrix4f(camera.projectionMatrix).mul(camera.viewRotationMatrix);
+        var inverse = new Matrix4f(projection).invert();
+        var window = Minecraft.getInstance().getWindow();
+        int pixelsWide = window.getWidth();
+        int pixelsTall = window.getHeight();
+        float wave = pulse.get() ? 0.55f + 0.25f * (float) Math.sin(System.currentTimeMillis() * 0.004) : 0.75f;
+        int accent = ThemeColors.primary();
+        int submitted = 0;
+        for (Waypoint waypoint : waypoints) {
+            if (!waypoint.dimension.equals(dimension)) {
+                continue;
+            }
+            boolean building = waypoint == expanding;
+            float wave2 = pulse.get() ? 0.7f + 0.3f * wave : 1f;
+            int fillColor = (int) ((building ? 0x66 : 0x44) * wave2) << 24 | (accent & 0x00FFFFFF);
+            int edgeColor = (building ? 0xFF : 0xC0) << 24 | (accent & 0x00FFFFFF);
+            float x0 = (float) (waypoint.minX - origin.x - 0.01);
+            float y0 = (float) (waypoint.minY - origin.y - 0.01);
+            float z0 = (float) (waypoint.minZ - origin.z - 0.01);
+            float x1 = (float) (waypoint.maxX - origin.x + 1.01);
+            float y1 = (float) (waypoint.maxY - origin.y + 1.01);
+            float z1 = (float) (waypoint.maxZ - origin.z + 1.01);
+            boolean solid = fill.get();
+            if (solid) {
+                storage.submitCustomGeometry(new PoseStack(), RenderTypes.lightning(), (transform, vertices) -> {
+                    var pose = transform.pose();
+                    quad(vertices, pose, fillColor, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+                    quad(vertices, pose, fillColor, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);
+                    quad(vertices, pose, fillColor, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
+                    quad(vertices, pose, fillColor, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+                    quad(vertices, pose, fillColor, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+                    quad(vertices, pose, fillColor, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);
+                });
+            }
+            // The vanilla LINES pipeline expects POSITION_COLOR_NORMAL_LINE_WIDTH; we only
+            // wrote position+color, so the lines collapsed to zero width. Build screen-space
+            // quads instead, the same way the trajectory renderer draws thick lines.
+            storage.submitCustomGeometry(new PoseStack(), EDGE, (transform, vertices) ->
+                    outline(vertices, transform.pose(), projection, inverse, pixelsWide, pixelsTall, edgeColor,
+                            x0, y0, z0, x1, y1, z1));
+            submitted++;
+        }
+        if (submitted == 0) {
+            return;
+        }
+        if (glow.get() && renderer.glowAvailable()) {
+            renderer.renderWorld(camera, dispatcher, storage, output, allocator, this::configure);
+        } else {
+            renderer.renderDirect(camera, dispatcher, storage, output, allocator);
+        }
+    }
+
+    private static void outline(VertexConsumer vertices, Matrix4f pose, Matrix4fc projection, Matrix4fc inverse,
+                                int pixelsWide, int pixelsTall, int color,
+                                float x0, float y0, float z0, float x1, float y1, float z1) {
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x0, y0, z0, x1, y0, z0);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x1, y0, z0, x1, y0, z1);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x1, y0, z1, x0, y0, z1);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x0, y0, z1, x0, y0, z0);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x0, y1, z0, x1, y1, z0);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x1, y1, z0, x1, y1, z1);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x1, y1, z1, x0, y1, z1);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x0, y1, z1, x0, y1, z0);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x0, y0, z0, x0, y1, z0);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x1, y0, z0, x1, y1, z0);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x1, y0, z1, x1, y1, z1);
+        edge(vertices, pose, projection, inverse, pixelsWide, pixelsTall, color, x0, y0, z1, x0, y1, z1);
+    }
+
+    private static void edge(VertexConsumer vertices, Matrix4f pose, Matrix4fc projection, Matrix4fc inverse,
+                             int pixelsWide, int pixelsTall, int color,
+                             float ax, float ay, float az, float bx, float by, float bz) {
+        Vec3[] corners = ScreenSpaceLine.quad(projection, inverse,
+                new Vec3(ax, ay, az), new Vec3(bx, by, bz), pixelsWide, pixelsTall, 2f);
+        if (corners == null) {
+            return;
+        }
+        for (Vec3 corner : corners) {
+            vertices.addVertex(pose, (float) corner.x, (float) corner.y, (float) corner.z).setColor(color);
+        }
+    }
+
+    private static void quad(VertexConsumer vertices, Matrix4f pose, int color, float ax, float ay, float az,
+                             float bx, float by, float bz, float cx, float cy, float cz, float dx, float dy, float dz) {
+        vertices.addVertex(pose, ax, ay, az).setColor(color);
+        vertices.addVertex(pose, bx, by, bz).setColor(color);
+        vertices.addVertex(pose, cx, cy, cz).setColor(color);
+        vertices.addVertex(pose, dx, dy, dz).setColor(color);
+        vertices.addVertex(pose, dx, dy, dz).setColor(color);
+        vertices.addVertex(pose, cx, cy, cz).setColor(color);
+        vertices.addVertex(pose, bx, by, bz).setColor(color);
+        vertices.addVertex(pose, ax, ay, az).setColor(color);
+    }
+
+    private void configure(PostChain chain) {
+        shader.configure(chain, ThemeColors.primary());
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    private void load() {
+        if (loaded) {
+            return;
+        }
+        loaded = true;
+        try {
+            Path path = path();
+            if (Files.isRegularFile(path)) {
+                Store store = GSON.fromJson(Files.readString(path), Store.class);
+                waypoints.clear();
+                if (store != null && store.waypoints != null) {
+                    waypoints.addAll(store.waypoints);
+                }
+            }
+        } catch (Exception error) {
+            LOGGER.warn("Failed to load waypoints", error);
+        }
     }
 
     private void save() {
-        write(file, root());
-    }
-
-    private JsonObject root() {
-        var scopes = new JsonObject();
-        for (var scope : points.entrySet()) {
-            var dimensions = new JsonObject();
-            for (var dimension : scope.getValue().entrySet()) {
-                var array = new JsonArray();
-                for (var point : dimension.getValue()) {
-                    var entry = new JsonObject();
-                    entry.addProperty("name", point.name());
-                    entry.addProperty("x", point.x());
-                    entry.addProperty("y", point.y());
-                    entry.addProperty("z", point.z());
-                    array.add(entry);
-                }
-                dimensions.add(dimension.getKey(), array);
-            }
-            scopes.add(scope.getKey(), dimensions);
-        }
-        var root = new JsonObject();
-        root.addProperty("version", 1);
-        root.add("scopes", scopes);
-        return root;
-    }
-
-    private void load() {
-        points.clear();
-        read(file, false);
-    }
-
-    private void read(Path path, boolean merge) {
-        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return;
         try {
-            if (Files.size(path) > MAX_FILE_BYTES) throw new IOException("Waypoint file is too large");
-            var root = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-            var scopes = root.getAsJsonObject("scopes");
-            if (scopes == null) return;
-            if (!merge) points.clear();
-            for (var scope : scopes.entrySet()) {
-                if (!scope.getValue().isJsonObject()) continue;
-                var dimensions = scope.getValue().getAsJsonObject();
-                for (var dimension : dimensions.entrySet()) {
-                    if (!dimension.getValue().isJsonArray()) continue;
-                    var list = points.computeIfAbsent(scope.getKey(), ignored -> new TreeMap<>())
-                            .computeIfAbsent(dimension.getKey(), ignored -> new ArrayList<>());
-                    for (var element : dimension.getValue().getAsJsonArray()) {
-                        if (!element.isJsonObject()) continue;
-                        var entry = element.getAsJsonObject();
-                        String name = string(entry, "name");
-                        if (name == null || name.isBlank()) continue;
-                        var point = new Waypoint(name, number(entry, "x"), number(entry, "y"), number(entry, "z"));
-                        if (merge && list.contains(point)) continue;
-                        list.add(point);
-                    }
-                }
-            }
-            if (merge) save();
-        } catch (IOException | RuntimeException error) {
-            LoggerFactory.getLogger(WaypointsModule.class).error("Could not load waypoints from {}", path, error);
-        }
-    }
-
-    private void write(Path path, JsonObject root) {
-        try {
-            Files.createDirectories(path.getParent());
-            Path temporary = Files.createTempFile(path.getParent(), ".waypoints-", ".tmp");
-            try {
-                Files.writeString(temporary, GSON.toJson(root));
-                try {
-                    Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException ignored) {
-                    Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
+            Store store = new Store();
+            store.waypoints = new ArrayList<>(waypoints);
+            Files.createDirectories(path().getParent());
+            Files.writeString(path(), GSON.toJson(store));
         } catch (IOException error) {
-            LoggerFactory.getLogger(WaypointsModule.class).error("Could not save waypoints to {}", path, error);
+            LOGGER.warn("Failed to save waypoints", error);
         }
     }
 
-    private static String string(JsonObject object, String key) {
-        var value = object.get(key);
-        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()
-                ? value.getAsString() : null;
+    private static Path path() {
+        return FabricLoaderHolder.gameDir().resolve("config").resolve("saturn-waypoints.json");
     }
 
-    private static double number(JsonObject object, String key) {
-        var value = object.get(key);
-        return value != null && value.isJsonPrimitive() ? value.getAsDouble() : 0;
-    }
+    /** Indirect holder keeps FabricLoader out of the static initializer path. */
+    private static final class FabricLoaderHolder {
+        static net.fabricmc.loader.api.FabricLoader loader() {
+            return net.fabricmc.loader.api.FabricLoader.getInstance();
+        }
 
-    private void render(Minecraft client, GuiGraphicsExtractor graphics) {
-        if (!isEnabled() || !showHud.get() || client.player == null || client.level == null
-                || client.gui.hud.isHidden()) return;
-        var dimensions = points.get(scope(client));
-        if (dimensions == null) return;
-        var list = dimensions.get(dimension(client));
-        if (list == null || list.isEmpty()) return;
-        var shown = new ArrayList<Waypoint>(list);
-        shown.sort(Comparator.comparingDouble(point -> distance(client, point)));
-        float scale = HudPlacement.scale(client);
-        int color = 0xFFFFD479;
-        var pose = graphics.pose();
-        pose.pushMatrix();
-        try {
-            pose.scale(scale);
-            int y = 6;
-            graphics.text(client.font, "Waypoints - local", 10, y, color, true);
-            y += client.font.lineHeight + 6;
-            for (int index = 0; index < Math.min(shown.size(), maxShown.get()); index++) {
-                var point = shown.get(index);
-                String label = String.format(Locale.ROOT, "%s  %d, %d, %d  %.0fm", point.name(),
-                        Math.round(point.x()), Math.round(point.y()), Math.round(point.z()), distance(client, point));
-                graphics.fill(6, y, 2, client.font.lineHeight, color);
-                graphics.text(client.font, label, 10, y, color, true);
-                y += client.font.lineHeight + 2;
-            }
-        } finally {
-            pose.popMatrix();
+        static java.nio.file.Path gameDir() {
+            return loader().getGameDir();
         }
     }
 
-    @EventHandler(priority = 40)
-    private void onOverlayRender(OverlayRenderEvent event) {
-        render(event.client(), event.graphics());
-    }
-
-    private record Waypoint(String name, double x, double y, double z) {
+    @Override
+    protected void onDisable() {
+        expanding = null;
+        renderer.requestRelease();
     }
 }

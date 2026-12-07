@@ -1,12 +1,12 @@
 {
-  "ui.click": { "sounds": [{ "name": "ui/click", "volume": 0.7 }] },
-  "ui.hover": { "sounds": [{ "name": "ui/hover", "volume": 0.5 }] },
-  "ui.toggle_on": { "sounds": [{ "name": "ui/toggle_on", "volume": 0.7 }] },
-  "ui.toggle_off": { "sounds": [{ "name": "ui/toggle_off", "volume": 0.7 }] },
-  "ui.slider": { "sounds": [{ "name": "ui/slider", "volume": 0.6 }] },
-  "ui.tab": { "sounds": [{ "name": "ui/tab", "volume": 0.6 }] },
-  "ui.panel_open": { "sounds": [{ "name": "ui/panel_open", "volume": 0.7 }] },
-  "ui.panel_close": { "sounds": [{ "name": "ui/panel_close", "volume": 0.7 }] },
-  "ui.key_latch": { "sounds": [{ "name": "ui/key_latch", "volume": 0.6 }] },
-  "ui.reject": { "sounds": [{ "name": "ui/reject", "volume": 0.6 }] }
+  "ui.click": { "sounds": [{ "name": "saturnclient:ui/click", "volume": 1.0 }] },
+  "ui.hover": { "sounds": [{ "name": "saturnclient:ui/hover", "volume": 0.7 }] },
+  "ui.toggle_on": { "sounds": [{ "name": "saturnclient:ui/toggle_on", "volume": 1.0 }] },
+  "ui.toggle_off": { "sounds": [{ "name": "saturnclient:ui/toggle_off", "volume": 1.0 }] },
+  "ui.slider": { "sounds": [{ "name": "saturnclient:ui/slider", "volume": 1.0 }] },
+  "ui.tab": { "sounds": [{ "name": "saturnclient:ui/tab", "volume": 0.9 }] },
+  "ui.panel_open": { "sounds": [{ "name": "saturnclient:ui/panel_open", "volume": 1.0 }] },
+  "ui.panel_close": { "sounds": [{ "name": "saturnclient:ui/panel_close", "volume": 1.0 }] },
+  "ui.key_latch": { "sounds": [{ "name": "saturnclient:ui/key_latch", "volume": 1.0 }] },
+  "ui.reject": { "sounds": [{ "name": "saturnclient:ui/reject", "volume": 1.0 }] }
 }

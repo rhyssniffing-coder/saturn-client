@@ -1,7 +1,7 @@
 package dev.saturnclient.renderer;
 
 public enum Glass {
-    HUD(4, 4);
+    HUD(4, 3);
 
     final int downsample;
     final int passes;

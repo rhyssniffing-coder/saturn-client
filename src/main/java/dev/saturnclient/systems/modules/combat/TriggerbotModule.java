@@ -29,18 +29,46 @@ public final class TriggerbotModule extends Module {
     private final PercentSetting itemCooldown = addSetting(new PercentSetting("Item cooldown", 100));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
+    private final dev.saturnclient.settings.BooleanSetting spinOnHit = addSetting(new dev.saturnclient.settings.BooleanSetting("360 on hit", false));
+    private final dev.saturnclient.settings.IntSetting spinDuration = addSetting(new dev.saturnclient.settings.IntSetting("360 duration", 6, 3, 20));
 
     public TriggerbotModule() {
         super("TriggerBot", "Attacks players you are looking at.", Category.COMBAT);
     }
+
+    private float spinYaw;
+    private int spinTicksLeft;
+    private float spinStep;
 
     @Override
     public void tickInput(Minecraft client) {
         if (!Gameplay.canAct(client) || client.gameMode == null || client.player.isHandsBusy() || SlotSelection.isOwned()) {
             return;
         }
+        tickSpin(client);
         var rotation = RotationRaycast.interactionRotation(client, 1);
         attack(client, raycast.target() ? nearestTrace(client, rotation) : client.hitResult);
+    }
+
+    /**
+     * 360-on-hit: after each triggerbot hit, spins the character's server-side yaw a full
+     * circle over a few ticks. Silent rotations keep your POV unchanged — only the packets spin.
+     */
+    private void startSpin(Minecraft client) {
+        var server = SaturnClient.ROTATIONS.serverRotation();
+        spinYaw = server != null ? server.yaw() : client.player.getYRot();
+        spinTicksLeft = spinDuration.get();
+        spinStep = 360f / spinTicksLeft;
+    }
+
+    private void tickSpin(Minecraft client) {
+        if (spinTicksLeft <= 0) {
+            return;
+        }
+        spinYaw += spinStep;
+        SaturnClient.ROTATIONS.requestSilent(new Rotation(spinYaw, client.player.getXRot()),
+                spinStep * 2, 4, dev.saturnclient.utils.rotation.MoveFix.OFF);
+        spinTicksLeft--;
     }
 
     @Override
@@ -71,9 +99,14 @@ public final class TriggerbotModule extends Module {
 
         var stack = player.getMainHandItem();
         if (!stack.isItemEnabled(client.level.enabledFeatures()) || player.cannotAttackWithItem(stack, 0)) return;
-        if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) return;
+        if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) {
+            if (spinOnHit.get()) startSpin(client);
+            return;
+        }
         if (player.isUsingItem() && !multiActions.holdsWhileAttacking(player)) return;
-        AttackUtils.attack(client, target);
+        if (AttackUtils.attack(client, target) && spinOnHit.get()) {
+            startSpin(client);
+        }
     }
 
     private static boolean isWeapon(Minecraft client) {

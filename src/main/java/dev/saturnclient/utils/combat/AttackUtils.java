@@ -35,7 +35,7 @@ public final class AttackUtils {
             return false;
         }
 
-        // Defensive guard: callers cannot bypass friend protection by skipping target filtering.
+        // Defensive guard: callers cannot bypass friend/team protection by skipping target filtering.
         return !(target instanceof Player other)
                 || !SaturnClient.FRIENDS.isFriend(other) && Targets.attackable(client, other);
     }

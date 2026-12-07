@@ -3,6 +3,8 @@ package dev.saturnclient.gui.screens;
 import dev.saturnclient.renderer.GuiViewport;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
+import dev.saturnclient.audio.SaturnSounds;
+import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
@@ -57,6 +59,7 @@ public final class HudEditorScreen extends Screen {
 
     @Override
     protected void init() {
+        if (hudPanel == null) UiSounds.play(SaturnSounds.PANEL_OPEN);
         overlay.init(width, height);
         hudPanel.init(width, height);
     }
@@ -171,6 +174,7 @@ public final class HudEditorScreen extends Screen {
     }
 
     public void exit() {
+        UiSounds.play(SaturnSounds.PANEL_CLOSE);
         minecraft.gui.setScreen(returnTo);
     }
 
