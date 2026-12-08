@@ -3,12 +3,13 @@ package dev.saturnclient.systems.modules.combat;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
-import dev.saturnclient.settings.IntSetting;
+import dev.saturnclient.settings.MillisecondsSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
+import dev.saturnclient.utils.time.GameTime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -17,15 +18,18 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Item;
 
 abstract class KeyThrowModule extends Module {
-    private final IntSetting throwDelay = addSetting(new IntSetting("Throw delay", 1, 0, 20));
-    private final IntSetting switchBackDelay = addSetting(new IntSetting("Swap back delay", 1, 1, 20));
+    private static final long NANOS_PER_MS = 1_000_000L;
+    /** The switch back never lands in the throw tick, keeping the packet order sane. */
+    private static final long MIN_SWITCH_BACK_MS = 50;
+    private final MillisecondsSetting throwDelay = addSetting(new MillisecondsSetting("Throw delay (ms)", 50, 0, 1000));
+    private final MillisecondsSetting switchBackDelay = addSetting(new MillisecondsSetting("Swap back delay (ms)", 50, 0, 1000));
     private final Item item;
     private LocalPlayer player;
     private ClientLevel level;
     private int originalSlot = -1;
     private int selectedSlot = -1;
     private boolean thrown;
-    private int readyTick;
+    private long readyAt;
 
     protected KeyThrowModule(String name, String description, Item item) {
         super(name, description, Category.PLAYER);
@@ -58,7 +62,7 @@ abstract class KeyThrowModule extends Module {
             return;
         }
         SlotSelection.syncCarriedItem(client);
-        readyTick = player.tickCount + throwDelay.get();
+        readyAt = GameTime.nanos() + throwDelay.get() * NANOS_PER_MS;
     }
 
     public void beforeTick(Minecraft client) {
@@ -71,7 +75,7 @@ abstract class KeyThrowModule extends Module {
             setEnabled(false);
             return;
         }
-        if (player.tickCount - readyTick < 0) return;
+        if (GameTime.nanos() < readyAt) return;
         if (thrown) {
             setEnabled(false);
             return;
@@ -89,7 +93,7 @@ abstract class KeyThrowModule extends Module {
             return;
         }
         thrown = true;
-        readyTick = player.tickCount + Math.max(1, switchBackDelay.get());
+        readyAt = GameTime.nanos() + Math.max(MIN_SWITCH_BACK_MS, switchBackDelay.get()) * NANOS_PER_MS;
         if (success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
             player.swing(InteractionHand.MAIN_HAND, animation, false);
         }
@@ -120,7 +124,7 @@ abstract class KeyThrowModule extends Module {
         level = null;
         originalSlot = selectedSlot = -1;
         thrown = false;
-        readyTick = 0;
+        readyAt = 0;
     }
 
     @EventHandler(priority = 80)
