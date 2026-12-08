@@ -36,6 +36,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -54,6 +55,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -71,7 +74,19 @@ public final class CrystalAuraModule extends Module {
     private static final long MIN_DEAD_TIMEOUT_MS = 150;
     private static final float OBSIDIAN_ADVANTAGE = 1.15f;
     private static final double BREAK_MARGIN = 0.1;
+    private static final Random RANDOM = new Random();
+    /** Loot that hints a fight just ended: gear, totems, and crystal-war supplies. */
+    private static final Set<Item> VALUABLE_LOOT = Set.of(
+            Items.TOTEM_OF_UNDYING, Items.GOLDEN_APPLE, Items.ENCHANTED_GOLDEN_APPLE, Items.ENDER_PEARL,
+            Items.END_CRYSTAL, Items.RESPAWN_ANCHOR, Items.GLOWSTONE, Items.EXPERIENCE_BOTTLE,
+            Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS,
+            Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS,
+            Items.DIAMOND_SWORD, Items.DIAMOND_PICKAXE, Items.DIAMOND_AXE,
+            Items.NETHERITE_SWORD, Items.NETHERITE_PICKAXE, Items.NETHERITE_AXE);
     private final IntSetting breakDelay = addSetting(new IntSetting("Break delay", 1, 1, 20));
+    private final BooleanSetting randomizeDelay = addSetting(new BooleanSetting("Randomize delay", true));
+    private final BooleanSetting pauseOnKill = addSetting(new BooleanSetting("Pause on kill", true));
+    private final BooleanSetting breakLast = addSetting(new BooleanSetting("Break last", true));
     private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BooleanSetting hurtSync = addSetting(new BooleanSetting("Hurt sync", true));
@@ -141,6 +156,8 @@ public final class CrystalAuraModule extends Module {
     private float planDamage;
     private float potential;
     private int potentialTick = -1;
+    private EndCrystal finishTarget;
+    private long finishDeadline = -1;
 
     private record Target(BlockPos position, BlockHitResult hit, Vec3 aim, Item item, boolean placing)
             implements BlockInteractionController.BlockTarget {
@@ -166,6 +183,12 @@ public final class CrystalAuraModule extends Module {
 
     public CrystalAuraModule() {
         super("CrystalAura", "Places and detonates end crystals near nearby enemies.", Category.COMBAT);
+    }
+
+    @Override
+    protected void onEnable() {
+        finishTarget = null;
+        finishDeadline = -1;
     }
 
     public float potential(Minecraft client) {
@@ -209,6 +232,9 @@ public final class CrystalAuraModule extends Module {
         if (awaitingSpawn()) return null;
         hold = null;
         if (enemy == null || InventoryUtils.findHotbar(client.player.getInventory(), Items.END_CRYSTAL) < 0) return null;
+        // Valuable loot scattered around the enemy means a fight just ended there;
+        // hold new placements until the area settles instead of wasting crystals.
+        if (pauseOnKill.get() && killLootNear(client, enemy)) return null;
         Rotation from = interaction.rotations().current(client);
         double range = client.player.blockInteractionRange();
         boolean obsidian = InventoryUtils.findHotbar(client.player.getInventory(), Items.OBSIDIAN) >= 0;
@@ -505,9 +531,26 @@ public final class CrystalAuraModule extends Module {
         var stack = player.getMainHandItem();
         if (!stack.isItemEnabled(client.level.enabledFeatures()) || player.cannotAttackWithItem(stack, 0)) return;
         if (AttackUtils.attack(client, target.crystal())) {
-            nextBreak = ticks + breakDelay.get();
+            nextBreak = ticks + breakDelay.get() + jitter(breakDelay.get());
             markDead(client, target.crystal());
         }
+    }
+
+    /** Extra 0..delay ticks so consecutive breaks don't land on a metronome. */
+    private int jitter(int base) {
+        return randomizeDelay.get() && base > 0 ? RANDOM.nextInt(base + 1) : 0;
+    }
+
+    private static boolean killLootNear(Minecraft client, Player enemy) {
+        int loot = 0;
+        for (ItemEntity drop : client.level.getEntitiesOfClass(ItemEntity.class,
+                enemy.getBoundingBox().inflate(15))) {
+            if (VALUABLE_LOOT.contains(drop.getItem().getItem())
+                    && drop.distanceTo(enemy) <= 15 && ++loot > 3) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void markDead(Minecraft client, EndCrystal crystal) {
@@ -596,10 +639,60 @@ public final class CrystalAuraModule extends Module {
 
     @Override
     protected void onDisable() {
+        snapshotFinisher(Minecraft.getInstance());
         hold = null;
         pendingSpawn = null;
         restoreDead(Minecraft.getInstance(), true);
         interaction.disable();
+    }
+
+    /** When toggled off with a crystal in reach, remember it so one last break lands. */
+    private void snapshotFinisher(Minecraft client) {
+        finishTarget = null;
+        if (!breakLast.get() || client.player == null || client.level == null || !canBreak(client)) {
+            return;
+        }
+        Player enemy = AnchorAuraModule.closestEnemy(client, raycast.target());
+        Breakable target = enemy == null ? null : findCrystal(client, enemy);
+        if (target != null && target.crystal().isAlive()) {
+            finishTarget = target.crystal();
+            finishDeadline = client.player.tickCount + 20;
+        }
+    }
+
+    /** Runs while disabled: lands the final break on the remembered crystal, then stops. */
+    private void finishBreak(Minecraft client) {
+        if (finishTarget == null) {
+            return;
+        }
+        if (client.player == null || client.level == null || client.gameMode == null
+                || client.player.tickCount > finishDeadline || !finishTarget.isAlive()
+                || finishTarget.level() != client.level || dead.containsKey(finishTarget.getId())) {
+            finishTarget = null;
+            return;
+        }
+        if (!canBreak(client)) {
+            return;
+        }
+        var player = client.player;
+        double range = player.entityInteractionRange();
+        Vec3 eyes = player.getEyePosition();
+        if (eyes.distanceTo(RotationUtils.nearestPoint(eyes, finishTarget.getBoundingBox())) > range) {
+            finishTarget = null;
+            return;
+        }
+        if (crystalHit(client, finishTarget, new Rotation(player.getYRot(), player.getXRot())) == null) {
+            finishTarget = null;
+            return;
+        }
+        var stack = player.getMainHandItem();
+        if (player.isHandsBusy() || !stack.isItemEnabled(client.level.enabledFeatures())
+                || player.cannotAttackWithItem(stack, 0)) {
+            return;
+        }
+        if (AttackUtils.attack(client, finishTarget)) {
+            finishTarget = null;
+        }
     }
 
     @Override
@@ -610,6 +703,9 @@ public final class CrystalAuraModule extends Module {
     @EventHandler(priority = 217)
     private void onPreTick(PreTickEvent event) {
         interaction.tickSwap(event.client());
+        if (!isEnabled()) {
+            finishBreak(event.client());
+        }
     }
 
     @EventHandler(priority = 37)

@@ -21,6 +21,9 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public final class AnchorDamage {
     private static final float RADIUS = 5;
     private static final float CRYSTAL_RADIUS = 6;
@@ -28,6 +31,15 @@ public final class AnchorDamage {
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
+    private static final Map<BlastKey, Float> CACHE = new HashMap<>();
+    private static long cacheTick = Long.MIN_VALUE;
+
+    /** Identity of one raw blast-damage evaluation within a single game tick. */
+    private record BlastKey(Player player, double cx, double cy, double cz, float radius,
+                            BlockPos anchor, BlockPos shield, VoxelShape shape,
+                            double ox, double oy, double oz,
+                            double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    }
 
     private AnchorDamage() {
     }
@@ -60,6 +72,29 @@ public final class AnchorDamage {
 
     private static float blastDamage(Player player, Vec3 center, float radius, BlockPos anchor, BlockPos shield,
                                      VoxelShape shape, Vec3 offset) {
+        // The exposure sweep raycasts dozens of points; crystal planners evaluate
+        // the same (entity, position) pairs repeatedly within one tick, so memoize
+        // per game tick.
+        long tick = player.level().getGameTime();
+        if (tick != cacheTick || CACHE.size() > 512) {
+            CACHE.clear();
+            cacheTick = tick;
+        }
+        var box = player.getBoundingBox().move(offset);
+        BlastKey key = new BlastKey(player, center.x, center.y, center.z, radius, anchor, shield,
+                shape, offset.x, offset.y, offset.z,
+                box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        Float cached = CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        float damage = computeBlastDamage(player, center, radius, anchor, shield, shape, offset);
+        CACHE.put(key, damage);
+        return damage;
+    }
+
+    private static float computeBlastDamage(Player player, Vec3 center, float radius, BlockPos anchor,
+                                            BlockPos shield, VoxelShape shape, Vec3 offset) {
         Level level = player.level();
         double distance = Math.sqrt(player.position().add(offset).distanceToSqr(center)) / (radius * 2);
         if (distance > 1) return 0;

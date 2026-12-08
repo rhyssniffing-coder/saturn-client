@@ -3,9 +3,12 @@ package dev.saturnclient.systems.modules.combat;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
+import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.utils.combat.AnchorDamage;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
@@ -27,6 +30,8 @@ public final class AutoAnchorModule extends Module {
     private final IntSetting placeDelay = addSetting(new IntSetting("Place delay", 1, 1, 20));
     private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 20));
     private final IntSetting explodeSlot = addSetting(new IntSetting("Explode slot", 1, 1, 9).bounded());
+    private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
+    private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
     private ClientLevel level;
     private BlockPos anchor;
     private boolean waitingForRemoval;
@@ -138,17 +143,22 @@ public final class AutoAnchorModule extends Module {
         var state = level.getBlockState(hit.getBlockPos());
         if (!state.is(Blocks.RESPAWN_ANCHOR)
                 || level.environmentAttributes().getValue(EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, hit.getBlockPos())) return false;
+        int charge = state.getValue(RespawnAnchorBlock.CHARGE);
         int detonateSlot = explodeSlot.get() - 1;
-        if (player.getInventory().getItem(detonateSlot).is(Items.GLOWSTONE)) return false;
-        if (state.getValue(RespawnAnchorBlock.CHARGE) == 0) {
+        // Glowstone only re-charges an under-charged anchor; a fully charged one explodes.
+        if (charge < RespawnAnchorBlock.MAX_CHARGES
+                && (player.getInventory().getItem(detonateSlot).is(Items.GLOWSTONE)
+                || player.getOffhandItem().is(Items.GLOWSTONE))) return false;
+        if (charge == 0) {
             int slot = InventoryUtils.findHotbar(client.player.getInventory(), Items.GLOWSTONE);
             if (slot < 0) return false;
             if (prepareSlot(client, slot)) interact(client, hit);
             return true;
         }
-        if (player.getOffhandItem().is(Items.GLOWSTONE)
-                && state.getValue(RespawnAnchorBlock.CHARGE) < RespawnAnchorBlock.MAX_CHARGES) return false;
         if (!safeAnchor.allowsDetonation(client, hit.getBlockPos())) return false;
+        float self = AnchorDamage.healthDamage(client, player, hit.getBlockPos(), null);
+        if (self > maxSelfDamage.get()
+                || antiSuicide.get() && self >= player.getHealth() + player.getAbsorptionAmount() - 1) return false;
         if (prepareSlot(client, detonateSlot) && interact(client, hit)) {
             anchor = hit.getBlockPos().immutable();
             waitingForRemoval = true;

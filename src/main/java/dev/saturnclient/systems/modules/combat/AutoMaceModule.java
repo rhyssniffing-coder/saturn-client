@@ -81,7 +81,6 @@ public final class AutoMaceModule extends Module {
     private long retryTick;
     private long pendingStrikeTick;
     private int pendingStrikeSlot = -1;
-    private boolean pendingIsMace;
 
     public AutoMaceModule() {
         super("AutoMace", "Times mace strikes and smash attacks against nearby targets.", Category.COMBAT);
@@ -180,7 +179,7 @@ public final class AutoMaceModule extends Module {
                 return;
             }
             selectedSlot = axe;
-            scheduleStrike(axe, false);
+            scheduleStrike(axe);
             waitingForMace = true;
             switchTick = ticks + switchDelay.get() + (humanize.get() ? RANDOM.nextInt(2) : 0);
             return;
@@ -192,10 +191,9 @@ public final class AutoMaceModule extends Module {
      * Swaps only; the attack is sent on a later tick. Same-tick swap+attack is the
      * packet-order pattern server anticheats flag first (see docs/DETECTION.md).
      */
-    private void scheduleStrike(int slot, boolean isMace) {
+    private void scheduleStrike(int slot) {
         pendingStrikeSlot = slot;
         pendingStrikeTick = ticks;
-        pendingIsMace = isMace;
     }
 
     private void executePendingStrike(Minecraft client) {
@@ -204,7 +202,7 @@ public final class AutoMaceModule extends Module {
             restore(client);
             return;
         }
-        if (humanize.get() && pendingIsMace && client.player.getAttackStrengthScale(0) < 0.35f) {
+        if (humanize.get() && client.player.getAttackStrengthScale(0) < 0.75f) {
             return;
         }
         if (!AttackUtils.attack(client, attackTarget)) {
@@ -213,7 +211,6 @@ public final class AutoMaceModule extends Module {
             return;
         }
         pendingStrikeSlot = -1;
-        pendingIsMace = false;
         if (waitingForMace) {
             return;
         }
@@ -238,7 +235,7 @@ public final class AutoMaceModule extends Module {
             return;
         }
         selectedSlot = mace;
-        scheduleStrike(mace, true);
+        scheduleStrike(mace);
     }
 
     public void tickSwap(Minecraft client) {

@@ -45,6 +45,7 @@ public final class AutoTotemModule extends Module {
         }
     }.bounded());
     private final IntSetting delay = addSetting(new IntSetting("Delay (ms)", 100, 0, 1000));
+    private final BooleanSetting dynamicDelay = addSetting(new BooleanSetting("Dynamic delay", true));
     private final IntSetting mouseSpeed = addSetting(new IntSetting("Mouse speed", 12, 1, 30));
     private final MillisecondsSetting closeDelay = addSetting(new MillisecondsSetting("Close delay", 150, 0, 1000));
     private final IntSetting candidates = addSetting(new IntSetting("Candidates", 4, 1, 9));
@@ -66,6 +67,8 @@ public final class AutoTotemModule extends Module {
     private long swapped;
     private double cursorX = Double.NaN;
     private double cursorY = Double.NaN;
+    private final java.util.ArrayDeque<DamageMark> damage = new java.util.ArrayDeque<>();
+    private float lastHealth = Float.NaN;
 
     public AutoTotemModule() {
         super("AutoTotem", "Keeps a totem ready; defaults to inventory-screen-only, with silent and legacy modes as explicit opt-ins. No bypass claimed.", Category.COMBAT);
@@ -93,6 +96,7 @@ public final class AutoTotemModule extends Module {
             closeSilent(client);
             return;
         }
+        trackDamage(player);
         if (swapped != 0) {
             if (GameTime.nanos() - swapped >= closeDelay.get() * 1_000_000L) {
                 if (silentOpen) closeSilent(client);
@@ -154,7 +158,7 @@ public final class AutoTotemModule extends Module {
         }
         long now = GameTime.nanos();
         if (hoverStarted == 0) hoverStarted = now;
-        if (now - hoverStarted < delay.get() * 1_000_000L) return;
+        if (now - hoverStarted < effectiveDelay(client)) return;
         if (silentOpen && grim()) grimHold = true;
         if (!still()) return;
 
@@ -194,6 +198,44 @@ public final class AutoTotemModule extends Module {
         var mouse = (MouseHandlerAccessor) client.mouseHandler;
         mouse.saturn$setXpos(cursorX);
         mouse.saturn$setYpos(cursorY);
+    }
+
+    /** Recent damage taken, pruned to a 5 second window. */
+    private record DamageMark(long at, float amount) {
+    }
+
+    private void trackDamage(net.minecraft.world.entity.player.Player player) {
+        float health = player.getHealth() + player.getAbsorptionAmount();
+        if (!Float.isNaN(lastHealth) && health < lastHealth) {
+            damage.addLast(new DamageMark(GameTime.nanos(), lastHealth - health));
+        }
+        lastHealth = health;
+    }
+
+    private float recentDamage() {
+        long now = GameTime.nanos();
+        damage.removeIf(mark -> now - mark.at() > 5_000_000_000L);
+        float total = 0;
+        for (DamageMark mark : damage) {
+            total += mark.amount();
+        }
+        return total;
+    }
+
+    /**
+     * The hover wait, shortened when things are going badly: low health or fresh
+     * damage squares into the delay so a mild scrape barely moves it.
+     */
+    private long effectiveDelay(Minecraft client) {
+        long base = delay.get() * 1_000_000L;
+        if (!dynamicDelay.get() || client.player == null) {
+            return base;
+        }
+        float health = client.player.getHealth() + client.player.getAbsorptionAmount();
+        float healthScore = Math.clamp((20f - health) / 18f, 0f, 1f);
+        float damageScore = Math.clamp(recentDamage() / 20f, 0f, 1f);
+        float danger = Math.max(healthScore, damageScore);
+        return (long) (base * (1f - danger * danger));
     }
 
     public boolean locksMouse() {
@@ -353,5 +395,7 @@ public final class AutoTotemModule extends Module {
         swapped = 0;
         cursorX = Double.NaN;
         cursorY = Double.NaN;
+        damage.clear();
+        lastHealth = Float.NaN;
     }
 }

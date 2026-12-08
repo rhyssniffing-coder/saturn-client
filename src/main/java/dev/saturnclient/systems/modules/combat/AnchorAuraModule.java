@@ -5,12 +5,15 @@ import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
+import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.RaycastSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.AnchorDamage;
 import dev.saturnclient.utils.combat.TargetFinder;
+import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
@@ -36,7 +39,9 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class AnchorAuraModule extends Module {
     private static final double NEXT_TO_ENEMY = 2;
@@ -44,8 +49,12 @@ public final class AnchorAuraModule extends Module {
     private static final int PREDICT_TICKS = 3;
     private static final double ANCHOR_SEARCH = 3;
     private static final float MIN_BLAST = 1;
+    private static final int BLACKLIST_TICKS = 40;
     private final IntSetting explodeSlot = addSetting(new IntSetting("Explode slot", 1, 1, 9).bounded());
     private final IntSetting explodeDelay = addSetting(new IntSetting("Explode delay", 1, 0, 20));
+    private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
+    private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
+    private final BooleanSetting hurtSync = addSetting(new BooleanSetting("Hurt sync", true));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, true) {
@@ -86,6 +95,8 @@ public final class AnchorAuraModule extends Module {
     private float planDamage;
     private float potential;
     private int potentialTick = -1;
+    private final Map<BlockPos, Long> blacklist = new HashMap<>();
+    private long ticks;
 
     private record Target(BlockPos position, BlockHitResult hit, Vec3 aim, Item item, boolean placing, int slot)
             implements BlockInteractionController.BlockTarget {
@@ -146,8 +157,14 @@ public final class AnchorAuraModule extends Module {
         if (InventoryUtils.findHotbar(player.getInventory(), Items.RESPAWN_ANCHOR) < 0) return null;
         if (SaturnClient.MODULES.get(SafeAnchorModule.class).busy(client)) return null;
         for (BlockPos spot : spots) {
+            if (blacklisted(spot)) continue;
             Target target = placement(client, spot);
             if (target != null) {
+                // A spot we would refuse to detonate later is not worth placing.
+                if (AnchorDamage.healthDamage(client, player, spot, null) > maxSelfDamage.get()) {
+                    blacklist(spot);
+                    continue;
+                }
                 SaturnClient.TARGETS.report(enemy);
                 planDamage = AnchorDamage.healthDamage(client, enemy, spot, null);
                 return target;
@@ -171,14 +188,44 @@ public final class AnchorAuraModule extends Module {
             charged = anchor;
             chargedAt = player.tickCount;
         }
-        Item item = player.getInventory().getItem(explodeSlot.get() - 1).getItem();
-        if (item == Items.GLOWSTONE || player.getOffhandItem().is(Items.GLOWSTONE)
-                && charge < RespawnAnchorBlock.MAX_CHARGES) return null;
+        int slot = detonateSlot(player);
+        if (slot < 0) return null;
+        Item item = player.getInventory().getItem(slot).getItem();
+        // Clicking an under-charged anchor while holding glowstone would charge it
+        // again instead of exploding; a fully charged anchor detonates regardless.
+        if (charge < RespawnAnchorBlock.MAX_CHARGES
+                && (item == Items.GLOWSTONE || player.getOffhandItem().is(Items.GLOWSTONE))) return null;
+        float self = AnchorDamage.healthDamage(client, player, anchor, null);
+        if (self > maxSelfDamage.get()
+                || antiSuicide.get() && self >= player.getHealth() + player.getAbsorptionAmount() - 1) {
+            blacklist(anchor);
+            return null;
+        }
         detonating = anchor;
         var safeAnchor = SaturnClient.MODULES.get(SafeAnchorModule.class);
         if (safeAnchor.busy(client) || !safeAnchor.allowsDetonation(client, anchor)
                 || player.tickCount - chargedAt < explodeDelay.get()) return null;
-        return new Target(anchor, hit, hit.getLocation(), item, false, explodeSlot.get() - 1);
+        if (hurtSync.get() && !Targets.hurtReady(client, enemy)) return null;
+        return new Target(anchor, hit, hit.getLocation(), item, false, slot);
+    }
+
+    /** The configured explode slot, or any hotbar slot that would not recharge the anchor. */
+    private int detonateSlot(Player player) {
+        int slot = explodeSlot.get() - 1;
+        if (!player.getInventory().getItem(slot).is(Items.GLOWSTONE)) return slot;
+        for (int candidate = 0; candidate < 9; candidate++) {
+            if (!player.getInventory().getItem(candidate).is(Items.GLOWSTONE)) return candidate;
+        }
+        return -1;
+    }
+
+    private boolean blacklisted(BlockPos pos) {
+        Long until = blacklist.get(pos);
+        return until != null && ticks <= until;
+    }
+
+    private void blacklist(BlockPos pos) {
+        blacklist.put(pos.immutable(), ticks + BLACKLIST_TICKS);
     }
 
     static Player closestEnemy(Minecraft client, boolean throughWalls) {
@@ -192,13 +239,17 @@ public final class AnchorAuraModule extends Module {
         AABB box = enemy.getBoundingBox();
         AABB area = occupied(enemy);
         Vec3 center = box.getCenter();
+        BlockPos feet = enemy.blockPosition();
         var spots = new ArrayList<BlockPos>();
         var minimum = BlockPos.containing(area.minX - 1, area.minY - 1, area.minZ - 1);
         var maximum = BlockPos.containing(area.maxX + 1, area.maxY + 1, area.maxZ + 1);
         for (BlockPos pos : BlockPos.betweenClosed(minimum, maximum)) {
             if (!new AABB(pos).intersects(box)) spots.add(pos.immutable());
         }
-        spots.sort(Comparator.comparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(center)));
+        // Same level as the enemy first, then side-adjacent, then simply closest.
+        spots.sort(Comparator.<BlockPos>comparingInt(pos -> Math.abs(pos.getY() - feet.getY()))
+                .thenComparingInt(pos -> Math.max(Math.abs(pos.getX() - feet.getX()), Math.abs(pos.getZ() - feet.getZ())))
+                .thenComparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(center)));
         return spots;
     }
 
@@ -291,6 +342,8 @@ public final class AnchorAuraModule extends Module {
 
     @Override
     public void tick(Minecraft client) {
+        ticks++;
+        if (!blacklist.isEmpty()) blacklist.values().removeIf(until -> ticks > until);
         interaction.tick(client);
     }
 
@@ -308,6 +361,7 @@ public final class AnchorAuraModule extends Module {
         interaction.disable();
         detonating = null;
         charged = null;
+        blacklist.clear();
     }
 
     @Override

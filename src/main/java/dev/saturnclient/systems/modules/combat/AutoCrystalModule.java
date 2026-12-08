@@ -1,9 +1,13 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.utils.combat.AnchorDamage;
 import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
@@ -14,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
@@ -21,10 +26,19 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.Random;
+
 public final class AutoCrystalModule extends Module {
+    private static final int FINISH_TICKS = 20;
+    private static final Random RANDOM = new Random();
+
     private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 20));
     private final IntSetting placeDelay = addSetting(new IntSetting("Place delay", 1, 1, 20));
     private final IntSetting breakDelay = addSetting(new IntSetting("Break delay", 1, 1, 20));
+    private final BooleanSetting randomizeDelay = addSetting(new BooleanSetting("Randomize delay", true));
+    private final BooleanSetting damageCheck = addSetting(new BooleanSetting("Damage check", false));
+    private final HeartsSetting minDamage = addSetting(new HeartsSetting("Min damage", 2, 0, 20));
+    private final BooleanSetting breakLast = addSetting(new BooleanSetting("Break last", true));
     private final BooleanSetting obby = addSetting(new BooleanSetting("Obby", false));
     private long ticks;
     private long switchTick;
@@ -32,6 +46,8 @@ public final class AutoCrystalModule extends Module {
     private long nextBreak;
     private int selectedSlot = -1;
     private boolean pendingObby;
+    private EndCrystal finishTarget;
+    private long finishDeadline = -1;
 
     public AutoCrystalModule() {
         super("AutoCrystal", "Places and breaks end crystals around nearby valid targets.", Category.COMBAT);
@@ -45,6 +61,8 @@ public final class AutoCrystalModule extends Module {
         nextBreak = 0;
         selectedSlot = -1;
         pendingObby = obby.get();
+        finishTarget = null;
+        finishDeadline = -1;
     }
 
     @Override
@@ -65,13 +83,16 @@ public final class AutoCrystalModule extends Module {
         HitResult inputHit = client.hitResult;
         if (inputHit instanceof EntityHitResult hit && hit.getEntity() instanceof EndCrystal crystal) {
             if (ticks >= nextBreak && crystal.isAlive() && AttackUtils.isInRange(player, hit)) {
+                if (damageCheck.get() && !damagesEnemy(client, crystal)) {
+                    return;
+                }
                 var stack = player.getMainHandItem();
                 if (player.isHandsBusy() || !stack.isItemEnabled(client.level.enabledFeatures())
                         || player.cannotAttackWithItem(stack, 0)) {
                     return;
                 }
                 if (AttackUtils.attack(client, crystal)) {
-                    nextBreak = ticks + breakDelay.get();
+                    nextBreak = ticks + breakDelay.get() + jitter(breakDelay.get());
                 }
             }
             return;
@@ -93,6 +114,18 @@ public final class AutoCrystalModule extends Module {
         } else if (pendingObby && obby.get() && ticks >= nextPlace) {
             placeObsidian(client, hit);
         }
+    }
+
+    /** True when detonating this crystal would hurt the closest enemy for at least the minimum. */
+    private boolean damagesEnemy(Minecraft client, EndCrystal crystal) {
+        Player enemy = AnchorAuraModule.closestEnemy(client, false);
+        return enemy != null
+                && AnchorDamage.crystalHealthDamage(client, enemy, crystal.position()) >= minDamage.get();
+    }
+
+    /** Extra 0..delay ticks so repeated actions don't land on a metronome. */
+    private int jitter(int base) {
+        return randomizeDelay.get() && base > 0 ? RANDOM.nextInt(base + 1) : 0;
     }
 
     static boolean canPlaceCrystal(Minecraft client, BlockPos base) {
@@ -160,4 +193,55 @@ public final class AutoCrystalModule extends Module {
         return client.player.getOffhandItem().is(item) || InventoryUtils.findHotbar(client.player.getInventory(), item) >= 0;
     }
 
+    @Override
+    protected void onDisable() {
+        // Toggling off with a crystal under the crosshair still lands that one break.
+        var client = Minecraft.getInstance();
+        finishTarget = null;
+        if (breakLast.get() && client.player != null && client.level != null
+                && client.hitResult instanceof EntityHitResult hit
+                && hit.getEntity() instanceof EndCrystal crystal && crystal.isAlive()
+                && AttackUtils.isInRange(client.player, hit)) {
+            finishTarget = crystal;
+            finishDeadline = client.player.tickCount + FINISH_TICKS;
+        }
+    }
+
+    /** Runs while disabled: breaks the remembered crystal once, then stops. */
+    private void finishBreak(Minecraft client) {
+        if (finishTarget == null) {
+            return;
+        }
+        if (client.player == null || client.level == null || client.gameMode == null
+                || client.player.tickCount > finishDeadline || !finishTarget.isAlive()
+                || finishTarget.level() != client.level) {
+            finishTarget = null;
+            return;
+        }
+        if (!(client.hitResult instanceof EntityHitResult hit) || hit.getEntity() != finishTarget
+                || !AttackUtils.isInRange(client.player, hit)) {
+            finishTarget = null;
+            return;
+        }
+        var stack = client.player.getMainHandItem();
+        if (client.player.isHandsBusy() || !stack.isItemEnabled(client.level.enabledFeatures())
+                || client.player.cannotAttackWithItem(stack, 0)) {
+            return;
+        }
+        if (AttackUtils.attack(client, finishTarget)) {
+            finishTarget = null;
+        }
+    }
+
+    @Override
+    protected boolean alwaysListening() {
+        return true;
+    }
+
+    @EventHandler(priority = 150)
+    private void onFinishBreak(PreTickEvent event) {
+        if (!isEnabled()) {
+            finishBreak(event.client());
+        }
+    }
 }
