@@ -18,6 +18,7 @@ import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
@@ -41,11 +42,15 @@ public final class TriggerbotModule extends Module {
     private float spinStep;
 
     @Override
+    public void tick(Minecraft client) {
+        tickSpin(client);
+    }
+
+    @Override
     public void tickInput(Minecraft client) {
         if (!Gameplay.canAct(client) || client.gameMode == null || client.player.isHandsBusy() || SlotSelection.isOwned()) {
             return;
         }
-        tickSpin(client);
         var rotation = RotationRaycast.interactionRotation(client, 1);
         attack(client, raycast.target() ? nearestTrace(client, rotation) : client.hitResult);
     }
@@ -65,14 +70,26 @@ public final class TriggerbotModule extends Module {
         if (spinTicksLeft <= 0) {
             return;
         }
+        var player = client.player;
+        var connection = client.getConnection();
+        if (player == null || client.level == null || connection == null) {
+            spinTicksLeft = 0;
+            return;
+        }
         spinYaw += spinStep;
-        SaturnClient.ROTATIONS.requestSilent(new Rotation(spinYaw, client.player.getXRot()),
+        SaturnClient.ROTATIONS.requestSilent(new Rotation(spinYaw, player.getXRot()),
                 spinStep * 2, 4, dev.saturnclient.utils.rotation.MoveFix.OFF);
         spinTicksLeft--;
+        // Vanilla only emits rotation packets when your real view moves, so a silent
+        // spin would otherwise never reach the server while standing still. Send the
+        // rotation packet directly - the same packet vanilla streams while spinning.
+        connection.send(new ServerboundMovePlayerPacket.Rot(spinYaw, player.getXRot(),
+                player.onGround(), player.horizontalCollision));
     }
 
     @Override
     protected void onDisable() {
+        spinTicksLeft = 0;
         CriticalHitTiming.resetSprint();
     }
 
