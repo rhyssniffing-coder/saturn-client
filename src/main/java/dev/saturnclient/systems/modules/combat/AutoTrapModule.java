@@ -13,6 +13,7 @@ import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.TargetFinder;
 import dev.saturnclient.utils.player.InventoryUtils;
+import dev.saturnclient.utils.player.SlotSelection;
 import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
 import dev.saturnclient.utils.rotation.RotationUtils;
@@ -30,10 +31,13 @@ import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -66,6 +70,7 @@ public final class AutoTrapModule extends Module {
             new ModeSetting("Water placement", "Any", "Any", "Above", "Under"));
     private final BooleanSetting debugStates = addSetting(new BooleanSetting("Debug states", false));
     private final BooleanSetting headWeb = addSetting(new BooleanSetting("Head web", true));
+    private final BooleanSetting plateFeet = addSetting(new BooleanSetting("Plate feet", false));
     private final BooleanSetting jump = addSetting(new BooleanSetting("Jump", true));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
@@ -194,6 +199,7 @@ public final class AutoTrapModule extends Module {
         super("AutoTrap", "Encloses a target with obsidian, including the auto obsidian lava and water flow.", Category.COMBAT);
         interaction.setDefaultDelays(0, 0);
         headWeb.visibleWhen(() -> !autoObsidian.get());
+        plateFeet.visibleWhen(() -> !autoObsidian.get());
         waterPlacement.visibleWhen(() -> autoObsidian.get());
         waterPlacement.onChanged(choice -> resetSequence());
     }
@@ -396,6 +402,35 @@ public final class AutoTrapModule extends Module {
         SaturnClient.TARGETS.report(player);
     }
 
+    /** Any pressure plate or lever carried for the feet trap, hotbar first. */
+    private Item trapItem(Minecraft client) {
+        var player = client.player;
+        var inventory = player.getInventory();
+        int hotbar = InventoryUtils.findHotbar(inventory, AutoTrapModule::isTrapTrigger);
+        if (hotbar >= 0) return inventory.getItem(hotbar).getItem();
+        // Pull one from the main inventory into a free hotbar slot, never overwriting items.
+        int stored = InventoryUtils.findInventory(inventory, AutoTrapModule::isTrapTrigger);
+        if (stored < 0) return null;
+        int free = InventoryUtils.findHotbar(inventory, ItemStack::isEmpty);
+        if (free < 0 || client.gameMode == null || SlotSelection.isOwned()
+                || player.containerMenu != player.inventoryMenu) {
+            return null;
+        }
+        if (!InventoryUtils.swapPlayerInventoryItem(client, stored, free)) return null;
+        return inventory.getItem(free).getItem();
+    }
+
+    private static boolean isTrapTrigger(ItemStack stack) {
+        return stack.getItem() instanceof BlockItem block
+                && (block.getBlock() instanceof BasePressurePlateBlock || block.getBlock() instanceof LeverBlock);
+    }
+
+    /** Pressure plates and floor levers need a sturdy face below to survive. */
+    private static boolean plateSupport(Minecraft client, BlockPos feet) {
+        var below = feet.below();
+        return client.level.getBlockState(below).isFaceSturdy(client.level, below, Direction.UP);
+    }
+
     private List<Spot> plan(Minecraft client, Player player) {
         var box = player.getBoundingBox();
         int feetY = Mth.floor(player.getY() + 0.2);
@@ -408,8 +443,18 @@ public final class AutoTrapModule extends Module {
         List<BlockPos> footprint = new ArrayList<>();
         for (long column : columns) footprint.add(BlockPos.of(column).atY(feetY));
         Item wall = wallItem(client);
+        // "Plate feet": trap each feet column with a carried pressure plate or lever
+        // instead of a cobweb. Plates and levers have empty collision shapes, so they
+        // place into the victim's block just like cobwebs do.
+        Item trigger = plateFeet.get() ? trapItem(client) : null;
         List<Spot> spots = new ArrayList<>();
-        for (BlockPos feet : footprint) spots.add(Spot.web(feet));
+        for (BlockPos feet : footprint) {
+            if (trigger != null && plateSupport(client, feet)) {
+                spots.add(new Spot(feet, trigger, Kind.WEB, null));
+            } else {
+                spots.add(Spot.web(feet));
+            }
+        }
         if (headWeb.get()) for (BlockPos feet : footprint) spots.add(Spot.web(feet.above()));
         List<BlockPos> walls = walls(columns, footprint);
         for (BlockPos side : walls) spots.add(Spot.wall(side, wall));
