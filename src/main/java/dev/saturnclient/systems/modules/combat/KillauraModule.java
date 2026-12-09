@@ -26,6 +26,8 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Random;
+
 public final class KillauraModule extends Module {
     private final ModeSetting critMode = addSetting(new ModeSetting("Crit mode", "Off", "Off", "Smart", "Strict"));
     private final PercentSetting swordCooldown = addSetting(new PercentSetting("Sword cooldown", 90));
@@ -38,6 +40,9 @@ public final class KillauraModule extends Module {
     private final ModeSetting aimMode = addSetting(new ModeSetting("Aim mode", "Multipoint", "Multipoint", "Head"));
     private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
     private final dev.saturnclient.settings.BooleanSetting pauseOnPlace = addSetting(new dev.saturnclient.settings.BooleanSetting("Pause on place", true));
+    private static final Random RANDOM = new Random();
+    private long ticks;
+    private long nextAttackTick;
 
     public KillauraModule() {
         super("KillAura", "Attacks nearby valid targets within the configured range and angle.", Category.COMBAT);
@@ -52,6 +57,7 @@ public final class KillauraModule extends Module {
 
     @Override
     public void tick(Minecraft client) {
+        ticks++;
         if (SaturnClient.MODULES.get(AutoTrapModule.class).trapping(client)) return;
         var target = target(client);
         if (target == null) return;
@@ -68,7 +74,13 @@ public final class KillauraModule extends Module {
         if (!Gameplay.canAct(client) || client.gameMode == null || client.player.isHandsBusy() || SlotSelection.isOwned()) {
             return;
         }
-        var rotation = RotationRaycast.interactionRotation(client, 1);
+        // Grim validates each attack against the last rotation it has RECEIVED.
+        // packetRotation can be one transmission ahead of that, so aim the attack
+        // ray from the server-known rotation instead - hits wait for the aim to
+        // arrive, which also spaces rotate-then-hit apart like a real click.
+        var rotation = SaturnClient.ROTATIONS.isSilent() && SaturnClient.ROTATIONS.serverRotation() != null
+                ? SaturnClient.ROTATIONS.serverRotation()
+                : RotationRaycast.interactionRotation(client, 1);
         var enemy = raycast.target() ? target(client) : null;
         attack(client, enemy != null ? EnemyRaycast.trace(client, enemy, rotation) : client.hitResult);
     }
@@ -93,6 +105,7 @@ public final class KillauraModule extends Module {
 
     private void attack(Minecraft client, HitResult targetHit) {
         var player = client.player;
+        if (ticks < nextAttackTick) return;
         if (!(targetHit instanceof EntityHitResult hit) || !(hit.getEntity() instanceof Player target)
                 || !TargetFinder.eligible(client, target, true) || !AttackUtils.isInRange(player, hit)) {
             return;
@@ -115,9 +128,16 @@ public final class KillauraModule extends Module {
 
         var stack = player.getMainHandItem();
         if (!stack.isItemEnabled(client.level.enabledFeatures()) || player.cannotAttackWithItem(stack, 0)) return;
-        if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) return;
+        if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) {
+            nextAttackTick = ticks + 1 + RANDOM.nextInt(3);
+            return;
+        }
         if (player.isUsingItem() && !multiActions.holdsWhileAttacking(player)) return;
-        AttackUtils.attack(client, target);
+        if (AttackUtils.attack(client, target)) {
+            // Small randomized gap so attack intervals never sit exactly on the
+            // weapon cooldown, which reads as automated to interval statistics.
+            nextAttackTick = ticks + 1 + RANDOM.nextInt(3);
+        }
     }
 
     private boolean isPlacing(Minecraft client) {
