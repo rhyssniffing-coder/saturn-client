@@ -14,7 +14,7 @@ public final class ModuleProfile {
     public record Info(String writes, String status, String tag, boolean newInBeta, boolean risky) {
     }
 
-    private static final String STATUS = "Beta - Paradox foundation";
+    private static final String STATUS = "Beta";
 
     public static Info of(Module module) {
         String description = module.description() == null ? "" : module.description().trim();
@@ -27,10 +27,10 @@ public final class ModuleProfile {
         return module.category().name().toLowerCase(Locale.ROOT);
     }
 
-    /** Plain-language tooltip: beta build, Paradox foundation, and no bypass claim. */
+    /** Plain-language tooltip: beta build and no bypass claim. */
     public static String tooltip(Module module) {
         Info info = of(module);
-        return "Saturn Client beta (original foundation by Paradox). " + info.writes()
+        return "Saturn Client beta. " + info.writes()
                 + ". Effects are grouped by category, not audited per module. No anticheat bypass is claimed.";
     }
 

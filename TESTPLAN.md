@@ -1,6 +1,6 @@
-# Saturn Client beta — test plan
+﻿# Saturn Client beta â€” test plan
 
-> **Saturn Client beta.** Original client foundation by **Paradox**. No guaranteed anticheat bypass is
+> **Saturn Client beta.** No guaranteed anticheat bypass is
 > claimed; combat and movement changes are described as reducing mechanical mismatches locally.
 > The maintainer does not run runtime/game tests unless explicitly asked. The user tests and reports bugs.
 
@@ -8,13 +8,13 @@ Applies to version line `1.1.7-beta` (Minecraft 26.3, Java 25).
 
 ## Offline checks (maintainer, no game launch)
 
-1. `./gradlew clean build "-Pversion=1.1.7-beta" --no-daemon` — clean compile and jar assembly.
-2. `./gradlew jarChecksums "-Pversion=1.1.7-beta" --no-daemon` — record SHA-256 for both jars.
+1. `./gradlew clean build "-Pversion=1.1.7-beta" --no-daemon` â€” clean compile and jar assembly.
+2. `./gradlew jarChecksums "-Pversion=1.1.7-beta" --no-daemon` â€” record SHA-256 for both jars.
 3. Inspect `fabric.mod.json` inside the binary jar: version is `1.1.7-beta`; description is
-   `Saturn Client beta - original foundation by Paradox`.
+   `Saturn Client beta - `.
 4. Confirm `SECURITY.md` states no login/HWID/telemetry/admin requirement, and `CREDITS.md` keeps
    GPL-3.0 plus the FC27/Genuise MIT notice.
-5. Confirm `BETA_STATUS.md`, `docs/MODULES.md`, and the issue template use beta wording and credit Paradox.
+5. Confirm `BETA_STATUS.md`, `docs/MODULES.md`, and the issue template use beta wording and .
 6. Search tracked sources for embedded webhook URLs: only the GitHub Actions secret reference is allowed.
 7. Confirm `docs/BETA-SUGGESTIONS-LOCAL.md` is local-only (listed in `.git/info/exclude`).
 
@@ -22,7 +22,7 @@ Applies to version line `1.1.7-beta` (Minecraft 26.3, Java 25).
 
 Run only the beta jar that matches the published SHA-256, on a throwaway world/server, and keep a fresh log.
 
-- **Startup/menu:** ClickGUI opens with Right Shift; beta badge and Paradox credit visible; theme, reduce motion,
+- **Startup/menu:** ClickGUI opens with Right Shift; beta badge and visible; theme, reduce motion,
   GUI scale, search filters, `new` filter, and "what it writes" detail pane work; safe defaults restores the
   Genuise-style layout.
 - **Stream Proof:** F3 vanilla debug overlay stays visible; ClickGUI stays visible; HUD/ESP/hide-notification

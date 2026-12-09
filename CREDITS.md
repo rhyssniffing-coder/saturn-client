@@ -1,10 +1,8 @@
-# Credits — Saturn Client beta
+﻿# Credits â€” Saturn Client beta
 
-> **Beta software.** Original client foundation by **Paradox**. No guaranteed anticheat bypass is claimed.
+> **Beta software.** No guaranteed anticheat bypass is claimed.
 
-## Original foundation
 
-- **Paradox** — original client foundation that Saturn Client is built on and continues as a beta.
 
 ## Licensing of this combined work
 

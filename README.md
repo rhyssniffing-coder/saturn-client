@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 <p>
     <img width="160" src="src/main/resources/assets/saturnclient/icons/saturn-logo.svg">
 </p>
@@ -9,7 +9,6 @@
 
 Saturn Client is a free and open-source mixin-based utility client for Minecraft **26.3**, built on Fabric. It is still in beta.
 
-Original client foundation by Paradox.
 
 ## Installation
 

@@ -1,6 +1,6 @@
-# Security policy — Saturn Client beta
+﻿# Security policy â€” Saturn Client beta
 
-> **Beta software.** Original client foundation by **Paradox**. No guaranteed anticheat bypass is claimed;
+> **Beta software.** No guaranteed anticheat bypass is claimed;
 > gameplay modules describe local changes that reduce mechanical mismatches.
 
 Saturn Client is a local-only Fabric utility client for Minecraft 26.3. Binaries and source jars are beta builds.
@@ -22,10 +22,10 @@ This project is not a paid product, an account service, or a verified bypass too
 
 All generated files stay under the game directory, primarily `<gameDir>/Saturn Client/`:
 
-- `configs/<game version>/` — per-version config namespace.
-- `configs/backups/<game version>/` — copies made before a legacy config or older schema is upgraded.
-- `autosave-<game version>.json` — autosave for that Minecraft version.
-- `friends.json`, `cinematic/`, and theme font provenance files — local settings and assets.
+- `configs/<game version>/` â€” per-version config namespace.
+- `configs/backups/<game version>/` â€” copies made before a legacy config or older schema is upgraded.
+- `autosave-<game version>.json` â€” autosave for that Minecraft version.
+- `friends.json`, `cinematic/`, and theme font provenance files â€” local settings and assets.
 
 Older configs in the original `Saturn Client/configs` directory remain readable for continuity. Config loading is
 parse-only unless you explicitly load it; the dry-run validator (`ConfigManager.validate(...)`) reports unknown keys

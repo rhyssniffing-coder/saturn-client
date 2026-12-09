@@ -1,9 +1,9 @@
-# Beta status — Saturn Client
+﻿# Beta status â€” Saturn Client
 
-> **Saturn Client beta.** Original client foundation by **Paradox**. No guaranteed anticheat bypass is claimed;
+> **Saturn Client beta.** No guaranteed anticheat bypass is claimed;
 > gameplay modules are described as reducing mechanical mismatches locally.
 
-Snapshot: 2026-11-30 · Version line `1.1.7-beta` · Minecraft 26.3 · Java 25.
+Snapshot: 2026-11-30 Â· Version line `1.1.7-beta` Â· Minecraft 26.3 Â· Java 25.
 
 "Checked" means present and reviewed in this checkout or verified with an offline command. "Unchecked" means it
 needs a real in-game beta test by the user. The assistant does not run runtime tests unless explicitly asked.
@@ -11,7 +11,7 @@ needs a real in-game beta test by the user. The assistant does not run runtime t
 ## Checked in this beta
 
 - [x] Free, open source, GPL-3.0 combined work with the FC27/Genuise MIT notice preserved in `CREDITS.md`.
-- [x] Beta banner and Paradox credit in `README.md`, `BETA_STATUS.md`, `CREDITS.md`, and `docs/MODULES.md`.
+- [x] Beta banner and in `README.md`, `BETA_STATUS.md`, `CREDITS.md`, and `docs/MODULES.md`.
 - [x] No login, no HWID, no telemetry, no admin requirement, no auto-download path (`SECURITY.md`).
 - [x] Module catalogue documents local behaviour using "reducing mechanical mismatches" wording.
 - [x] ClickGUI default bind is Right Shift; rebindable, with no copied client assets.
@@ -21,7 +21,7 @@ needs a real in-game beta test by the user. The assistant does not run runtime t
 - [x] Dry-run config validator that reports unknown keys instead of silently ignoring them.
 - [x] `./gradlew jarChecksums` prints and writes SHA-256 sums for the binary and source jars.
 - [x] Beta bug report template asks for SHA-256, Java version, Minecraft version, fresh log, and reproduction steps.
-- [x] Release-notes template with beta label, Paradox credit, changes, limitations, and checksums.
+- [x] Release-notes template with beta label, changes, limitations, and checksums.
 - [x] `TESTPLAN.md` separates offline checks from the user's manual in-game checklist.
 - [x] Ambience no longer closes or replaces the frame graph's render pass; the post-chain is applied at the existing fog injection point.
 

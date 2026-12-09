@@ -1,17 +1,17 @@
-# Release notes template — Saturn Client beta
+﻿# Release notes template â€” Saturn Client beta
 
-> **Saturn Client beta.** Original client foundation by **Paradox**. No guaranteed anticheat bypass is claimed;
+> **Saturn Client beta.** No guaranteed anticheat bypass is claimed;
 > module changes reduce mechanical mismatches locally and need user in-game testing.
 
-## `<version>-beta` — `<date>`
+## `<version>-beta` â€” `<date>`
 
-- **Minecraft:** 26.3 · **Fabric Loader:** 0.19.5 · **Java:** 25+
+- **Minecraft:** 26.3 Â· **Fabric Loader:** 0.19.5 Â· **Java:** 25+
 - **Status:** beta; see [`BETA_STATUS.md`](../BETA_STATUS.md) for checked and unchecked items.
 
 ### Changed
 
 - `<short bullet per changed area; name the files or modules>`
-- `<beta config, GUI, combat, render, or build change — keep it short>`
+- `<beta config, GUI, combat, render, or build change â€” keep it short>`
 
 ### Module notes
 

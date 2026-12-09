@@ -1,4 +1,4 @@
-name: Bug report
+﻿name: Bug report
 description: Something in the Saturn beta build is broken
 title: "[Bug] "
 labels: ["bug"]
@@ -6,8 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing the **Saturn Client beta**. Original client foundation by Paradox.
-        Please do not include account tokens or passwords. No bypass is guaranteed; describe what
+        Thanks for testing the **Saturn Client beta**.         Please do not include account tokens or passwords. No bypass is guaranteed; describe what
         the module did locally, not what you expected an anticheat to allow.
 
   - type: input
@@ -91,4 +90,4 @@ body:
   - type: markdown
     attributes:
       value: |
-        Beta software; original client foundation by Paradox. Logs from older builds cannot be diagnosed reliably.
+        Beta software;  Logs from older builds cannot be diagnosed reliably.
