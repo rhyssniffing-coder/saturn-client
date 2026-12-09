@@ -3,6 +3,8 @@ package dev.saturnclient.mixin;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.render.BlockHighlightModule;
+import dev.saturnclient.systems.modules.render.JumpCircleModule;
+import dev.saturnclient.systems.modules.render.TrailsModule;
 import dev.saturnclient.systems.modules.render.WaypointsModule;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -28,6 +30,8 @@ public abstract class GameRendererBlockHighlightMixin {
             shift = At.Shift.AFTER))
     private void saturn$blockHighlight(CallbackInfo ci, @Local CameraRenderState camera) {
         SaturnClient.MODULES.get(WaypointsModule.class).render(camera, featureRenderDispatcher, mainRenderTarget, resourcePool);
+        SaturnClient.MODULES.get(JumpCircleModule.class).render(camera, featureRenderDispatcher, mainRenderTarget, resourcePool);
+        SaturnClient.MODULES.get(TrailsModule.class).render(camera, featureRenderDispatcher, mainRenderTarget, resourcePool);
         if (!PostProcessingModule.active()) return;
         SaturnClient.MODULES.get(BlockHighlightModule.class).render(camera, featureRenderDispatcher, mainRenderTarget, resourcePool);
     }

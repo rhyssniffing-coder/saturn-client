@@ -90,6 +90,7 @@
     "HudStreamProofMixin",
     "DebugScreenOverlayStreamProofMixin",
     "GameRendererBlockHighlightMixin",
+    "ScreenTooltipMixin",
     "LevelRendererBlockHighlightMixin",
     "FirstPersonHandViewMixin",
     "FirstPersonSwingAnimationsMixin",
