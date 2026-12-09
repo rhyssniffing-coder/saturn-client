@@ -32,9 +32,11 @@ public final class TriggerbotModule extends Module {
     private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
     private final dev.saturnclient.settings.BooleanSetting spinOnHit = addSetting(new dev.saturnclient.settings.BooleanSetting("360 on hit", false));
     private final dev.saturnclient.settings.IntSetting spinDuration = addSetting(new dev.saturnclient.settings.IntSetting("360 duration", 6, 3, 20));
+    private final dev.saturnclient.settings.BooleanSetting spinSilent = addSetting(new dev.saturnclient.settings.BooleanSetting("360 silent", false));
 
     public TriggerbotModule() {
         super("TriggerBot", "Attacks players you are looking at.", Category.COMBAT);
+        spinSilent.visibleWhen(spinOnHit::get);
     }
 
     private float spinYaw;
@@ -60,8 +62,8 @@ public final class TriggerbotModule extends Module {
      * circle over a few ticks. Silent rotations keep your POV unchanged — only the packets spin.
      */
     private void startSpin(Minecraft client) {
-        var server = SaturnClient.ROTATIONS.serverRotation();
-        spinYaw = server != null ? server.yaw() : client.player.getYRot();
+        spinYaw = spinSilent.get() && SaturnClient.ROTATIONS.serverRotation() != null
+                ? SaturnClient.ROTATIONS.serverRotation().yaw() : client.player.getYRot();
         spinTicksLeft = spinDuration.get();
         spinStep = 360f / spinTicksLeft;
     }
@@ -71,20 +73,24 @@ public final class TriggerbotModule extends Module {
             return;
         }
         var player = client.player;
-        var connection = client.getConnection();
-        if (player == null || client.level == null || connection == null) {
+        if (player == null || client.level == null || client.getConnection() == null) {
             spinTicksLeft = 0;
             return;
         }
         spinYaw += spinStep;
-        SaturnClient.ROTATIONS.requestSilent(new Rotation(spinYaw, player.getXRot()),
-                spinStep * 2, 4, dev.saturnclient.utils.rotation.MoveFix.OFF);
         spinTicksLeft--;
-        // Vanilla only emits rotation packets when your real view moves, so a silent
-        // spin would otherwise never reach the server while standing still. Send the
-        // rotation packet directly - the same packet vanilla streams while spinning.
-        connection.send(new ServerboundMovePlayerPacket.Rot(spinYaw, player.getXRot(),
-                player.onGround(), player.horizontalCollision));
+        if (spinSilent.get()) {
+            SaturnClient.ROTATIONS.requestSilent(new Rotation(spinYaw, player.getXRot()),
+                    spinStep * 2, 4, dev.saturnclient.utils.rotation.MoveFix.OFF);
+            // Vanilla only emits rotation packets when your real view moves, so a silent
+            // spin would otherwise never reach the server while standing still. Send the
+            // rotation packet directly - the same packet vanilla streams while spinning.
+            client.getConnection().send(new ServerboundMovePlayerPacket.Rot(spinYaw, player.getXRot(),
+                    player.onGround(), player.horizontalCollision));
+            return;
+        }
+        // Visible spin: rotate the real view; vanilla streams the packets itself.
+        SaturnClient.ROTATIONS.request(new Rotation(spinYaw, player.getXRot()), spinStep * 2, 4);
     }
 
     @Override
