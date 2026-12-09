@@ -18,6 +18,7 @@ import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
@@ -32,7 +33,7 @@ public final class TriggerbotModule extends Module {
     private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
     private final dev.saturnclient.settings.BooleanSetting spinOnHit = addSetting(new dev.saturnclient.settings.BooleanSetting("360 on hit", false));
     private final dev.saturnclient.settings.IntSetting spinDuration = addSetting(new dev.saturnclient.settings.IntSetting("360 duration", 6, 3, 20));
-    private final dev.saturnclient.settings.BooleanSetting spinSilent = addSetting(new dev.saturnclient.settings.BooleanSetting("360 silent", false));
+    private final dev.saturnclient.settings.BooleanSetting spinSilent = addSetting(new dev.saturnclient.settings.BooleanSetting("360 silent", true));
 
     public TriggerbotModule() {
         super("TriggerBot", "Attacks players you are looking at.", Category.COMBAT);
@@ -42,6 +43,7 @@ public final class TriggerbotModule extends Module {
     private float spinYaw;
     private int spinTicksLeft;
     private float spinStep;
+    private boolean spinHinted;
 
     @Override
     public void tick(Minecraft client) {
@@ -66,6 +68,12 @@ public final class TriggerbotModule extends Module {
                 ? SaturnClient.ROTATIONS.serverRotation().yaw() : client.player.getYRot();
         spinTicksLeft = spinDuration.get();
         spinStep = 360f / spinTicksLeft;
+        if (spinSilent.get() && !spinHinted && client.player != null
+                && !SaturnClient.MODULES.get(dev.saturnclient.systems.modules.render.RotationsModule.class).isEnabled()) {
+            spinHinted = true;
+            client.player.sendSystemMessage(Component.literal(
+                    "\u00a77[Saturn]\u00a7f Turn on the Rotations module to see your silent 360 in third person (F5)."));
+        }
     }
 
     private void tickSpin(Minecraft client) {
