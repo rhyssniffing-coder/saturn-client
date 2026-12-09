@@ -111,6 +111,7 @@ import dev.saturnclient.systems.modules.render.HealthIndicatorsModule;
 import dev.saturnclient.systems.modules.render.RadarModule;
 import dev.saturnclient.systems.modules.render.AspectRatioModule;
 import dev.saturnclient.systems.modules.render.RotationsModule;
+import dev.saturnclient.systems.modules.render.ZoomModule;
 import dev.saturnclient.systems.modules.render.TargetHudModule;
 import dev.saturnclient.systems.modules.render.AmbienceModule;
 import dev.saturnclient.systems.modules.render.AnimeSkyModule;
@@ -276,6 +277,7 @@ public class ModuleManager {
         register(new RadarModule());
         register(new FakePlayerModule());
         register(new AspectRatioModule());
+        register(new ZoomModule());
         register(new FogModule());
         register(new PlaceModule());
         register(new TimeModule());

@@ -46,6 +46,8 @@
     "KeyboardHandlerSilentInventoryMixin",
     "CameraSmoothMixin",
     "CameraAspectRatioMixin",
+    "CameraFovAccessor",
+    "CameraZoomMixin",
     "AvatarRendererNametagsMixin",
     "EntityRendererNametagsMixin",
     "ClientPacketListenerLatencyMixin",
