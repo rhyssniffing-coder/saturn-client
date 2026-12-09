@@ -2,6 +2,7 @@ package dev.saturnclient.systems.modules.combat;
 
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
+import dev.saturnclient.mixin.MinecraftAttackInvoker;
 import dev.saturnclient.settings.BindModeSetting;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
@@ -35,6 +36,7 @@ import net.minecraft.world.item.enchantment.Enchantments;
  */
 public final class SpearSwapModule extends Module {
     private final BooleanSetting fastSpear = addSetting(new BooleanSetting("FastSpear", false));
+    private final BooleanSetting clickSimulation = addSetting(new BooleanSetting("Click simulation", false));
     private final IntSetting attacks = addSetting(new IntSetting("Attacks", 1, 1, 10));
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
     private final IntSetting cooldown = addSetting(new IntSetting("Cooldown", 0, 0, 10));
@@ -109,8 +111,23 @@ public final class SpearSwapModule extends Module {
             restore(client);
             return;
         }
-        for (int attack = 0; attack < attacks.get(); attack++) {
-            AttackUtils.piercingAttack(client);
+        if (clickSimulation.get()) {
+            // Simulated clicks run vanilla's full attack flow - crosshair target,
+            // swing animation, attack-strength ticker - instead of sending the
+            // pierce packet bare. Aim at the target or the click only swings.
+            var invoker = (MinecraftAttackInvoker) client;
+            boolean clicked = false;
+            for (int attack = 0; attack < attacks.get(); attack++) {
+                clicked |= invoker.saturn$attack();
+            }
+            if (!clicked) {
+                restore(client);
+                return;
+            }
+        } else {
+            for (int attack = 0; attack < attacks.get(); attack++) {
+                AttackUtils.piercingAttack(client);
+            }
         }
         attacked = true;
         restoreTick = ticks + swapBackDelay.get();
