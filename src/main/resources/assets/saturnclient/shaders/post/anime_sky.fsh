@@ -3,10 +3,14 @@
 
 uniform sampler2D InSampler;
 uniform sampler2D DepthSampler;
+uniform sampler2D CharacterSampler;
 
 layout(std140) uniform SaturnAnimeSkyInverse { mat4 InverseViewProjection; };
 layout(std140) uniform SaturnAnimeSkyConfig { vec4 Config; vec4 Extra; };
 layout(std140) uniform SaturnAnimeSkyTint { vec4 Top; vec4 Bottom; vec4 Accent; vec4 Camera; };
+// The theme's character mural: where it sits on screen (framebuffer UV), which
+// atlas cell holds it, and how strongly it shows.
+layout(std140) uniform SaturnAnimeSkyCharacter { vec4 ScreenRect; vec4 AtlasRect; vec4 Params; };
 
 layout(location=0) in vec2 texCoord;
 layout(location=0) out vec4 fragColor;
@@ -67,5 +71,19 @@ void main() {
         : normalize(world.xyz / world.w - Camera.xyz);
 
     vec3 themed = animeSky(direction, texCoord);
+
+    // Character mural, only on sky pixels: the terrain silhouette cuts it out,
+    // so the art reads as part of the sky rather than a HUD sticker. The frame
+    // is vertically centred, so screen-UV orientation never moves it.
+    if (Params.x > 0.001) {
+        vec2 cell = (texCoord - ScreenRect.xy) / (ScreenRect.zw - ScreenRect.xy);
+        if (all(greaterThanEqual(cell, vec2(0.0))) && all(lessThanEqual(cell, vec2(1.0)))) {
+            // Atlas cells are stored top-down; framebuffer UV runs bottom-up.
+            vec4 art = texture(CharacterSampler, mix(AtlasRect.xy, AtlasRect.zw, vec2(cell.x, 1.0 - cell.y)));
+            vec2 edge = min(cell, 1.0 - cell);
+            float feather = smoothstep(0.0, 0.14, min(edge.x, edge.y));
+            themed = mix(themed, art.rgb, clamp(Params.x * feather * art.a, 0.0, 1.0));
+        }
+    }
     fragColor = vec4(mix(scene.rgb, themed, clamp(Config.y, 0.0, 1.0)), scene.a);
 }

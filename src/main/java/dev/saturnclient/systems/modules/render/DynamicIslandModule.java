@@ -155,7 +155,6 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
     @Override
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
         if (StreamProofModule.hideNotifications()) return;
-        if (!super.isEnabled()) setEnabled(true);
         draw(client, graphics);
     }
 

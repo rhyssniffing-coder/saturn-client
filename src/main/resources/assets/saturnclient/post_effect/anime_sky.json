@@ -15,6 +15,13 @@
           "sampler_name": "Depth",
           "target": "minecraft:main",
           "use_depth_buffer": true
+        },
+        {
+          "sampler_name": "Character",
+          "location": "saturnclient:textures/sky/characters.png",
+          "width": 2048,
+          "height": 1920,
+          "bilinear": true
         }
       ],
       "output": "anime_sky_output",
@@ -34,6 +41,11 @@
           { "name": "Bottom", "type": "vec4", "value": [0.42, 0.18, 0.85, 1] },
           { "name": "Accent", "type": "vec4", "value": [0.95, 0.33, 0.43, 1] },
           { "name": "Camera", "type": "vec4", "value": [0, 0, 0, 0] }
+        ],
+        "SaturnAnimeSkyCharacter": [
+          { "name": "ScreenRect", "type": "vec4", "value": [0.62, 0.14, 0.97, 0.86] },
+          { "name": "AtlasRect", "type": "vec4", "value": [0, 0, 0.25, 0.333333] },
+          { "name": "Params", "type": "vec4", "value": [0, 0, 0, 0] }
         ]
       }
     },

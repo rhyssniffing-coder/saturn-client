@@ -8,7 +8,6 @@ import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
-import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.combat.CombatLabState;
 import dev.saturnclient.utils.combat.ShieldBlockUtils;
 import dev.saturnclient.utils.player.InventoryUtils;
@@ -17,6 +16,8 @@ import dev.saturnclient.utils.player.SlotSelection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
 
@@ -25,11 +26,15 @@ import dev.saturnclient.mixin.EntityEventPacketAccessor;
 /**
  * Beta module: swaps to an axe on the attack action and restores the original
  * slot on a locally counted tick when ownership is still held. With "Stun" it
- * double clicks the moment the victim's shield is disabled so they cannot
- * re-block and get popped up by the knockback. No bypass is claimed.
+ * holds the axe in hand for the whole shield-disable window after the victim's
+ * shield breaks, so the player's own follow-up clicks finish the combo while
+ * the victim cannot re-block. It never clicks for the player; every attack is
+ * their own input. No bypass is claimed.
  */
 public final class ShieldbreakerModule extends Module {
     private static final byte STATUS_SHIELD_DISABLED = 30;
+    /** Vanilla axe shield-disable length: the window worth holding the axe for. */
+    private static final int DISABLE_WINDOW_TICKS = 100;
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
     private final BooleanSetting stun = addSetting(new BooleanSetting("Stun", false));
     private LocalPlayer swappedPlayer;
@@ -38,11 +43,11 @@ public final class ShieldbreakerModule extends Module {
     private long ticks;
     private long restoreTick;
     private int stunTargetId = -1;
-    private int stunClicksLeft;
     private long stunArmedUntil;
+    private long stunHoldUntil;
 
     public ShieldbreakerModule() {
-        super("ShieldBreaker", "Beta axe swap on attack with ownership-checked, tick-based slot restore; no bypass claimed.", Category.COMBAT);
+        super("ShieldBreaker", "Beta axe swap on attack with ownership-checked, tick-based slot restore; Stun holds the axe through the disable window and never clicks for you. No bypass claimed.", Category.COMBAT);
     }
 
     public void beforeAttack(Minecraft client, int entityId) {
@@ -59,7 +64,6 @@ public final class ShieldbreakerModule extends Module {
             return;
         }
         stunTargetId = stun.get() ? entityId : -1;
-        stunClicksLeft = 0;
         stunArmedUntil = ticks + 60;
 
         validateSwap(client);
@@ -92,38 +96,12 @@ public final class ShieldbreakerModule extends Module {
     public void tickSwap(Minecraft client) {
         ticks++;
         validateSwap(client);
-        tickStun(client);
+        // The arm window only covers the trip time of the disable signal; past
+        // that a stale target must not extend any hold.
+        if (stunTargetId >= 0 && ticks > stunArmedUntil) {
+            stunTargetId = -1;
+        }
         tryRestore(client);
-    }
-
-    /**
-     * The victim's shield was just disabled: double click while they cannot
-     * re-block. The knockback from the extra hits pops them upward.
-     */
-    private void tickStun(Minecraft client) {
-        if (stunClicksLeft <= 0) return;
-        if (ticks > stunArmedUntil + 100) {
-            stunClicksLeft = 0;
-            return;
-        }
-        var player = client.player;
-        var entity = client.level == null ? null : client.level.getEntity(stunArmedTarget());
-        if (player == null || entity == null || !entity.isAlive()
-                || client.player.distanceToSqr(entity) > 6.5 * 6.5
-                || !AttackUtils.canAttack(client, entity)) {
-            stunClicksLeft = 0;
-            return;
-        }
-        if (AttackUtils.attack(client, entity)) {
-            stunClicksLeft--;
-            // Keep the axe in hand until the last stun click has landed.
-            restoreTick = Math.max(restoreTick, ticks + swapBackDelay.get());
-            if (stunClicksLeft == 0) stunTargetId = -1;
-        }
-    }
-
-    private int stunArmedTarget() {
-        return stunTargetId;
     }
 
     private void scheduleRestore() {
@@ -132,6 +110,17 @@ public final class ShieldbreakerModule extends Module {
 
     private void tryRestore(Minecraft client) {
         if (originalSlot < 0 || ticks < restoreTick) {
+            return;
+        }
+        // A high-ping server can deliver the disable sound a tick or two after
+        // the swap-back timer, so hold the axe through that first second. Once
+        // the disable lands, hold it for the whole disable window: the clicks
+        // that matter during a stun are the player's own, and they only count
+        // while the axe is in hand.
+        if (stunTargetId >= 0 && ticks <= stunArmedUntil - 40) {
+            return;
+        }
+        if (stun.get() && ticks < stunHoldUntil) {
             return;
         }
         restore(client);
@@ -197,13 +186,31 @@ public final class ShieldbreakerModule extends Module {
         beforeAttack(event.client(), event.entityId());
     }
 
-    /** The axe hit just disabled the target's shield: start the stun double click. */
+    /** The axe hit just disabled the target's shield: hold the axe through the window. */
     @EventHandler(priority = 80)
     private void onIncoming(IncomingPacketEvent event) {
-        if (!isEnabled() || !stun.get() || stunTargetId < 0 || stunClicksLeft > 0) return;
-        if (!(event.packet() instanceof ClientboundEntityEventPacket status)) return;
-        if (((EntityEventPacketAccessor) status).saturn$entityId() != stunTargetId) return;
-        if (status.getEventId() != STATUS_SHIELD_DISABLED) return;
-        stunClicksLeft = 2;
+        if (!isEnabled() || !stun.get() || stunTargetId < 0) return;
+        if (event.packet() instanceof ClientboundEntityEventPacket status) {
+            if (((EntityEventPacketAccessor) status).saturn$entityId() == stunTargetId
+                    && status.getEventId() == STATUS_SHIELD_DISABLED) {
+                beginStun();
+            }
+            return;
+        }
+        // Current versions ship the axe disable as a plain sound at the victim
+        // (the shield's BlocksAttacks disable sound) instead of entity event
+        // 30, so match that sound to the armed target by position.
+        if (event.packet() instanceof ClientboundSoundPacket sound
+                && sound.getSound() == SoundEvents.SHIELD_BREAK) {
+            var client = Minecraft.getInstance();
+            var entity = client.level == null ? null : client.level.getEntity(stunTargetId);
+            if (entity != null && entity.distanceToSqr(sound.getX(), sound.getY(), sound.getZ()) < 3.0 * 3.0) {
+                beginStun();
+            }
+        }
+    }
+
+    private void beginStun() {
+        stunHoldUntil = ticks + DISABLE_WINDOW_TICKS;
     }
 }
