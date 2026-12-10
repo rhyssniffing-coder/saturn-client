@@ -8,6 +8,7 @@ import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.combat.CombatLabState;
 import dev.saturnclient.utils.combat.ShieldBlockUtils;
 import dev.saturnclient.utils.player.InventoryUtils;
@@ -26,15 +27,12 @@ import dev.saturnclient.mixin.EntityEventPacketAccessor;
 /**
  * Beta module: swaps to an axe on the attack action and restores the original
  * slot on a locally counted tick when ownership is still held. With "Stun" it
- * holds the axe in hand for the whole shield-disable window after the victim's
- * shield breaks, so the player's own follow-up clicks finish the combo while
- * the victim cannot re-block. It never clicks for the player; every attack is
- * their own input. No bypass is claimed.
+ * lands one extra axe hit the moment the victim's shield breaks, while they
+ * cannot re-block; the axe is only kept in hand long enough for that single
+ * hit. No bypass is claimed.
  */
 public final class ShieldbreakerModule extends Module {
     private static final byte STATUS_SHIELD_DISABLED = 30;
-    /** Vanilla axe shield-disable length: the window worth holding the axe for. */
-    private static final int DISABLE_WINDOW_TICKS = 100;
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
     private final BooleanSetting stun = addSetting(new BooleanSetting("Stun", false));
     private LocalPlayer swappedPlayer;
@@ -44,10 +42,10 @@ public final class ShieldbreakerModule extends Module {
     private long restoreTick;
     private int stunTargetId = -1;
     private long stunArmedUntil;
-    private long stunHoldUntil;
+    private int stunClicksLeft;
 
     public ShieldbreakerModule() {
-        super("ShieldBreaker", "Beta axe swap on attack with ownership-checked, tick-based slot restore; Stun holds the axe through the disable window and never clicks for you. No bypass claimed.", Category.COMBAT);
+        super("ShieldBreaker", "Beta axe swap on attack with ownership-checked, tick-based slot restore; Stun lands one extra hit when the victim's shield breaks. No bypass claimed.", Category.COMBAT);
     }
 
     public void beforeAttack(Minecraft client, int entityId) {
@@ -101,7 +99,31 @@ public final class ShieldbreakerModule extends Module {
         if (stunTargetId >= 0 && ticks > stunArmedUntil) {
             stunTargetId = -1;
         }
+        tickStun(client);
         tryRestore(client);
+    }
+
+    /** The one punish click after the shield break, on the next tick. */
+    private void tickStun(Minecraft client) {
+        if (stunClicksLeft <= 0) {
+            return;
+        }
+        if (!stun.get() || stunTargetId < 0 || originalSlot < 0 || !ownsSelection(client)) {
+            stunClicksLeft = 0;
+            return;
+        }
+        var player = client.player;
+        var target = client.level == null ? null : client.level.getEntity(stunTargetId);
+        if (player == null || target == null || !target.isAlive()) {
+            stunClicksLeft = 0;
+            return;
+        }
+        if (player.isWithinEntityInteractionRange(target, 0) && AttackUtils.attack(client, target)) {
+            CombatLabState.report("Shieldbreaker", "Stun hit", CombatLabState.Phase.ATTACK,
+                    target.getName().getString(), axeSlot, "stun");
+        }
+        // One click, whether it landed or the target slipped away.
+        stunClicksLeft = 0;
     }
 
     private void scheduleRestore() {
@@ -113,14 +135,12 @@ public final class ShieldbreakerModule extends Module {
             return;
         }
         // A high-ping server can deliver the disable sound a tick or two after
-        // the swap-back timer, so hold the axe through that first second. Once
-        // the disable lands, hold it for the whole disable window: the clicks
-        // that matter during a stun are the player's own, and they only count
-        // while the axe is in hand.
-        if (stunTargetId >= 0 && ticks <= stunArmedUntil - 40) {
+        // the swap-back timer: while Stun is armed, hold the axe only long
+        // enough for the disable to land and the single punish click to fire.
+        if (stun.get() && stunClicksLeft > 0 && ticks <= stunArmedUntil) {
             return;
         }
-        if (stun.get() && ticks < stunHoldUntil) {
+        if (stun.get() && stunTargetId >= 0 && ticks <= stunArmedUntil - 40) {
             return;
         }
         restore(client);
@@ -186,7 +206,7 @@ public final class ShieldbreakerModule extends Module {
         beforeAttack(event.client(), event.entityId());
     }
 
-    /** The axe hit just disabled the target's shield: hold the axe through the window. */
+    /** The axe hit just disabled the target's shield: queue the punish click. */
     @EventHandler(priority = 80)
     private void onIncoming(IncomingPacketEvent event) {
         if (!isEnabled() || !stun.get() || stunTargetId < 0) return;
@@ -211,6 +231,7 @@ public final class ShieldbreakerModule extends Module {
     }
 
     private void beginStun() {
-        stunHoldUntil = ticks + DISABLE_WINDOW_TICKS;
+        // One extra axe click on the next tick, while they cannot re-block.
+        stunClicksLeft = 1;
     }
 }
