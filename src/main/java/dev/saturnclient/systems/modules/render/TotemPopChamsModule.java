@@ -80,7 +80,7 @@ public final class TotemPopChamsModule extends Module {
     }
 
     public TotemPopChamsModule() {
-        super("TotemPopChams", "Renders an ascending holographic soul echo and shockwave ring when a player pops a totem.",
+        super("Totem Pop Chams", "Shows a rising ghost and a shockwave ring when a player pops a totem.",
                 Category.RENDER);
         customColor.visibleWhen(() -> "Custom".equals(colorMode.get()));
     }

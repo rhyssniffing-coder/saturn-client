@@ -108,7 +108,7 @@ public final class DiveMaceModule extends Module {
     private int takeoffWait;
 
     public DiveMaceModule() {
-        super("DiveMace", "Combines elytra dives with timed mace smash attacks.", Category.COMBAT);
+        super("Dive Mace", "Combines elytra dives with timed mace smash attacks.", Category.COMBAT);
         switchDelay.visibleWhen(shieldBreaker::get);
     }
 

@@ -29,7 +29,7 @@ public final class ClientUsersModule extends Module {
     private final BooleanSetting friends = addSetting(new BooleanSetting("Show friends", true));
 
     public ClientUsersModule() {
-        super("Client Users", "Shows a local 'Saturn User' tag above yourself and friends. No presence data is sent.", Category.RENDER);
+        super("Client Users", "Shows a 'Saturn User' tag above you and your friends. Only you see it, and nothing is sent.", Category.RENDER);
     }
 
     private boolean isClientUser(Player player, Minecraft client) {

@@ -49,7 +49,7 @@ public final class SpearSwapModule extends Module {
     private boolean attacked;
 
     public SpearSwapModule() {
-        super("SpearSwap", "Swaps to a Lunge spear, performs piercing attacks, and restores the original slot.", Category.COMBAT);
+        super("Spear Swap", "Swaps to a Lunge spear, stabs, and goes back to the item you were holding.", Category.COMBAT);
     }
 
     @Override

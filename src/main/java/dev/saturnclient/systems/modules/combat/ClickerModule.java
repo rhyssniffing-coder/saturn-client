@@ -32,7 +32,7 @@ public final class ClickerModule extends Module {
     private long nextClick = Long.MAX_VALUE;
 
     public ClickerModule() {
-        super("Clicker", "Beta click timing with bounded local delays and normal attack actions; no bypass claimed.", Category.COMBAT);
+        super("Clicker", "Keeps hitting at a steady, slightly random pace while you hold attack.", Category.COMBAT);
     }
 
     @Override

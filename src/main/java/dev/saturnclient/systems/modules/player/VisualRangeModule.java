@@ -20,7 +20,7 @@ public final class VisualRangeModule extends Module {
     private final Map<UUID, String> seen = new HashMap<>();
 
     public VisualRangeModule() {
-        super("VisualRange", "Announces players entering or leaving your render distance.", Category.PLAYER);
+        super("Visual Range", "Announces players entering or leaving your render distance.", Category.PLAYER);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.PercentSetting;
@@ -28,7 +29,7 @@ public final class WetFloorModule extends Module {
     private long lastFrame;
 
     public WetFloorModule() {
-        super("WetFloor", "Makes ground surfaces look wet with subtle reflections.", Category.RENDER);
+        super("Wet Floor", "Makes ground surfaces look wet with subtle reflections.", Category.RENDER);
     }
 
     public boolean rendering() {
@@ -57,7 +58,8 @@ public final class WetFloorModule extends Module {
                 ripple.get() / 100f * (0.4f + 0.6f * rainFade), time,
                 (float) camera.pos.x, (float) camera.pos.y, (float) camera.pos.z, rainFade);
         PostEffectUtils.writeUniform(chain, "SaturnWetFloorTint",
-                ARGB.redFloat(accent), ARGB.greenFloat(accent), ARGB.blueFloat(accent), 1);
+                ARGB.redFloat(accent), ARGB.greenFloat(accent), ARGB.blueFloat(accent),
+                RenderSystem.getDevice().getDeviceInfo().isZZeroToOne() ? 1 : 0);
         return true;
     }
 

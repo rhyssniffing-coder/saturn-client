@@ -55,7 +55,7 @@ public final class BacktrackModule extends Module {
     private long holdStart;
 
     public BacktrackModule() {
-        super("Backtrack", "Rewinds a target movement to delay their position for hitbox timing.", Category.COMBAT);
+        super("Backtrack", "Delays a target's movement so you can still hit where they just were.", Category.COMBAT);
         afterHit.visibleWhen(() -> targetMode.get().equals("Attack"));
     }
 

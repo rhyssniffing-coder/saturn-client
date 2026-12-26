@@ -1,5 +1,7 @@
 package dev.saturnclient.systems.modules.render;
 
+import net.minecraft.world.entity.EntityTypes;
+import java.util.Locale;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.renderer.DigitAnimation;
@@ -48,6 +50,8 @@ public final class NametagsModule extends Module {
     private final BooleanSetting players = addSetting(new BooleanSetting("Players", true));
     private final BooleanSetting items = addSetting(new BooleanSetting("Items", true));
     private final BooleanSetting others = addSetting(new BooleanSetting("Others", false));
+    private final BooleanSetting health = addSetting(new BooleanSetting("Health", true));
+    private final BooleanSetting ping = addSetting(new BooleanSetting("Ping", false));
     private final BooleanSetting shadows = addSetting(new BooleanSetting("Shadows", true));
     private final BooleanSetting distanceScale = addSetting(new BooleanSetting("Distance scale", true));
     private final BooleanSetting streamSafe = addSetting(new BooleanSetting("Stream safe local", false));
@@ -59,11 +63,12 @@ public final class NametagsModule extends Module {
     });
 
     public NametagsModule() {
-        super("Nametags", "Improves player name tags with health and status information.", Category.RENDER);
+        super("Nametags", "Replaces name tags with clearer ones that show player health and ping.", Category.RENDER);
     }
 
+    /** Vanilla tags stay for whatever this module is set not to draw. */
     public boolean replaces(EntityType<?> type) {
-        return isEnabled();
+        return isEnabled() && (type != EntityTypes.PLAYER || players.get());
     }
 
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
@@ -91,7 +96,7 @@ public final class NametagsModule extends Module {
                 float bottomY = (1 - projected.y / projected.w) * viewportHeight / 2;
                 if (centerX < 0 || centerX > viewportWidth || bottomY < 0 || bottomY > viewportHeight) continue;
                 float depth = distanceScale.get() ? DistanceScale.depth(projected.w, matrix) : 0;
-                drawTag(renderer, label(entity), centerX, bottomY, depth);
+                drawTag(renderer, label(client, entity), centerX, bottomY, depth);
             }
         } finally {
             graphics.pose().popMatrix();
@@ -111,13 +116,27 @@ public final class NametagsModule extends Module {
     private record Segment(String text, int color) {
     }
 
-    private static List<Segment> label(Entity entity) {
+    private List<Segment> label(Minecraft client, Entity entity) {
         if (entity instanceof ItemEntity item) {
             var stack = item.getItem();
             var name = stack.getHoverName();
             return segments(stack.getCount() > 1 ? Component.empty().append(name).append(" x" + stack.getCount()) : name);
         }
-        return segments(entity.getDisplayName());
+        var segments = segments(entity.getDisplayName());
+        if (!(entity instanceof Player player)) return segments;
+        if (health.get()) {
+            float total = player.getHealth() + player.getAbsorptionAmount();
+            float fraction = Math.clamp(player.getHealth() / Math.max(1, player.getMaxHealth()), 0, 1);
+            int color = fraction < 0.5f ? SaturnStyle.mix(SaturnStyle.danger(), SaturnStyle.caution(), fraction * 2)
+                    : SaturnStyle.mix(SaturnStyle.caution(), SaturnStyle.good(), fraction * 2 - 1);
+            add(segments, String.format(Locale.ROOT, " %.1f", total), color);
+        }
+        if (ping.get()) {
+            var connection = client.getConnection();
+            var info = connection == null ? null : connection.getPlayerInfo(player.getUUID());
+            if (info != null) add(segments, " " + info.getLatency() + "ms", SaturnStyle.muted());
+        }
+        return segments;
     }
 
     private static List<Segment> segments(Component component) {

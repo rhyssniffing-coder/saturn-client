@@ -4,6 +4,7 @@ import java.util.function.BooleanSupplier;
 
 public abstract class Setting<T> {
     private final String name;
+    private String label;
     private T value;
     private T defaultValue;
     private BooleanSupplier visibility = () -> true;
@@ -16,6 +17,18 @@ public abstract class Setting<T> {
 
     public String name() {
         return name;
+    }
+
+    /** The name as shown in menus. {@link #name()} stays as it is, because configs are saved under it. */
+    public String label() {
+        if (label == null) label = SettingLabels.of(name());
+        return label;
+    }
+
+    /** Shows another name than the saved one. */
+    public Setting<T> labelled(String shown) {
+        label = shown;
+        return this;
     }
 
     public T get() {
@@ -47,6 +60,11 @@ public abstract class Setting<T> {
 
     protected T defaultValue() {
         return defaultValue;
+    }
+
+    /** True while the value matches the one the setting was created with. */
+    public boolean isDefault() {
+        return java.util.Objects.equals(value, defaultValue);
     }
 
     public void reset() {

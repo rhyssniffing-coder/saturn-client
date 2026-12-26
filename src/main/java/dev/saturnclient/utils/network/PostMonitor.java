@@ -24,6 +24,7 @@ import java.util.ArrayDeque;
 public final class PostMonitor {
     private static final Logger LOGGER = LoggerFactory.getLogger("saturn-post");
     private static final ArrayDeque<String> history = new ArrayDeque<>();
+    private static final boolean ENABLED = Boolean.getBoolean("saturn.postmonitor");
     private static String firstPost;
     private static boolean sentFlying;
     private static boolean movedBeforeTickEnd;
@@ -32,7 +33,12 @@ public final class PostMonitor {
     private PostMonitor() {
     }
 
-    public static synchronized void sent(Packet<?> packet) {
+    /** Debug aid; start the game with -Dsaturn.postmonitor=true to use it. */
+    public static void sent(Packet<?> packet) {
+        if (ENABLED) record(packet);
+    }
+
+    private static synchronized void record(Packet<?> packet) {
         String name = packet.getClass().getSimpleName().replace("Serverbound", "").replace("Packet", "");
         boolean released = SaturnClient.MODULES.get(FakeLagModule.class).releasingNow();
         history.addLast(name + (released ? "*" : "") + (Thread.currentThread().getName().equals("Render thread") ? "" : "@" + Thread.currentThread().getName()));

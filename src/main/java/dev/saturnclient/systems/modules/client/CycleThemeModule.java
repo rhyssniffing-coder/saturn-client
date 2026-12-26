@@ -10,9 +10,8 @@ public final class CycleThemeModule extends Module {
     private final ModuleManager manager;
 
     public CycleThemeModule(ModuleManager manager) {
-        super("CycleTheme", "Cycles the active Saturn Client theme and accent colors.", Category.CLIENT);
+        super("Cycle Theme", "Switches to the next Saturn Client theme each time you press its bind.", Category.CLIENT);
         this.manager = manager;
-        bind().bind(InputConstants.KEY_T);
     }
 
     @Override

@@ -88,6 +88,7 @@ public final class CrystalAuraModule extends Module {
     private final BooleanSetting pauseOnKill = addSetting(new BooleanSetting("Pause on kill", true));
     private final BooleanSetting breakLast = addSetting(new BooleanSetting("Break last", true));
     private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
+    private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BooleanSetting hurtSync = addSetting(new BooleanSetting("Hurt sync", true));
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
@@ -182,7 +183,7 @@ public final class CrystalAuraModule extends Module {
     }
 
     public CrystalAuraModule() {
-        super("CrystalAura", "Places and detonates end crystals near nearby enemies.", Category.COMBAT);
+        super("Crystal Aura", "Places and detonates end crystals near enemies.", Category.COMBAT);
     }
 
     @Override
@@ -468,7 +469,7 @@ public final class CrystalAuraModule extends Module {
         var player = client.player;
         if (AnchorDamage.harmless(player)) return true;
         float damage = AnchorDamage.crystalHealthDamage(client, player, crystal, shield);
-        return damage <= maxSelfDamage.get();
+        return damage <= maxSelfDamage.get() && (!antiSuicide.get() || damage < player.getHealth() - 1);
     }
 
     private Breakable findCrystal(Minecraft client, Player enemy) {

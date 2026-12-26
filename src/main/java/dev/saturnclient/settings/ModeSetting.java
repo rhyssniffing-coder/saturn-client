@@ -39,6 +39,12 @@ public class ModeSetting extends Setting<String> implements ChoiceSetting {
         }
     }
 
+    /** Goes through selectChoice so change listeners hear about the reset. */
+    @Override
+    public void reset() {
+        selectChoice(defaultValue());
+    }
+
     @Override
     public void cycle() {
         int nextIndex = (choices.indexOf(get()) + 1) % choices.size();

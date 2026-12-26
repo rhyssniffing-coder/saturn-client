@@ -43,7 +43,7 @@ public final class BowBotModule extends Module {
     private final RotationSettings rotations = new RotationSettings(this::addSetting);
 
     public BowBotModule() {
-        super("BowBot", "Aligns bow shots with visible targets and tracks movement for fuller charge shots.", Category.COMBAT);
+        super("Bow Bot", "Aims your bow at visible targets and leads their movement.", Category.COMBAT);
     }
 
     @Override

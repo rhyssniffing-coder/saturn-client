@@ -39,7 +39,7 @@ public final class PulseModule extends Module {
     private boolean pendingPulse;
 
     public PulseModule() {
-        super("Pulse", "Beta, local only: reports nearby entities from loaded world data; no network scanning.",
+        super("Pulse", "Lists the entities around you with their distance, on demand or continuously.",
                 Category.PLAYER);
     }
 
@@ -93,13 +93,13 @@ public final class PulseModule extends Module {
         try {
             pose.scale(scale);
             int y = 6;
-            graphics.text(client.font, "Pulse - local only", 10, y, color, true);
+            graphics.text(client.font, "Pulse", 10, y, color, true);
             y += lineHeight + 2;
             for (var contact : contacts) {
                 String text = showDistance.get()
                         ? String.format(Locale.ROOT, "%s  %.1fm", contact.name(), contact.distance())
                         : contact.name();
-                graphics.fill(6, y, 2, client.font.lineHeight, color);
+                graphics.fill(6, y, 8, y + client.font.lineHeight, color);
                 graphics.text(client.font, text, 10, y, color, true);
                 y += lineHeight;
             }

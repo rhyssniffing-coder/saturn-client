@@ -28,7 +28,7 @@ public final class SwingAnimationsModule extends Module {
     private final BooleanSetting onlyKillAura = addSetting(new BooleanSetting("Only KillAura", false));
 
     public SwingAnimationsModule() {
-        super("SwingAnimations", "Changes the appearance and timing of hand swing animations.", Category.RENDER);
+        super("Swing Animations", "Changes how your hand swings, and how fast.", Category.RENDER);
     }
 
     public boolean customizes(InteractionHand hand, ItemStack item) {

@@ -1,6 +1,7 @@
 package dev.saturnclient.audio;
 
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
+import dev.saturnclient.systems.stars.StarGame;
 
 import javazoom.jl.decoder.JavaLayerException;
 import javazoom.jl.player.AudioDeviceBase;
@@ -71,6 +72,7 @@ public final class MenuAudioManager {
             if (stream == null) return;
             ScaledAudioDevice device = new ScaledAudioDevice(module);
             AdvancedPlayer player = null;
+            long started = System.nanoTime();
             try (stream) {
                 player = new AdvancedPlayer(stream, device);
                 musicPlayer = player;
@@ -78,13 +80,15 @@ public final class MenuAudioManager {
                 player.play();
             } catch (IOException | JavaLayerException playback) {
                 LOGGER.warn("Menu music stopped", playback);
+                return;
             } finally {
                 if (player != null) player.close();
                 device.close();
                 musicPlayer = null;
                 musicDevice = null;
             }
-            if (!running || !module.loopMusic()) return;
+            // A file that ends at once is broken; looping it would only burn CPU.
+            if (!running || !module.loopMusic() || System.nanoTime() - started < 1_000_000_000L) return;
         }
     }
 
@@ -124,7 +128,7 @@ public final class MenuAudioManager {
                     lastPulse = pulse;
                     thunder *= 0.9996f;
                     float boom = module.thunderEnabled() ? (rumble * 2f + low * thunder * 0.45f) * thunder * (module.thunderVolume() / 100f * 0.85f) : 0;
-                    float rainSample = module.rainAudioEnabled() ? white * 0.035f : 0;
+                    float rainSample = module.rainAudioEnabled() ? white * 0.07f * (module.rainVolume() / 100f) : 0;
                     float sample = Math.clamp((boom + rainSample) * ambientGain, -1, 1);
                     int value = Math.round(sample * Short.MAX_VALUE);
                     int index = i * 4;
@@ -179,7 +183,7 @@ public final class MenuAudioManager {
             if (line == null) return;
             int bytes = length * 2;
             if (output.length < bytes) output = new byte[bytes];
-            float gain = module.musicEnabled() ? module.musicVolume() / 100f : 0;
+            float gain = module.musicEnabled() ? module.musicVolume() / 100f * StarGame.menuMusicShare() : 0;
             for (int i = 0; i < length; i++) {
                 int value = Math.round(buffer[offset + i] * gain);
                 value = Math.clamp(value, Short.MIN_VALUE, Short.MAX_VALUE);

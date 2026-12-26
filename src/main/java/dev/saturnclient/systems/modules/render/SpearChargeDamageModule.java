@@ -33,7 +33,7 @@ public final class SpearChargeDamageModule extends Module {
     private long lastFrame;
 
     public SpearChargeDamageModule() {
-        super("Spear Charge Damage", "Shows predicted spear charge damage while charging.", Category.RENDER);
+        super("Spear Charge Damage", "Shows how much damage your spear will do while you charge it.", Category.RENDER);
     }
 
     @EventHandler
@@ -57,6 +57,7 @@ public final class SpearChargeDamageModule extends Module {
 
         long now = System.currentTimeMillis();
         float step = lastFrame == 0 ? 0 : (now - lastFrame) / 500.0f;
+        float seconds = Math.min(step / 2, 0.1f);
         lastFrame = now;
         scale += (target != null ? step : -step);
         scale = Math.clamp(scale, 0f, 1f);
@@ -80,9 +81,9 @@ public final class SpearChargeDamageModule extends Module {
                 damage = (float) (base + Math.floor(relative * kinetic.damageMultiplier()));
                 lethal = damage >= target.getHealth() + target.getAbsorptionAmount();
             }
-            shown += (damage - shown) * 0.4f;
+            shown += (damage - shown) * (1 - (float) Math.exp(-30 * seconds));
         } else {
-            shown += (0 - shown) * 0.2f;
+            shown -= shown * (1 - (float) Math.exp(-13 * seconds));
         }
         if (shown < 0.05f) {
             shown = 0;

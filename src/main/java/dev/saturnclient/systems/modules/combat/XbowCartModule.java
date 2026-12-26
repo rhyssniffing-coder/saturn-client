@@ -34,7 +34,7 @@ import net.minecraft.world.phys.Vec3;
  * fire — a flaming arrow detonates the TNT cart.
  */
 public final class XbowCartModule extends Module {
-    private enum State { IDLE, SWITCH_RAIL, SWITCH_CART, SWITCH_FIRE, SWITCH_XBOW, FIRE }
+    private enum State { IDLE, SWITCH_RAIL, SWITCH_CART, SWITCH_FIRE, SWITCH_XBOW, FIRE, DONE }
 
     private static final Item[] RAILS = {Items.RAIL, Items.POWERED_RAIL, Items.DETECTOR_RAIL, Items.ACTIVATOR_RAIL};
 
@@ -48,9 +48,11 @@ public final class XbowCartModule extends Module {
     private BlockPos fire;
     private float[] shot;
     private long ticks;
+    private int originalSlot = -1;
 
     public XbowCartModule() {
-        super("XbowCart", "Places a rail, TNT minecart, and fire, then detonates the cart with a flaming crossbow shot.", Category.COMBAT);
+        super("Crossbow Cart", "Places a rail, a TNT minecart and fire, then sets it off with a flaming crossbow shot.", Category.COMBAT);
+        silentFov.visibleWhen(silentAim::get);
     }
 
     @Override
@@ -71,11 +73,22 @@ public final class XbowCartModule extends Module {
             setEnabled(false);
             return;
         }
+        if (!SlotSelection.begin(this, client.player.getInventory())) {
+            setEnabled(false);
+            return;
+        }
+        originalSlot = client.player.getInventory().getSelectedSlot();
         state = State.SWITCH_RAIL;
     }
 
     @Override
     protected void onDisable() {
+        var client = Minecraft.getInstance();
+        if (client.player != null && SlotSelection.owns(this, client.player.getInventory())) {
+            if (originalSlot >= 0) AttributeSwap.swap(client, originalSlot);
+        }
+        SlotSelection.complete(this, -1);
+        originalSlot = -1;
         reset();
         SaturnClient.ROTATIONS.clear();
     }
@@ -96,7 +109,8 @@ public final class XbowCartModule extends Module {
             return;
         }
         var player = client.player;
-        if (player == null || client.level == null || client.gameMode == null || ++ticks > 80) {
+        if (player == null || client.level == null || client.gameMode == null || ++ticks > 80
+                || !SlotSelection.owns(this, player.getInventory())) {
             setEnabled(false);
             return;
         }
@@ -164,11 +178,17 @@ public final class XbowCartModule extends Module {
                     return;
                 }
                 if (shot == null) {
-                    shot = findShot(client);
-                    if (shot == null) { setEnabled(false); return; }
+                    shot = silentAim.get() ? findShot(client) : aimedShot(client);
+                    if (shot == null) {
+                        // Without silent aim the shot waits for you to line it up yourself.
+                        if (silentAim.get()) setEnabled(false);
+                        return;
+                    }
                     fireWaits = 0;
                 }
-                rotations.request(client, new dev.saturnclient.utils.rotation.Rotation(shot[0], shot[1]), 8);
+                if (silentAim.get()) {
+                    rotations.request(client, new dev.saturnclient.utils.rotation.Rotation(shot[0], shot[1]), 8);
+                }
                 // One tick for the rotation packet to go out, then fire; no fixed 5-tick stall.
                 if (++fireWaits < 2) {
                     return;
@@ -178,18 +198,16 @@ public final class XbowCartModule extends Module {
                         && success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
                     player.swing(InteractionHand.MAIN_HAND, player.getMainHandItem().getAttackAnimation(), false);
                 }
-                setEnabled(false);
+                state = State.DONE;
             }
+            // The switch back goes out a tick after the shot, never together with it.
+            case DONE -> setEnabled(false);
             default -> { }
         }
     }
 
     private void select(Minecraft client, int slot) {
-        if (SlotSelection.begin(this, client.player.getInventory())) {
-            AttributeSwap.swap(client, slot);
-        } else {
-            client.player.getInventory().setSelectedSlot(slot);
-        }
+        AttributeSwap.swap(client, slot);
     }
 
     private void place(Minecraft client, BlockHitResult hit) {
@@ -225,6 +243,7 @@ public final class XbowCartModule extends Module {
             return null;
         }
         var base = RotationUtils.lookAt(player.getEyePosition(), aim);
+        if (Math.abs(RotationUtils.yawDifference(player.getYRot(), base.yaw())) > silentFov.get() / 2f) return null;
         for (float dp = 0; dp <= 10; dp += 0.5f) {
             for (int sign = 1; sign >= -1; sign -= 2) {
                 float pitch = Math.clamp(base.pitch() + dp * sign, -89f, 89f);
@@ -243,6 +262,13 @@ public final class XbowCartModule extends Module {
             }
         }
         return null;
+    }
+
+    /** Your own view, when a shot along it would go through the fire and into the cart. */
+    private float[] aimedShot(Minecraft client) {
+        var player = client.player;
+        return hits(client, player.getYRot(), player.getXRot(), fire)
+                ? new float[]{player.getYRot(), player.getXRot()} : null;
     }
 
     private double[] launch(float yaw, float pitch) {

@@ -20,7 +20,7 @@ public final class OmnisprintModule extends Module {
     private Input movement = Input.EMPTY;
 
     public OmnisprintModule() {
-        super("OmniSprint", "Allows sprinting in any direction, including strafes and backwards movement.", Category.MOVEMENT);
+        super("Omni Sprint", "Lets you sprint in any direction, including sideways and backwards.", Category.MOVEMENT);
     }
 
     public Input prepareInput(Minecraft client, Input input) {

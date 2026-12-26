@@ -62,7 +62,7 @@ public final class FakeLagModule extends Module {
     private boolean releasing;
 
     public FakeLagModule() {
-        super("FakeLag", "Holds back packets briefly to simulate latency during fights.", Category.COMBAT);
+        super("Fake Lag", "Holds back packets briefly to simulate latency during fights.", Category.COMBAT);
         range.visibleWhen(() -> mode.get().equals("Dynamic"));
     }
 

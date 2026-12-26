@@ -31,7 +31,7 @@ public final class CriticalsModule extends Module {
     private final IntSetting radius = addSetting(new IntSetting("Radius", 3, 1, 6));
 
     public CriticalsModule() {
-        super("Criticals", "Uses vanilla-legal jump timing for critical hits; reducing mechanical mismatches only, no bypass claimed.", Category.COMBAT);
+        super("Criticals", "Times small jumps so that your hits land as critical hits.", Category.COMBAT);
     }
 
     public Input prepareInput(Minecraft client, Input input) {
@@ -86,7 +86,7 @@ public final class CriticalsModule extends Module {
             motion = new Vec3(
                     (movement.x == motion.x ? movement.x : 0) * LivingEntity.BASE_HORIZONTAL_AIR_DRAG,
                     ((movement.y == motion.y ? movement.y : 0) - gravity) * LivingEntity.BASE_VERTICAL_AIR_DRAG,
-                    (movement.z == movement.z ? movement.z : 0) * LivingEntity.BASE_HORIZONTAL_AIR_DRAG);
+                    (movement.z == motion.z ? movement.z : 0) * LivingEntity.BASE_HORIZONTAL_AIR_DRAG);
         }
         return lastFallingTick;
     }

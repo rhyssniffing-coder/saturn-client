@@ -28,7 +28,7 @@ public final class SpeedModule extends Module {
     private final List<SpeedMode> modes = List.of(custom, new VanillaSpeed(this), grim);
 
     public SpeedModule() {
-        super("Speed", "Beta, default off: local speed tuning with compatibility limits; no bypass claimed.", Category.MOVEMENT);
+        super("Speed", "Makes you move faster, with modes for different servers. Servers may pull you back.", Category.MOVEMENT);
         for (var speedMode : modes) {
             for (var setting : speedMode.settings()) {
                 addSetting(setting);

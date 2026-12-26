@@ -20,6 +20,6 @@ public final class CombatProfileModule extends Module {
             CombatProfiles::revert));
 
     public CombatProfileModule() {
-        super("Combat Profiles", "Beta profiles: validate, apply and revert module settings on demand; no bypass claimed.", Category.COMBAT);
+        super("Combat Profiles", "Applies a ready-made set of combat settings, and can put your old ones back.", Category.COMBAT);
     }
 }

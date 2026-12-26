@@ -32,7 +32,7 @@ public final class VignetteModule extends Module {
     private float pulseTime;
 
     public VignetteModule() {
-        super("Vignette", "Adds a smooth cinematic screen-edge vignette, low-health pulse, and hurt flash.",
+        super("Vignette", "Darkens the screen edges, with a pulse at low health and a flash when you are hurt.",
                 Category.RENDER);
         lowHealthAt.visibleWhen(lowHealthPulse::get);
         customColor.visibleWhen(() -> "Custom".equals(colorMode.get()));

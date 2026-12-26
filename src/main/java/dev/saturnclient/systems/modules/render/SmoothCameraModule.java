@@ -20,7 +20,7 @@ public final class SmoothCameraModule extends Module {
     private long lastFrame;
 
     public SmoothCameraModule() {
-        super("Smooth Camera", "Smooths camera transitions for cleaner rotations and view changes.", Category.RENDER);
+        super("Smooth Camera", "Eases the camera towards you so walking, jumps and steps look smoother.", Category.RENDER);
     }
 
     public Vec3 smooth(Camera camera, Vec3 target) {

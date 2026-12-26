@@ -32,7 +32,7 @@ public final class FreecamModule extends Module {
     private float health;
 
     public FreecamModule() {
-        super("Freecam", "Beta, visual only: detaches the camera locally without sending gameplay movement.", Category.RENDER);
+        super("Freecam", "Flies the camera around while your character stays put. Servers do not see it.", Category.RENDER);
     }
 
     @Override

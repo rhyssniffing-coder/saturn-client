@@ -14,7 +14,7 @@ import net.minecraft.world.entity.player.Input;
 
 public final class AutoElyModule extends Module {
     public AutoElyModule() {
-        super("AutoEly", "Launches elytra flight and recasts it automatically when it runs out.", Category.MOVEMENT);
+        super("Auto Elytra", "Hold jump to take off with your elytra, and to open it again whenever you drop out of the glide.", Category.MOVEMENT);
     }
 
     public Input prepareInput(Minecraft client, Input input) {

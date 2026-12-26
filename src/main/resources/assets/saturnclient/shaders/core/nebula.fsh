@@ -111,7 +111,7 @@ void main() {
     filaments = pow(clamp(filaments, 0.0, 1.0), 3.2) * (0.25 + 0.95 * band);
 
     float lanes = smoothstep(0.50, 0.80, fbm4(r * 1.9 + vec2(7.1, 3.3))) * band;
-    lanes *= smoothstep(0.15, 0.6, density);
+    lanes *= smoothstep(0.15, 0.6, density) * 0.35;
 
     // Breathing glow pockets.
     float pulse = 0.85 + 0.15 * sin(t * 0.35 + base * 9.0);

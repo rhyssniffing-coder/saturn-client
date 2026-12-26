@@ -27,7 +27,7 @@ public final class CombatLabModule extends Module {
     private final ActionSetting clearLog = addSetting(new ActionSetting("Clear log", CombatLabState::clear));
 
     public CombatLabModule() {
-        super("Combat Lab", "Beta diagnostics: source, action, phase, target, slot, restore and recent events; no bypass claimed.", Category.COMBAT);
+        super("Combat Lab", "Lists what your combat modules are doing right now and what they did last, for testing.", Category.COMBAT);
     }
 
     private void render(Minecraft client, GuiGraphicsExtractor graphics) {

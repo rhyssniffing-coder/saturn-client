@@ -1,18 +1,16 @@
 package dev.saturnclient.systems.modules.render;
 
-import dev.saturnclient.renderer.AccentWave;
-import dev.saturnclient.renderer.Glass;
+import dev.saturnclient.settings.StringSetting;
 import dev.saturnclient.renderer.DigitAnimation;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.TextRenderer;
-import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.HudBackdrop;
 import dev.saturnclient.renderer.HudRevealAnimation;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.HudPopAnimation;
 import dev.saturnclient.settings.BooleanSetting;
-import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -37,25 +35,30 @@ import java.time.format.DateTimeFormatter;
 public final class WatermarkModule extends Module implements PlacedHudElement {
     private final LatencyTracker latencyTracker = new LatencyTracker();
     private static final float HEIGHT = 30;
-    private static final float FONT_SIZE = 15;
-    private static final float CORNER_RADIUS = 15;
-    private static final float PADDING = 12;
-    private static final float ICON_SIZE = 14;
-    private static final float ICON_GAP = 6;
-    private static final float BOX_GAP = 5;
+    private static final float FONT_SIZE = 16;
+    private static final float LABEL_SIZE = 7.5f;
+    private static final float CORNER_RADIUS = HudStyle.RADIUS;
+    private static final float LEAN = HudStyle.lean(HEIGHT);
+    private static final float PADDING = 8;
+    /** Blocks lean into each other, with a thin slanted gap between them. */
+    private static final float BOX_GAP = 2 - LEAN;
+    private static final String BRAND = "SATURN";
+    private static final float BRAND_SIZE = 17;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
     private final BooleanSetting fps = addSetting(new BooleanSetting("FPS", true));
     private final BooleanSetting latency = addSetting(new BooleanSetting("Latency", true));
     private final BooleanSetting time = addSetting(new BooleanSetting("Time", true));
     private final BooleanSetting exemptStreamProof = addSetting(new BooleanSetting("Exempt stream proof", false));
+    /** Never shown in the menu; it only carries the dragged order into the saved settings. */
+    private final StringSetting savedOrder = addSetting(new StringSetting("Badge order", "fps,latency,clock"));
     private final FrameClock clock = new FrameClock();
     private final HudRevealAnimation fpsAnimation = new HudRevealAnimation();
     private final HudRevealAnimation latencyAnimation = new HudRevealAnimation();
     private final HudRevealAnimation timeAnimation = new HudRevealAnimation();
     private float fpsWidth = -1;
     private float latencyWidth = -1;
-    private String fpsText = "0 fps";
-    private String latencyText = "-- ms";
+    private String fpsText = "0";
+    private String latencyText = "--";
     private final DigitAnimation fpsDigits = new DigitAnimation(FONT_SIZE);
     private final DigitAnimation latencyDigits = new DigitAnimation(FONT_SIZE);
     private final DigitAnimation timeDigits = new DigitAnimation(FONT_SIZE);
@@ -73,7 +76,17 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
     private float badgeGrabX;
 
     public WatermarkModule() {
-        super("Watermark", "Shows FPS, ping, and time in a HUD overlay.", Category.RENDER);
+        super("Watermark", "Shows FPS, ping, and time in a HUD overlay. Right-drag a badge in chat to reorder them.", Category.RENDER);
+        savedOrder.visibleWhen(() -> false);
+    }
+
+    @Override
+    public void onConfigLoaded() {
+        var saved = List.of(savedOrder.get().split(","));
+        if (saved.size() == badgeOrder.size() && saved.containsAll(badgeOrder)) {
+            badgeOrder.clear();
+            badgeOrder.addAll(saved);
+        }
     }
 
     @Override
@@ -104,7 +117,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
         float scale = placement.renderScale(client);
         graphics.pose().pushMatrix();
         graphics.pose().scale(scale);
-        try (var renderer = new Renderer2D(graphics)) {
+        try (var renderer = new Renderer2D(graphics, TextRenderer.Font.HITMARKER)) {
             fpsDigits.update(renderer, fpsText, delta);
             latencyDigits.update(renderer, latencyText, delta);
             timeDigits.update(renderer, timeText, delta);
@@ -119,8 +132,9 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                     "fps", new Segment(fpsText, fpsWidth, "fps", fpsAnimation),
                     "clock", new Segment(timeText, timeWidth, "clock", timeAnimation),
                     "latency", new Segment(latencyText, latencyWidth, "latency", latencyAnimation));
-            width = 0;
-            float preceding = 0;
+            float brandWidth = renderer.text.measure(BRAND, BRAND_SIZE).width() + PADDING * 2 + LEAN;
+            width = brandWidth;
+            float preceding = 1;
             for (String id : badgeOrder) {
                 Segment segment = available.get(id);
                 float amount = segment.animation.space();
@@ -128,22 +142,16 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                 preceding = Math.max(preceding, amount);
             }
             float height = HEIGHT;
-            if (width <= 0) {
-                placement.clearSize();
-                return;
-            }
             placement.updateAnchored(client, width, height, HEIGHT);
             enablePop.apply(renderer, placement.x(), placement.y(), width, height, placement.touchedEdges());
-            TextRenderer.ColorFunction colors = (x, y) -> SaturnStyle.text();
-
             var badges = new ArrayList<Badge>();
             badgeBounds.clear();
             badgeTargets.clear();
             float y = placement.y();
             var window = client.getWindow();
             float mouseX = (float) client.mouseHandler.getScaledXPos(window) / scale;
-            float x = placement.x();
-            preceding = 0;
+            float x = placement.x() + brandWidth;
+            preceding = 1;
             for (String id : badgeOrder) {
                 Segment segment = available.get(id);
                 float amount = segment.animation.space();
@@ -153,7 +161,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                 badgeTargets.put(id, new Bounds(x, y, boxWidth, HEIGHT));
                 float targetX = x - placement.x();
                 if (id.equals(draggedBadge)) {
-                    targetX = Math.clamp(mouseX - badgeGrabX - placement.x(), 0, Math.max(0, width - boxWidth));
+                    targetX = Math.clamp(mouseX - badgeGrabX - placement.x(), brandWidth + BOX_GAP, Math.max(brandWidth + BOX_GAP, width - boxWidth));
                 }
                 var motion = badgeMotions.computeIfAbsent(id, ignored -> new BadgeMotion());
                 motion.update(targetX, delta, draggedBadge != null);
@@ -163,63 +171,33 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                 x += boxWidth;
                 preceding = Math.max(preceding, amount);
             }
-            int edges = placement.touchedEdges();
-            renderer.blur.frostedGlass(renderer, Glass.HUD, placement.x(), placement.y(), width, height, CORNER_RADIUS,
-                    ThemeColors.hudPanel(), edges);
-            dev.saturnclient.renderer.BlurRenderer.drawGlassFinish(renderer, placement.x(), placement.y(), width, height,
-                    CORNER_RADIUS, ThemeColors.primary());
-            preceding = 0;
-            for (String id : badgeOrder) {
-                Segment segment = available.get(id);
-                float amount = segment.animation.space();
-                Bounds slot = badgeTargets.get(id);
-                float separatorOpacity = Math.min(preceding, segment.animation.slide());
-                if (separatorOpacity > 0 && amount > 0) {
-                    float separatorX = slot.x() - BOX_GAP * preceding * amount / 2;
-                    renderer.opacity(separatorOpacity * enablePop.value());
-                    renderer.sdf.roundedRect(separatorX - 0.5f, y + 7, 1, HEIGHT - 14, 0.5f, SaturnStyle.divider());
-                    renderer.opacity(enablePop.value());
-                }
-                preceding = Math.max(preceding, amount);
-            }
             if (draggedBadge != null) badges.sort(Comparator.comparing(badge -> badge.segment.icon.equals(draggedBadge)));
-            try (var statsClip = renderer.clips.push(placement.x(), placement.y(), width, HEIGHT)) {
+            int accent = SaturnStyle.accent();
+            HudStyle.solid(renderer, placement.x(), y, brandWidth, HEIGHT, accent);
+            renderer.text.centeredInBox(BRAND, placement.x(), y, brandWidth, HEIGHT, BRAND_SIZE, HudStyle.on(accent));
+            {
                 for (Badge badge : badges) {
                     Segment segment = badge.segment;
                     var box = badge.box;
                     float amount = segment.animation.slide();
                     if (box.width() <= 0 || amount <= 0) continue;
-                    float textY = box.y() + (HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2;
-                    var pose = graphics.pose();
-                    pose.pushMatrix();
-                    try {
-                        renderer.opacity(amount * enablePop.value());
-                        if (segment.icon.equals(draggedBadge)) {
-                            renderer.sdf.roundedRect(box.x() + 2, box.y() + 3, Math.max(0, box.width() - 4), HEIGHT - 6,
-                                    CORNER_RADIUS - 3, SaturnStyle.panelInset());
+                    renderer.opacity(amount * enablePop.value());
+                    HudStyle.solid(renderer, box.x(), box.y(), box.width(), HEIGHT,
+                            segment.icon.equals(draggedBadge) ? SaturnStyle.mix(HudStyle.base(), 0xFFFFFFFF, 0.2f) : HudStyle.dark());
+                    // A small label on top of a big number, like the figures on a scoreboard.
+                    try (var clip = renderer.clips.push(box.x(), box.y(), box.width(), HEIGHT)) {
+                        float textX = box.x() + PADDING + LEAN / 2;
+                        var small = renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
+                        small.draw(segment.label(), textX + 2.5f, small.topInBox(box.y() + 3, 8, LABEL_SIZE), LABEL_SIZE, HudStyle.accent());
+                        float textY = renderer.text.topInBox(box.y() + 11, HEIGHT - 13, FONT_SIZE);
+                        TextRenderer.ColorFunction colors = (glyphX, glyphY) -> SaturnStyle.text();
+                        switch (segment.icon) {
+                            case "fps" -> fpsDigits.draw(renderer, textX, textY, colors);
+                            case "latency" -> latencyDigits.draw(renderer, textX, textY, colors);
+                            default -> timeDigits.draw(renderer, textX, textY, colors);
                         }
-                        try (var clip = renderer.clips.push(box.x(), box.y(), box.width(), HEIGHT)) {
-                            float iconSize = segment.iconSize();
-                            float iconX = box.x() + PADDING;
-                            float iconY = box.y() + (HEIGHT - iconSize) / 2;
-                            SaturnStyle.orbit(renderer, iconX + iconSize / 2, iconY + iconSize / 2, iconSize * 0.38f);
-                            renderer.textures.icon(SaturnClient.id("icons/hud/" + segment.icon + ".png"),
-                                    iconX, iconY, iconSize, AccentWave.text(SaturnStyle.accent(), 1));
-                            float textX = iconX + iconSize + ICON_GAP;
-                            if (segment.icon.equals("fps")) {
-                                fpsDigits.draw(renderer, textX, textY, colors);
-                            } else if (segment.icon.equals("latency")) {
-                                latencyDigits.draw(renderer, textX, textY, colors);
-                            } else if (segment.icon.equals("clock")) {
-                                timeDigits.draw(renderer, textX, textY, colors);
-                            } else {
-                                renderer.text.drawColored(segment.text, textX, textY, FONT_SIZE, colors);
-                            }
-                        }
-                    } finally {
-                        renderer.opacity(enablePop.value());
-                        pose.popMatrix();
                     }
+                    renderer.opacity(enablePop.value());
                 }
             }
         } finally {
@@ -280,6 +258,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
         float scale = placement.renderScale(Minecraft.getInstance());
         reorderBadge((float) event.x() / scale);
         draggedBadge = null;
+        savedOrder.setValue(String.join(",", badgeOrder));
         return true;
     }
 
@@ -312,9 +291,9 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
         if (now < nextInfoUpdate) {
             return;
         }
-        fpsText = Math.max(0, client.getFps()) + " fps";
+        fpsText = Math.max(0, client.getFps()) + "";
         long ping = latencyTracker.milliseconds(client);
-        latencyText = ping < 0 ? "-- ms" : ping + " ms";
+        latencyText = ping < 0 ? "--" : Long.toString(ping);
         timeText = LocalTime.now().format(TIME_FORMAT);
         nextInfoUpdate = now + 250_000_000L;
     }
@@ -324,12 +303,16 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
     }
 
     private record Segment(String text, float textWidth, String icon, HudRevealAnimation animation) {
-        float iconSize() {
-            return icon.equals("fps") ? ICON_SIZE : 16;
+        float boxWidth() {
+            return Math.max(26, textWidth) + PADDING * 2 + LEAN;
         }
 
-        float boxWidth() {
-            return PADDING * 2 + iconSize() + ICON_GAP + textWidth;
+        String label() {
+            return switch (icon) {
+                case "fps" -> "FPS";
+                case "latency" -> "PING";
+                default -> "TIME";
+            };
         }
     }
 

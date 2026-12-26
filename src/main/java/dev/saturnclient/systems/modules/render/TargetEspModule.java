@@ -33,7 +33,7 @@ public final class TargetEspModule extends Module {
     private double animationTime;
 
     public TargetEspModule() {
-        super("TargetESP", "Highlights your current target through walls.", Category.RENDER);
+        super("Target ESP", "Highlights your current target through walls.", Category.RENDER);
         length.visibleWhen(() -> mode.get().equals("Ghost"));
     }
 

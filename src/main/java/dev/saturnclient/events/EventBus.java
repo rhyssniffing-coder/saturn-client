@@ -1,5 +1,8 @@
 package dev.saturnclient.events;
 
+import dev.saturnclient.systems.modules.ModuleFaults;
+import net.minecraft.server.RunningOnDifferentThreadException;
+
 import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -59,7 +62,13 @@ public final class EventBus {
         var cancellable = event instanceof CancellableEvent value ? value : null;
         for (var listener : targets) {
             if (listener.removed) continue;
-            listener.invoker().accept(listener.subscriber(), event);
+            try {
+                listener.invoker().accept(listener.subscriber(), event);
+            } catch (RunningOnDifferentThreadException error) {
+                throw error; // vanilla control flow, not a fault
+            } catch (RuntimeException | LinkageError error) {
+                ModuleFaults.report(listener.subscriber(), error);
+            }
             if (cancellable != null && cancellable.cancelled()) break;
         }
         return event;

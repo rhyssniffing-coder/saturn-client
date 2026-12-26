@@ -290,6 +290,7 @@ public final class BlurRenderer implements AutoCloseable {
     }
 
     public static Consumer<RenderTarget> captureFor(GuiElementRenderState element) {
+        if (BackdropCache.isMarker(element)) return target -> BackdropCache.capture(element, target);
         return element instanceof Marker marker ? target -> capture(marker.request, target) : null;
     }
 
@@ -309,6 +310,7 @@ public final class BlurRenderer implements AutoCloseable {
 
     public static synchronized void prepareFrame(GuiRenderState state) {
         RenderSystem.assertOnRenderThread();
+        BackdropCache.releaseUnused();
         OPEN.remove(state);
         List<Request> frame = FRAMES.remove(state);
         if (frame == null) {
@@ -375,6 +377,7 @@ public final class BlurRenderer implements AutoCloseable {
         FRAMES.clear();
         OPEN.clear();
         release();
+        BackdropCache.shutdown();
         if (flat != null) {
             flat.destroyBuffers();
             flat = null;

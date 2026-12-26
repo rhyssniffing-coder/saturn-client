@@ -83,7 +83,7 @@ public final class AutoCartModule extends Module {
     }
 
     public AutoCartModule() {
-        super("AutoCart", "Places and launches a TNT minecart under your arrow or aimed position.", Category.COMBAT);
+        super("Auto Cart", "Places a TNT minecart where your arrow lands or where you aim.", Category.COMBAT);
         interaction.setDefaultDelays(0, 0);
     }
 

@@ -78,7 +78,7 @@ public final class AutoMaceModule extends Module {
     private long retryTick;
 
     public AutoMaceModule() {
-        super("AutoMace", "Times mace strikes and smash attacks against nearby targets.", Category.COMBAT);
+        super("Auto Mace", "Times mace strikes and smash attacks against nearby targets.", Category.COMBAT);
         switchDelay.visibleWhen(shieldBreaker::get);
     }
 

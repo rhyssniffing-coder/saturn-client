@@ -66,6 +66,7 @@ public final class CartAuraModule extends Module {
     private static final double CART_WIDTH = 0.98;
     private static final double CART_TALL = 0.7;
     private static final int PLACE_LEAD = 3;
+    private static final double ARROW_MARGIN = 0.3;
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, true) {
@@ -120,7 +121,7 @@ public final class CartAuraModule extends Module {
     }
 
     public CartAuraModule() {
-        super("CartAura", "Place a rail and TNT minecart next to the closest player and shoot it with a flame bow.",
+        super("Cart Aura", "Places a rail and a TNT minecart next to the closest player and shoots it with a flame bow.",
                 Category.COMBAT);
         interaction.setDefaultDelays(0, 0);
     }
@@ -191,6 +192,7 @@ public final class CartAuraModule extends Module {
         }
         Vec3 enemyFeet = enemy.position();
         spots.sort(Comparator.comparing((BlockPos spot) -> !(level.getBlockState(spot).getBlock() instanceof BaseRailBlock))
+                .thenComparing(spot -> cartBox(spot).intersects(enemy.getBoundingBox()))
                 .thenComparingDouble(spot -> Vec3.atBottomCenterOf(spot).distanceToSqr(enemyFeet)));
         return spots;
     }
@@ -353,6 +355,11 @@ public final class CartAuraModule extends Module {
     private static int flight(LocalPlayer player, AABB target, Rotation rotation, double speed) {
         var box = target.inflate(0.1);
         var hit = new boolean[1];
+        // Arrows also stop at anybody standing in their way, such as the enemy next to the cart.
+        var bodies = new ArrayList<AABB>();
+        for (Player other : player.level().players()) {
+            if (other != player && !other.isSpectator() && other.isAlive()) bodies.add(other.getBoundingBox().inflate(ARROW_MARGIN));
+        }
         var velocity = rotation.direction().scale(speed).add(new WeaponShot(0, ARROW_GRAVITY, true).inherited(player));
         var path = ProjectileTrajectory.trace(start(player), velocity, true, ARROW_GRAVITY, MAX_FLIGHT,
                 new BlockCollisions(player.level(), player) {
@@ -361,6 +368,11 @@ public final class CartAuraModule extends Module {
                         var block = super.collide(from, to, tick);
                         Optional<Vec3> entry = box.contains(from) ? Optional.of(from)
                                 : box.clip(from, block == null ? to : block.position());
+                        Vec3 end = entry.orElse(block == null ? to : block.position());
+                        for (AABB body : bodies) {
+                            var stopped = body.clip(from, end);
+                            if (stopped.isPresent()) return new ProjectileTrajectory.Impact(stopped.get(), new Vec3(0, 1, 0));
+                        }
                         if (entry.isEmpty()) return block;
                         hit[0] = true;
                         return new ProjectileTrajectory.Impact(entry.get(), new Vec3(0, 1, 0));

@@ -41,7 +41,7 @@ public final class JumpCircleModule extends Module {
     }
 
     public JumpCircleModule() {
-        super("JumpCircle", "Draws expanding rings at your feet on jumps and landings.", Category.RENDER);
+        super("Jump Circle", "Draws expanding rings at your feet on jumps and landings.", Category.RENDER);
     }
 
     @Override

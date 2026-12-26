@@ -19,7 +19,7 @@ public final class MouseTweaksModule extends Module {
     private boolean registered;
 
     public MouseTweaksModule() {
-        super("MouseTweaks", "Scroll over a slot to quick-move it, or drag with an empty cursor.", Category.PLAYER);
+        super("Mouse Tweaks", "Scroll over a slot to quick-move it, or drag with an empty cursor.", Category.PLAYER);
     }
 
     @Override

@@ -4,49 +4,28 @@ import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 
-import net.minecraft.client.Minecraft;
-
 /**
- * Suppresses the darkness and nausea screen distortion while enabled, then
- * restores the player's accessibility sliders on disable.
+ * Removes the blindness, darkness and nausea effects from the picture. The mixins ask this
+ * module while drawing, so the player's own accessibility sliders are never touched.
  */
 public final class AntiBlindModule extends Module {
+    private final BooleanSetting blindness = addSetting(new BooleanSetting("Blindness", true));
     private final BooleanSetting darkness = addSetting(new BooleanSetting("Darkness", true));
     private final BooleanSetting nausea = addSetting(new BooleanSetting("Nausea", true));
 
-    private double originalDarkness = 1.0;
-    private double originalNausea = 1.0;
-    private boolean captured;
-
     public AntiBlindModule() {
-        super("Anti Blind", "Reduces darkness and nausea screen effects while enabled.", Category.PLAYER);
+        super("Anti Blind", "Removes the blindness, darkness and nausea effects from your screen.", Category.RENDER);
     }
 
-    @Override
-    protected void onEnable() {
-        var options = Minecraft.getInstance().options;
-        originalDarkness = options.darknessEffectScale().get();
-        originalNausea = options.screenEffectScale().get();
-        captured = true;
-        apply();
+    public boolean hidesBlindness() {
+        return isEnabled() && blindness.get();
     }
 
-    @Override
-    protected void onDisable() {
-        var options = Minecraft.getInstance().options;
-        options.darknessEffectScale().set(captured ? originalDarkness : 1.0);
-        options.screenEffectScale().set(captured ? originalNausea : 1.0);
-        captured = false;
+    public boolean hidesDarkness() {
+        return isEnabled() && darkness.get();
     }
 
-    @Override
-    public void tick(Minecraft client) {
-        apply();
-    }
-
-    private void apply() {
-        var options = Minecraft.getInstance().options;
-        options.darknessEffectScale().set(darkness.get() ? 0.0 : originalDarkness);
-        options.screenEffectScale().set(nausea.get() ? 0.0 : originalNausea);
+    public boolean hidesNausea() {
+        return isEnabled() && nausea.get();
     }
 }

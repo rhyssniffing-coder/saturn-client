@@ -14,11 +14,14 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Vector3f;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class CapeCloth {
@@ -61,6 +64,29 @@ public final class CapeCloth {
     private static final float PUSH_STEP = 0.5f;
     private static final long FORGET_NANOS = 5_000_000_000L;
     private static final int[] LINKS = links();
+    private static final int LINK_COUNT = LINKS.length / 3;
+    private static final float[] LINK_REST = new float[LINK_COUNT];
+    private static final float[] LINK_STIFFNESS = new float[LINK_COUNT];
+    private static final float SEPARATION = THICKNESS * 2;
+    /** Point pairs within this range are remembered, and looked for again once any point has moved DRIFT. */
+    private static final float NEARBY = 2.6f;
+    private static final float DRIFT = 0.7f;
+    /** Mesh detail is this divided by the distance in blocks, so each piece stays a few pixels wide on screen. */
+    private static final double DETAIL_RANGE = 12;
+    /** Past these distances (in blocks) nobody can see the finest folds, so they are not worked out. */
+    private static final double SOLVER_DISTANCE = 8;
+    private static final double FAR_DISTANCE = 24;
+
+    static {
+        for (int l = 0; l < LINK_COUNT; l++) {
+            int a = LINKS[l * 3];
+            int b = LINKS[l * 3 + 1];
+            int kind = LINKS[l * 3 + 2];
+            LINK_REST[l] = (float) Math.sqrt(sq(restX(a) - restX(b)) + sq(restY(a) - restY(b)));
+            LINK_STIFFNESS[l] = kind == 1 ? BEND_STIFFNESS : kind == 2 ? WIDTH_BEND_STIFFNESS : 1;
+        }
+    }
+
     private static final Map<Integer, Cloth> CLOTHS = new HashMap<>();
     private static final Map<Integer, Cloth> PREVIEW_CLOTHS = new HashMap<>();
     private static boolean preview;
@@ -83,8 +109,9 @@ public final class CapeCloth {
             body.translateAndRotate(pose);
             pose.translate(0, 0, 2 / 16f);
             var points = cloth.snapshot();
-            collector.submitCustomGeometry(pose, type, (transform, vertices) -> mesh(transform, vertices, points, light, overlay,
-                    module.quality()));
+            int detail = detail(module.quality(), state.distanceToCameraSq);
+            collector.submitCustomGeometry(pose, type,
+                    (transform, vertices) -> mesh(transform, vertices, points, light, overlay, detail));
         } finally {
             pose.popPose();
         }
@@ -151,8 +178,19 @@ public final class CapeCloth {
         var gravity = body.toCape(new Vector3f(0, GRAVITY, 0));
         var frame = new Frame(Minecraft.getInstance().level, position, back, left, body,
                 state.isCrouching ? CROUCHING_NECK : STANDING_NECK);
-        cloth.step(delta, local, (float) Math.toRadians(turn), gravity, body, frame);
+        cloth.step(delta, local, (float) Math.toRadians(turn), gravity, body, frame,
+                iterations(state.distanceToCameraSq));
         return cloth;
+    }
+
+    private static int detail(int quality, double distanceSquared) {
+        if (distanceSquared < 1) return quality;
+        return Math.min(quality, (int) Math.ceil(DETAIL_RANGE / Math.sqrt(distanceSquared)));
+    }
+
+    private static int iterations(double distanceSquared) {
+        if (distanceSquared > FAR_DISTANCE * FAR_DISTANCE) return ITERATIONS / 4;
+        return distanceSquared > SOLVER_DISTANCE * SOLVER_DISTANCE ? ITERATIONS / 2 : ITERATIONS;
     }
 
     private static void mesh(PoseStack.Pose pose, VertexConsumer vertices, float[] points, int light, int overlay,
@@ -203,14 +241,22 @@ public final class CapeCloth {
             float vTop = 1 + r * stepY;
             float vBottom = 1 + (r + 1) * stepY;
             for (int c = 0; c < fc - 1; c++) {
-                int[] corners = {fine(fc, c, r), fine(fc, c + 1, r), fine(fc, c + 1, r + 1), fine(fc, c, r + 1)};
+                int topLeft = fine(fc, c, r);
+                int topRight = topLeft + 1;
+                int bottomLeft = topLeft + fc;
+                int bottomRight = bottomLeft + 1;
                 float uLeft = 11 - c * stepX;
                 float uRight = 11 - (c + 1) * stepX;
-                float[] outerUv = {uLeft, vTop, uRight, vTop, uRight, vBottom, uLeft, vBottom};
-                float[] innerUv = {12 + c * stepX, vTop, 12 + (c + 1) * stepX, vTop,
-                        12 + (c + 1) * stepX, vBottom, 12 + c * stepX, vBottom};
-                quad(vertices, pose, outer, corners, outerUv, normals, 1, false, light, overlay);
-                quad(vertices, pose, inner, corners, innerUv, normals, -1, true, light, overlay);
+                emit(vertices, pose, outer, topLeft, uLeft, vTop, normals, 1, light, overlay);
+                emit(vertices, pose, outer, topRight, uRight, vTop, normals, 1, light, overlay);
+                emit(vertices, pose, outer, bottomRight, uRight, vBottom, normals, 1, light, overlay);
+                emit(vertices, pose, outer, bottomLeft, uLeft, vBottom, normals, 1, light, overlay);
+                float innerLeft = 12 + c * stepX;
+                float innerRight = 12 + (c + 1) * stepX;
+                emit(vertices, pose, inner, bottomLeft, innerLeft, vBottom, normals, -1, light, overlay);
+                emit(vertices, pose, inner, bottomRight, innerRight, vBottom, normals, -1, light, overlay);
+                emit(vertices, pose, inner, topRight, innerRight, vTop, normals, -1, light, overlay);
+                emit(vertices, pose, inner, topLeft, innerLeft, vTop, normals, -1, light, overlay);
             }
             for (int side = 0; side < 2; side++) {
                 int c = side == 0 ? 0 : fc - 1;
@@ -283,14 +329,6 @@ public final class CapeCloth {
         return 0.5f * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t3);
     }
 
-    private static void quad(VertexConsumer vertices, PoseStack.Pose pose, float[] surface, int[] corners, float[] uvs,
-                             float[] normals, float facing, boolean reversed, int light, int overlay) {
-        for (int k = 0; k < 4; k++) {
-            int n = reversed ? 3 - k : k;
-            emit(vertices, pose, surface, corners[n], uvs[n * 2], uvs[n * 2 + 1], normals, facing, light, overlay);
-        }
-    }
-
     private static void emit(VertexConsumer vertices, PoseStack.Pose pose, float[] surface, int i, float u, float v,
                              float[] normals, float facing, int light, int overlay) {
         vertices.addVertex(pose, surface[i * 3] / 16, surface[i * 3 + 1] / 16, surface[i * 3 + 2] / 16)
@@ -339,6 +377,8 @@ public final class CapeCloth {
         private final float radius;
         private final boolean backOnly;
         private final boolean downOnly;
+        /** The body's downward direction in this part's own space. */
+        private final Vector3f down = new Vector3f();
 
         private Part(ModelPart part, float minX, float maxX, float minY, float maxY, float minZ, float maxZ, float inflate,
                      boolean backOnly) {
@@ -363,59 +403,64 @@ public final class CapeCloth {
             return ((direction > 0 ? extent : -extent) - position) / direction;
         }
 
-        private boolean push(Vector3f model, Matrix3f bodyRotation) {
+        /** Moves the body's scratch point out of this part; false when it was not inside. */
+        private boolean push(Body body) {
+            float ox = body.x - offset.x;
+            float oy = body.y - offset.y;
+            float oz = body.z - offset.z;
+            // Depth first: almost every cape point is behind the body, so most tests end here.
+            float lz = inverse.m02 * ox + (inverse.m12 * oy + inverse.m22 * oz) - center.z;
+            if (Math.abs(lz) >= half.z) return false;
+            float lx = inverse.m00 * ox + (inverse.m10 * oy + inverse.m20 * oz) - center.x;
+            if (Math.abs(lx) >= half.x) return false;
+            float ly = inverse.m01 * ox + (inverse.m11 * oy + inverse.m21 * oz) - center.y;
+            if (Math.abs(ly) >= half.y) return false;
             if (downOnly) {
-                var local = inverse.transform(new Vector3f(model).sub(offset)).sub(center);
-                if (Math.abs(local.x) >= half.x || Math.abs(local.y) >= half.y || Math.abs(local.z) >= half.z) return false;
-                var down = bodyRotation.transform(new Vector3f(0, 1, 0));
-                var direction = inverse.transform(new Vector3f(down));
-                float exit = Float.MAX_VALUE;
-                exit = Math.min(exit, exitAlong(local.x, direction.x, half.x));
-                exit = Math.min(exit, exitAlong(local.y, direction.y, half.y));
-                exit = Math.min(exit, exitAlong(local.z, direction.z, half.z));
+                float exit = exitAlong(lx, down.x, half.x);
+                exit = Math.min(exit, exitAlong(ly, down.y, half.y));
+                exit = Math.min(exit, exitAlong(lz, down.z, half.z));
                 if (exit == Float.MAX_VALUE) return false;
-                model.add(down.mul(exit));
+                body.x += body.down.x * exit;
+                body.y += body.down.y * exit;
+                body.z += body.down.z * exit;
                 return true;
             }
-            var local = inverse.transform(new Vector3f(model).sub(offset)).sub(center);
             if (backOnly) {
-                if (Math.abs(local.x) >= half.x || Math.abs(local.y) >= half.y || local.z >= half.z || local.z <= -half.z) return false;
-                local.z = half.z;
+                lz = half.z;
             } else {
-                float qx = Math.abs(local.x) - (half.x - radius);
-                float qy = Math.abs(local.y) - (half.y - radius);
-                float qz = Math.abs(local.z) - (half.z - radius);
-                float ox = Math.max(qx, 0);
-                float oy = Math.max(qy, 0);
-                float oz = Math.max(qz, 0);
-                float outside = (float) Math.sqrt(ox * ox + oy * oy + oz * oz);
+                float qx = Math.abs(lx) - (half.x - radius);
+                float qy = Math.abs(ly) - (half.y - radius);
+                float qz = Math.abs(lz) - (half.z - radius);
+                float ex = Math.max(qx, 0);
+                float ey = Math.max(qy, 0);
+                float ez = Math.max(qz, 0);
+                float outside = (float) Math.sqrt(ex * ex + ey * ey + ez * ez);
                 float distance = outside + Math.min(Math.max(qx, Math.max(qy, qz)), 0) - radius;
                 if (distance >= 0) return false;
-                float gx;
-                float gy;
-                float gz;
+                float gx = 0;
+                float gy = 0;
+                float gz = 0;
                 if (outside > 1.0e-6f) {
-                    gx = ox / outside;
-                    gy = oy / outside;
-                    gz = oz / outside;
+                    gx = ex / outside;
+                    gy = ey / outside;
+                    gz = ez / outside;
                 } else if (qx >= qy && qx >= qz) {
                     gx = 1;
-                    gy = 0;
-                    gz = 0;
                 } else if (qy >= qz) {
-                    gx = 0;
                     gy = 1;
-                    gz = 0;
                 } else {
-                    gx = 0;
-                    gy = 0;
                     gz = 1;
                 }
-                local.x += Math.copySign(gx, local.x) * -distance;
-                local.y += Math.copySign(gy, local.y) * -distance;
-                local.z += Math.copySign(gz, local.z) * -distance;
+                lx += Math.copySign(gx, lx) * -distance;
+                ly += Math.copySign(gy, ly) * -distance;
+                lz += Math.copySign(gz, lz) * -distance;
             }
-            model.set(rotation.transform(local.add(center)).add(offset));
+            lx += center.x;
+            ly += center.y;
+            lz += center.z;
+            body.x = rotation.m00 * lx + (rotation.m10 * ly + rotation.m20 * lz) + offset.x;
+            body.y = rotation.m01 * lx + (rotation.m11 * ly + rotation.m21 * lz) + offset.y;
+            body.z = rotation.m02 * lx + (rotation.m12 * ly + rotation.m22 * lz) + offset.z;
             return true;
         }
     }
@@ -428,6 +473,11 @@ public final class CapeCloth {
         private final float anchorZ;
         private final float[] anchors = new float[COLUMNS * 3];
         private final Part[] parts;
+        private final Vector3f down;
+        // The point being pushed around, in model space. Kept here so collisions create no objects.
+        private float x;
+        private float y;
+        private float z;
 
         private Body(AvatarRenderState state, ModelPart root, ModelPart body) {
             boolean chest = state.chestEquipment != null && !state.chestEquipment.isEmpty();
@@ -438,6 +488,7 @@ public final class CapeCloth {
             float headArmor = state.headEquipment != null && !state.headEquipment.isEmpty() ? OUTER_ARMOR : 0;
             rotation = new Matrix3f().rotationZYX(body.zRot, body.yRot, body.xRot);
             inverse = new Matrix3f(rotation).transpose();
+            down = rotation.transform(new Vector3f(0, 1, 0));
             bodyOffset = new Vector3f(body.x, body.y, body.z);
             origin = new Vector3f(0, chest ? CHEST_SHIFT_Y : 0, 2 + (chest ? CHEST_SHIFT_Z : 0));
             anchorZ = 2 + torsoArmor + HALF - origin.z;
@@ -446,13 +497,11 @@ public final class CapeCloth {
                     new Part(root.getChild("right_leg"), -2, 2, 0, 12, -2, 2, legArmor, false),
                     new Part(root.getChild("left_leg"), -2, 2, 0, 12, -2, 2, legArmor, false),
                     new Part(body, -8, 8, 0, 12, -2, 2, torsoArmor, true)};
+            parts[0].inverse.transform(down, parts[0].down);
             for (int c = 0; c < COLUMNS; c++) {
-                var model = toModel(restX(c), 0, anchorZ);
-                parts[0].push(model, rotation);
-                var local = inverse.transform(model.sub(bodyOffset)).sub(origin);
-                anchors[c * 3] = local.x;
-                anchors[c * 3 + 1] = local.y;
-                anchors[c * 3 + 2] = local.z;
+                load(restX(c), 0, anchorZ);
+                parts[0].push(this);
+                store(anchors, c * 3);
             }
         }
 
@@ -461,39 +510,87 @@ public final class CapeCloth {
         }
 
         private boolean collide(float[] p, int i) {
-            var model = rotation.transform(new Vector3f(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).add(origin)).add(bodyOffset);
+            int o = i * 3;
+            load(p[o], p[o + 1], p[o + 2]);
             boolean moved = false;
-            for (var part : parts) moved |= part.push(model, rotation);
-            if (!moved) return false;
-            var local = inverse.transform(model.sub(bodyOffset)).sub(origin);
-            p[i * 3] = local.x;
-            p[i * 3 + 1] = local.y;
-            p[i * 3 + 2] = local.z;
-            return true;
+            for (var part : parts) moved |= part.push(this);
+            if (moved) store(p, o);
+            return moved;
         }
 
-        private Vector3f toModel(float x, float y, float z) {
-            return rotation.transform(new Vector3f(x, y, z).add(origin)).add(bodyOffset);
+        /** Puts a cape-space point into the scratch point. */
+        private void load(float capeX, float capeY, float capeZ) {
+            float ox = capeX + origin.x;
+            float oy = capeY + origin.y;
+            float oz = capeZ + origin.z;
+            x = rotation.m00 * ox + (rotation.m10 * oy + rotation.m20 * oz) + bodyOffset.x;
+            y = rotation.m01 * ox + (rotation.m11 * oy + rotation.m21 * oz) + bodyOffset.y;
+            z = rotation.m02 * ox + (rotation.m12 * oy + rotation.m22 * oz) + bodyOffset.z;
+        }
+
+        /** Writes the scratch point back as a cape-space point. */
+        private void store(float[] target, int o) {
+            float ox = x - bodyOffset.x;
+            float oy = y - bodyOffset.y;
+            float oz = z - bodyOffset.z;
+            target[o] = inverse.m00 * ox + (inverse.m10 * oy + inverse.m20 * oz) - origin.x;
+            target[o + 1] = inverse.m01 * ox + (inverse.m11 * oy + inverse.m21 * oz) - origin.y;
+            target[o + 2] = inverse.m02 * ox + (inverse.m12 * oy + inverse.m22 * oz) - origin.z;
         }
     }
 
-    private record Frame(Level level, Vec3 position, Vec3 back, Vec3 left, Body body, float neck) {
+    private static final class Frame {
+        private final Level level;
+        private final Vec3 position;
+        private final Vec3 back;
+        private final Vec3 left;
+        private final Body body;
+        private final float neck;
+        // A cape only touches a handful of blocks, so each one is looked up once per frame.
+        private final Map<BlockPos, List<AABB>> boxes = new HashMap<>();
+        private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        private List<AABB> last;
+
+        private Frame(Level level, Vec3 position, Vec3 back, Vec3 left, Body body, float neck) {
+            this.level = level;
+            this.position = position;
+            this.back = back;
+            this.left = left;
+            this.body = body;
+            this.neck = neck;
+        }
+
         private boolean blocked(float x, float y, float z) {
             if (level == null) return false;
-            var model = body.toModel(x, y, z);
-            var point = position.add(0, neck - (model.y - body.bodyOffset.y) / PIXELS_PER_BLOCK, 0)
-                    .add(back.scale(model.z / PIXELS_PER_BLOCK)).add(left.scale(model.x / PIXELS_PER_BLOCK));
-            var pos = BlockPos.containing(point);
-            var shape = level.getBlockState(pos).getCollisionShape(level, pos);
-            if (shape.isEmpty()) return false;
-            for (var box : shape.toAabbs()) {
-                if (box.move(pos).contains(point)) return true;
+            body.load(x, y, z);
+            float behind = body.z / PIXELS_PER_BLOCK;
+            float beside = body.x / PIXELS_PER_BLOCK;
+            double worldX = position.x + back.x * behind + left.x * beside;
+            double worldY = position.y + neck - (body.y - body.bodyOffset.y) / PIXELS_PER_BLOCK;
+            double worldZ = position.z + back.z * behind + left.z * beside;
+            int blockX = Mth.floor(worldX);
+            int blockY = Mth.floor(worldY);
+            int blockZ = Mth.floor(worldZ);
+            if (last == null || cursor.getX() != blockX || cursor.getY() != blockY || cursor.getZ() != blockZ) {
+                cursor.set(blockX, blockY, blockZ);
+                last = boxes.get(cursor);
+                if (last == null) {
+                    last = level.getBlockState(cursor).getCollisionShape(level, cursor).toAabbs();
+                    boxes.put(cursor.immutable(), last);
+                }
+            }
+            for (int i = 0; i < last.size(); i++) {
+                if (last.get(i).contains(worldX - blockX, worldY - blockY, worldZ - blockZ)) return true;
             }
             return false;
         }
     }
 
     private static final class Cloth {
+        /** Where the points were when the nearby pairs were last collected. */
+        private final float[] surveyed = new float[COUNT * 3];
+        private int[] pairs = new int[2048];
+        private int pairCount = -1;
         private final float[] p = new float[COUNT * 3];
         private final float[] previous = new float[COUNT * 3];
         private final float[] normals = new float[COUNT * 3];
@@ -519,7 +616,8 @@ public final class CapeCloth {
             return p.clone();
         }
 
-        private void step(float delta, Vector3f moved, float turn, Vector3f gravity, Body body, Frame frame) {
+        private void step(float delta, Vector3f moved, float turn, Vector3f gravity, Body body, Frame frame,
+                          int iterations) {
             if (delta <= 0) return;
             float blend = Math.min(1, delta * VELOCITY_SMOOTHING);
             var smooth = new Vector3f(moved).div(delta).sub(player).mul(blend).add(player);
@@ -532,8 +630,8 @@ public final class CapeCloth {
                 pending -= STEP;
                 time += STEP;
                 integrate(gravity, accel, spin, body);
-                solve(body);
-                separate();
+                solve(body, iterations);
+                if (iterations > ITERATIONS / 4) separate();
             }
             for (int i = COLUMNS; i < COUNT; i++) push(i, frame);
         }
@@ -602,19 +700,19 @@ public final class CapeCloth {
             }
         }
 
-        private void solve(Body body) {
-            for (int iteration = 0; iteration < ITERATIONS; iteration++) {
+        private void solve(Body body, int iterations) {
+            for (int iteration = 0; iteration < iterations; iteration++) {
                 for (int c = 0; c < COLUMNS; c++) {
                     int o = c * 3;
                     p[o] = body.anchors[o];
                     p[o + 1] = body.anchors[o + 1];
                     p[o + 2] = body.anchors[o + 2];
                 }
-                for (int l = 0; l < LINKS.length; l += 3) {
-                    int a = LINKS[l];
-                    int b = LINKS[l + 1];
-                    float stiffness = LINKS[l + 2] == 1 ? BEND_STIFFNESS : LINKS[l + 2] == 2 ? WIDTH_BEND_STIFFNESS : 1;
-                    float rest = (float) Math.sqrt(sq(restX(a) - restX(b)) + sq(restY(a) - restY(b)));
+                for (int l = 0; l < LINK_COUNT; l++) {
+                    int a = LINKS[l * 3];
+                    int b = LINKS[l * 3 + 1];
+                    float stiffness = LINK_STIFFNESS[l];
+                    float rest = LINK_REST[l];
                     int oa = a * 3;
                     int ob = b * 3;
                     float dx = p[ob] - p[oa];
@@ -668,33 +766,52 @@ public final class CapeCloth {
             }
         }
 
+        /** Keeps layers of the cape apart. */
         private void separate() {
-            float minimum = THICKNESS * 2;
-            float minimumSquared = minimum * minimum;
+            if (pairCount < 0 || drifted()) survey();
+            for (int n = 0; n < pairCount; n += 2) separate(pairs[n], pairs[n + 1]);
+        }
+
+        private boolean drifted() {
+            for (int o = COLUMNS * 3; o < COUNT * 3; o += 3) {
+                if (sq(p[o] - surveyed[o]) + sq(p[o + 1] - surveyed[o + 1]) + sq(p[o + 2] - surveyed[o + 2]) > DRIFT * DRIFT) return true;
+            }
+            return false;
+        }
+
+        /** Collects the pairs that could touch soon. Comparing every point with every other is slow, so it is done rarely. */
+        private void survey() {
+            System.arraycopy(p, 0, surveyed, 0, p.length);
+            pairCount = 0;
             for (int a = COLUMNS; a < COUNT; a++) {
-                int ca = a % COLUMNS;
-                int ra = a / COLUMNS;
+                int column = a % COLUMNS;
+                int row = a / COLUMNS;
                 int oa = a * 3;
                 for (int b = a + 1; b < COUNT; b++) {
-                    int cb = b % COLUMNS;
-                    int rb = b / COLUMNS;
-                    if (Math.abs(ca - cb) <= 1 && Math.abs(ra - rb) <= 1) continue;
                     int ob = b * 3;
-                    float dx = p[ob] - p[oa];
-                    float dy = p[ob + 1] - p[oa + 1];
-                    float dz = p[ob + 2] - p[oa + 2];
-                    float squared = dx * dx + dy * dy + dz * dz;
-                    if (squared >= minimumSquared || squared < 1.0e-10f) continue;
-                    float length = (float) Math.sqrt(squared);
-                    float correction = (minimum - length) / length / 2;
-                    p[oa] -= dx * correction;
-                    p[oa + 1] -= dy * correction;
-                    p[oa + 2] -= dz * correction;
-                    p[ob] += dx * correction;
-                    p[ob + 1] += dy * correction;
-                    p[ob + 2] += dz * correction;
+                    if (sq(p[ob] - p[oa]) + sq(p[ob + 1] - p[oa + 1]) + sq(p[ob + 2] - p[oa + 2]) >= NEARBY * NEARBY) continue;
+                    if (Math.abs(column - b % COLUMNS) <= 1 && Math.abs(row - b / COLUMNS) <= 1) continue;
+                    if (pairCount + 2 > pairs.length) pairs = Arrays.copyOf(pairs, pairs.length * 2);
+                    pairs[pairCount++] = oa;
+                    pairs[pairCount++] = ob;
                 }
             }
+        }
+
+        private void separate(int oa, int ob) {
+            float dx = p[ob] - p[oa];
+            float dy = p[ob + 1] - p[oa + 1];
+            float dz = p[ob + 2] - p[oa + 2];
+            float squared = dx * dx + dy * dy + dz * dz;
+            if (squared >= SEPARATION * SEPARATION || squared < 1.0e-10f) return;
+            float length = (float) Math.sqrt(squared);
+            float correction = (SEPARATION - length) / length / 2;
+            p[oa] -= dx * correction;
+            p[oa + 1] -= dy * correction;
+            p[oa + 2] -= dz * correction;
+            p[ob] += dx * correction;
+            p[ob + 1] += dy * correction;
+            p[ob + 2] += dz * correction;
         }
 
         private void push(int i, Frame frame) {

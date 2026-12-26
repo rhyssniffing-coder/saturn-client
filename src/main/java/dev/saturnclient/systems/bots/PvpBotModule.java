@@ -1,0 +1,937 @@
+package dev.saturnclient.systems.bots;
+
+import dev.saturnclient.SaturnClient;
+import dev.saturnclient.events.AttackEvent;
+import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.InputEvent;
+import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.HeartsSetting;
+import dev.saturnclient.settings.IntSetting;
+import dev.saturnclient.systems.bots.BotSupplies.Need;
+import dev.saturnclient.systems.modules.Category;
+import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.systems.modules.combat.AutoGAppleModule;
+import dev.saturnclient.systems.modules.combat.TriggerbotModule;
+import dev.saturnclient.systems.modules.combat.CriticalsModule;
+import dev.saturnclient.systems.modules.combat.SprintResetModule;
+import dev.saturnclient.systems.modules.combat.AutoJumpResetModule;
+import dev.saturnclient.systems.modules.combat.ShieldbreakerModule;
+import dev.saturnclient.systems.modules.combat.StunSlamModule;
+import dev.saturnclient.systems.modules.combat.AutoMaceModule;
+import dev.saturnclient.systems.modules.combat.SpearMaceModule;
+import dev.saturnclient.systems.modules.combat.SpearSwapModule;
+import dev.saturnclient.systems.modules.combat.BlockHitModule;
+import dev.saturnclient.systems.modules.combat.ClickerModule;
+import dev.saturnclient.systems.modules.combat.SilentAimModule;
+import dev.saturnclient.systems.modules.combat.AimbotModule;
+import dev.saturnclient.systems.modules.combat.KillauraModule;
+import dev.saturnclient.systems.modules.player
+.TeamsModule;
+import dev.saturnclient.systems.modules.player.TotemFlowModule;
+import dev.saturnclient.systems.stars.BotUnlock;
+import dev.saturnclient.utils.combat.MeleeWeapons;
+import dev.saturnclient.utils.combat.TargetFinder;
+import dev.saturnclient.utils.combat.Targets;
+import dev.saturnclient.utils.player.Gameplay;
+import dev.saturnclient.utils.player.SlotSelection;
+import dev.saturnclient.utils.projectile.WeaponShot;
+import dev.saturnclient.utils.rotation.Rotation;
+import dev.saturnclient.utils.rotation.RotationUtils;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Shared brain of the PvP bots: picks a target, walks to it, keeps the right spacing, backs off to heal and restock,
+ * and runs Saturn's own combat modules for the fighting. One bot runs at a time. It carries on after a death and in
+ * the next world, because duel servers move players to a new world for every match.
+ */
+public abstract class PvpBotModule extends Module {
+    private static final double KEEP_TARGET_BONUS = 4;
+    private static final double ATTACKER_BONUS = 6;
+    private static final double HEALTH_WEIGHT = 0.4;
+    private static final int ATTACKER_MEMORY = 100;
+    private static final double PATH_DISTANCE = 6;
+    private static final double RETREAT_MARGIN = 6;
+    /** Running from someone who keeps up only loses the fight, so the bot turns around after this long. */
+    private static final int RUN_TICKS = 80;
+    private static final int STAND_TICKS = 100;
+    private static final double FINISH_LEAD = 3;
+    private static final double CLOSE_FIGHT = 4.5;
+    /** Eating takes 32 ticks without a single hit, so never twice in a row with the enemy in reach. */
+    private static final int BITE_COOLDOWN = 100;
+    private static final int AIM_RANGE = 5;
+    private static final int LAUNCH_COOLDOWN = 30;
+    private static final double LEAD_TICKS = 3;
+    private static final double MAX_CHASE_LEAD = 10;
+    private static final double RUN_SPEED = 0.28;
+    private static final double AIM_DEAD_ON = 0.06;
+    private static final int STRAFE_MIN_TICKS = 8;
+    private static final int STRAFE_MAX_TICKS = 20;
+    private static final int COVER_TICKS = 15;
+    private static final double PEARL_AWAY_DISTANCE = 9;
+    private static final int PEARL_AWAY_COOLDOWN = 160;
+    private static final int PEARL_SEARCH_TICKS = 10;
+    /** An enemy already being fought stays the target this far, or a pearl to safety would end the fight. */
+    private static final double CHASE_RANGE = 64;
+    /** A pearl landing costs 5 health. */
+    private static final float PEARL_HEALTH = 6;
+    private static final int POTION_COOLDOWN = 12;
+    private static final int SUPPLY_TICKS = 5;
+    private static final int REGEAR_RETREAT_TICKS = 100;
+    private static final int REGEAR_FIGHT_TICKS = 400;
+    private static final double REGEAR_DISTANCE = 16;
+    private static final double REGEAR_HIDDEN_DISTANCE = 8;
+    private static final double THREAT_DISTANCE = 5;
+    private static final double AIM_FROM = 6;
+    /** Modules that would swing, jump or change the slot in the middle of the bot's own hits. */
+    private static final List<Class<? extends Module>> OWN_HITS = List.of(KillauraModule.class, TriggerbotModule.class,
+            CriticalsModule.class, SprintResetModule.class, AutoJumpResetModule.class, ShieldbreakerModule.class,
+            StunSlamModule.class, AutoMaceModule.class, SpearMaceModule.class, SpearSwapModule.class, BlockHitModule.class,
+            ClickerModule.class, SilentAimModule.class, AimbotModule.class);
+    private static final int THREAT_RANGE = 48;
+    private static final Set<Class<? extends Module>> REGEAR_MODULES = Set.of(TotemFlowModule.class, AutoGAppleModule.class);
+    private static PvpBotModule active;
+
+    protected final BotItemUse itemUse = new BotItemUse();
+    private final BotDig dig = new BotDig();
+    protected final BotMelee melee = new BotMelee();
+    protected final BotMace mace = new BotMace();
+    private final IntSetting range = addSetting(new IntSetting("Target range", 32, 4, 64));
+    private final BooleanSetting move = addSetting(new BooleanSetting("Auto move", true));
+    private final BooleanSetting camera = addSetting(new BooleanSetting("Turn camera", true));
+    private final IntSetting turnSpeed = addSetting(new IntSetting("Turn speed", 30, 5, 90));
+    private final IntSetting maxDrop = addSetting(new IntSetting("Max drop", 3, 1, 20));
+    private final HeartsSetting retreatHealth = addSetting(new HeartsSetting("Retreat health", 8, 0, 20));
+    private final BooleanSetting heal = addSetting(new BooleanSetting("Auto heal", true));
+    private final HeartsSetting potionHealth = addSetting(new HeartsSetting("Potion health", 12, 2, 20));
+    private final BooleanSetting pearlAway = addSetting(new BooleanSetting("Pearl away", true));
+    private final BooleanSetting refill = addSetting(new BooleanSetting("Refill hotbar", true));
+    private final BooleanSetting regearing = addSetting(new BooleanSetting("Regear from shulkers", true));
+    private final IntSetting regearPots = addSetting(new IntSetting("Regear at pots", 2, 0, 8));
+    private final BooleanSetting totem;
+    private final BooleanSetting keepOn;
+    private final BooleanSetting saveFights;
+    private final BotFightLog fight = new BotFightLog();
+
+    private final BotNavigator navigator = new BotNavigator();
+    private final BotSupplies supplies = new BotSupplies();
+    private final BotRegear regear = new BotRegear();
+    private BotLoadout loadout;
+    private LocalPlayer player;
+    private ClientLevel level;
+    private Player target;
+    private Vec3 direction = Vec3.ZERO;
+    private boolean jump;
+    private boolean retreating;
+    private boolean lowHealth;
+    private int lowSince;
+    private int lastBite;
+    private int side = 1;
+    private int sideSince;
+    private int launchReady;
+    private Player attacker;
+    private int attackedAt;
+    private boolean hitNow;
+    private int lastHurtTime;
+    private Vec3 cover;
+    private int coverPlanned;
+    private int pearlReady;
+    private int potionReady;
+    private String leaving;
+    private int regearRetreatSince;
+    private String doing = "";
+    private String why = "";
+    private boolean healthy = true;
+
+    protected PvpBotModule(String name, String description, boolean totemByDefault) {
+        super(name, description, Category.BOTS);
+        turnSpeed.visibleWhen(camera::get);
+        maxDrop.visibleWhen(move::get);
+        potionHealth.visibleWhen(heal::get);
+        pearlAway.visibleWhen(this::carriesPearls);
+        regearPots.visibleWhen(regearing::get);
+        totem = addSetting(new BooleanSetting("Auto totem", totemByDefault));
+        keepOn = addSetting(new BooleanSetting("Stay on after death", true));
+        saveFights = addSetting(new BooleanSetting("Save fight logs", true));
+    }
+
+    /** Turns the running bot off, and Auto Bot with it, and hands back everything it borrowed. */
+    public static void stopActive() {
+        AutoBotModule.stopRunning();
+        if (active != null) active.setEnabled(false);
+    }
+
+    /** True from switching a bot or Auto Bot on until it is switched off, also between fights. */
+    public static boolean running() {
+        return active != null || AutoBotModule.running();
+    }
+
+    static PvpBotModule active() {
+        return active;
+    }
+
+    /** False after the bot stopped because of an error of its own. */
+    final boolean healthy() {
+        return healthy;
+    }
+
+    @Override
+    public boolean locked() {
+        return BotUnlock.locked(this);
+    }
+
+    /** How well this bot fits what the player carries and where they stand; 0 when it cannot fight at all. */
+    protected abstract int suitability(Minecraft client);
+
+    /** True while the bot is in the middle of something a switch to another bot would break. */
+    protected boolean busy(Minecraft client) {
+        return itemUse.busy() || regear.busy() || SlotSelection.isOwned() || !client.player.onGround();
+    }
+
+    /** What the bot is doing and the reason, for the thoughts display. */
+    final String doing() {
+        return doing;
+    }
+
+    final String why() {
+        String problem = loadout == null ? null : loadout.problem();
+        return problem != null ? problem : why;
+    }
+
+    private void say(String doing, String why) {
+        this.doing = doing;
+        this.why = why;
+    }
+
+    /** Replaces the reason shown for the current tick. */
+    protected final void note(String reason) {
+        why = reason;
+    }
+
+    /** Items of this bot's kit to keep in the hotbar and to restock, most important first. */
+    protected List<Need> kit() {
+        return List.of();
+    }
+
+    /** True for bots that dive on purpose, so only lava, fire and the void count as danger in the air. */
+    protected boolean fallsOnPurpose() {
+        return false;
+    }
+
+    /** A spot this bot would rather fight from, or null to just keep its distance. */
+    protected Vec3 standPoint(Minecraft client, Player target) {
+        return null;
+    }
+
+    /** Called with the rest of the input, for bots that use items over several ticks. */
+    protected void act(Minecraft client) {
+    }
+
+    /** Chooses which modules run this tick. {@code target} is null while no enemy is in range. */
+    protected abstract void equip(Minecraft client, BotLoadout loadout, Player target);
+
+    /** Distance between the two players this bot wants to fight at. */
+    protected double spacing(Minecraft client, Player target) {
+        return 2.7;
+    }
+
+    /** Extra behaviour while a target is present, before movement is decided. */
+    protected void think(Minecraft client, Player target) {
+    }
+
+    protected void started(Minecraft client) {
+    }
+
+    protected void stopped(Minecraft client) {
+    }
+
+    /** True for bots that swing by themselves this tick instead of leaving it to KillAura. */
+    protected boolean swings(Minecraft client) {
+        return false;
+    }
+
+    /** True while the player's own attack modules stay off, also in the moments the bot itself does not hit. */
+    protected boolean hitsAlone(Minecraft client) {
+        return swings(client);
+    }
+
+    protected boolean crits() {
+        return true;
+    }
+
+    protected boolean strafes() {
+        return true;
+    }
+
+    /** True while the bot stands still and turns the camera itself. */
+    protected boolean concentrates() {
+        return false;
+    }
+
+    /** Jump key for flight control; walking jumps are handled here already. */
+    protected boolean extraJump(Minecraft client) {
+        return false;
+    }
+
+    protected boolean managesTotem() {
+        return false;
+    }
+
+    @Override
+    protected void onEnable() {
+        var client = Minecraft.getInstance();
+        if (active != null && active != this) active.setEnabled(false);
+        if (client.player == null || client.level == null) {
+            setEnabled(false);
+            return;
+        }
+        active = this;
+        healthy = true;
+        loadout = new BotLoadout(this);
+        begin(client);
+    }
+
+    /** Starts over with the current player, whose tick count begins at 0 after a respawn. */
+    private void begin(Minecraft client) {
+        player = client.player;
+        level = client.level;
+        clearPlan();
+        supplies.reset();
+        melee.reset();
+        dig.stop(Minecraft.getInstance());
+        regear.reset();
+        launchReady = pearlReady = potionReady = 0;
+        attacker = null;
+        leaving = null;
+        lastHurtTime = 0;
+        sideSince = coverPlanned = 0;
+        lastBite = player.tickCount - BITE_COOLDOWN;
+        regearRetreatSince = player.tickCount - REGEAR_FIGHT_TICKS - REGEAR_RETREAT_TICKS;
+        say("Starting", "");
+        started(client);
+    }
+
+    @Override
+    protected void onDisable() {
+        var client = Minecraft.getInstance();
+        fight.end("the bot was switched off");
+        itemUse.finish(client);
+        mace.finish(client);
+        dig.stop(client);
+        regear.stop(client);
+        if (loadout != null) {
+            if (client.player != null && client.player == player) stopped(client);
+            loadout.release();
+            loadout = null;
+        }
+        clearPlan();
+        player = null;
+        level = null;
+        attacker = null;
+        if (active == this) active = null;
+    }
+
+    private void clearPlan() {
+        target = null;
+        direction = Vec3.ZERO;
+        jump = false;
+        retreating = lowHealth = false;
+        cover = null;
+        navigator.reset();
+    }
+
+    @Override
+    public void tick(Minecraft client) {
+        healthy = false;
+        boolean moved = client.player != player || client.level != level;
+        if (!player.isAlive()) fight.died(player);
+        else if (moved) fight.end("moved to another world or respawned, last seen: " + doing);
+        if ((moved || !player.isAlive()) && !keepOn.get()) {
+            setEnabled(false);
+        } else {
+            if (moved) {
+                release(client);
+                begin(client);
+            }
+            if (player.isAlive()) {
+                Player before = target;
+                update(client);
+                log(client, before);
+            } else idle(client, "Waiting", "for the respawn");
+        }
+        healthy = true;
+    }
+
+    private void log(Minecraft client, Player before) {
+        if (!saveFights.get()) {
+            fight.end("logging was switched off");
+            return;
+        }
+        // Between fights there is nothing to log, and a dead enemy is no longer chosen as the target.
+        if (before != null && before.isDeadOrDying() && target != before) fight.enemyDied();
+        if (isEnabled()) fight.tick(client, name(), target, doing, why(), hitNow);
+    }
+
+    private void release(Minecraft client) {
+        itemUse.finish(client);
+        mace.finish(client);
+        dig.stop(client);
+        regear.stop(client);
+        loadout.restart();
+    }
+
+    /** Keeps still with every borrowed module off. */
+    private void idle(Minecraft client, String doing, String why) {
+        paused(client);
+        release(client);
+        clearPlan();
+        say(doing, why);
+    }
+
+    /** False in lobbies and before the kit arrives. */
+    private boolean armed(Minecraft client) {
+        if (!BotInventory.owns(client, stack -> MeleeWeapons.isWeapon(stack) || stack.is(Items.END_CRYSTAL)
+                || stack.is(Items.RESPAWN_ANCHOR) || stack.is(Items.TNT_MINECART))) return false;
+        // Lobbies hand out swords as menu buttons, but no armor to go with them.
+        return client.gameMode.getPlayerMode() != GameType.ADVENTURE || !player.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+                || !player.getItemBySlot(EquipmentSlot.LEGS).isEmpty();
+    }
+
+    private void update(Minecraft client) {
+        direction = Vec3.ZERO;
+        hitNow = false;
+        mace.track(player);
+        jump = false;
+        if (client.gameMode == null) return;
+        Player threat = TargetFinder.nearest(client, true, other -> player.distanceTo(other) <= THREAT_RANGE, player::distanceToSqr);
+        // Before the screen check: the open shulker box is a screen.
+        regear.tick(client, threat != null && player.distanceTo(threat) < THREAT_DISTANCE && player.hasLineOfSight(threat));
+        if (!Gameplay.canAct(client)) {
+            if (regear.busy()) say("Regearing", regear.status());
+            else paused(client);
+            if (!regear.busy()) say("Paused", "a screen is open or the game is in the background");
+            return;
+        }
+        if (!armed(client)) {
+            idle(client, "Waiting for a kit", "no weapon in the inventory");
+            return;
+        }
+        noticeAttacker();
+        target = chooseTarget(client);
+        say(target == null ? "Looking for a target" : "Fighting " + target.getName().getString(),
+                target == null ? nobody(client) : "");
+        if (!managesTotem()) loadout.use(TotemFlowModule.class, totem.get());
+        updateRetreat(client);
+        eatApples(client);
+        if (!regear.busy()) manageSupplies(client, threat);
+        if (regear.busy()) {
+            restock(client);
+            return;
+        }
+        if (chore(client, threat)) {
+            loadout.rest(REGEAR_MODULES);
+            navigator.reset();
+            itemUse.tick();
+            return;
+        }
+        aimSettings();
+        if (hitsAlone(client)) loadout.block(OWN_HITS);
+        else loadout.unblock();
+        equip(client, loadout, target);
+        if (heal.get()) splashHeal(client);
+        if (target != null) {
+            SaturnClient.TARGETS.report(target);
+            holdWeapon(client);
+            think(client, target);
+            if (!isEnabled()) return;
+        }
+        if (!player.isFallFlying()) {
+            if (target != null && move.get() && !concentrates()) planMovement(client);
+            else {
+                navigator.reset();
+                dig.stop(client);
+            }
+            if (move.get() && !player.onGround() && !player.isInWater()) steerInAir(client);
+        }
+        itemUse.tick();
+        if (target != null && swings(client)) {
+            melee.watch(player, target, hitNow && attacker == target);
+            if (mace.planLunge(client, target)) {
+                note("lunging onto the enemy");
+                return;
+            }
+            mace.aim(client, target, camera.get());
+            if (!retreating() && !concentrates() && BotMelee.gap(player, target) < AIM_FROM) {
+                BotMelee.look(BotMelee.aim(player, target), camera.get(), Math.max(turnSpeed.get(), 45));
+                return;
+            }
+        }
+        if (target != null && camera.get() && !concentrates()) turnCamera(client);
+    }
+
+    /** Everything but healing waits while the shulker box is out. */
+    private void restock(Minecraft client) {
+        itemUse.finish(client);
+        loadout.rest(REGEAR_MODULES);
+        say("Regearing", regear.status());
+        Vec3 goal = regear.goal(client);
+        if (goal == null) {
+            navigator.reset();
+            return;
+        }
+        Vec3 offset = goal.subtract(player.position());
+        direction = offset.horizontalDistance() > 1.5 ? navigator.towards(player, level, goal, maxDrop.get())
+                : navigator.safe(player, level, BotNavigator.flat(offset), maxDrop.get());
+        jump = navigator.wantsJump(player, level);
+    }
+
+    @Override
+    public void tickInput(Minecraft client) {
+        if (client.player != player || player == null || !Gameplay.canAct(client) || client.gameMode == null) {
+            itemUse.finish(client);
+            return;
+        }
+        regear.tickInput(client);
+        if (regear.busy()) return;
+        itemUse.tickInput(client);
+        mace.restore(client);
+        if (target != null && swings(client) && !mace.lunge(client) && !mace.strike(client, target) && !mace.diving(player)) {
+            melee.strike(client, target, crits() && !retreating(), mace);
+        }
+        act(client);
+    }
+
+    private void noticeAttacker() {
+        hitNow = player.hurtTime > lastHurtTime;
+        lastHurtTime = player.hurtTime;
+        if (!hitNow) return;
+        var source = player.getLastDamageSource();
+        if (source != null && source.getEntity() instanceof Player other && other != player) {
+            attacker = other;
+            attackedAt = player.tickCount;
+        }
+    }
+
+    private boolean attackedBy(Player other) {
+        return other == attacker && player.tickCount - attackedAt < ATTACKER_MEMORY;
+    }
+
+    /** Lowest score wins: close, weak, already being fought, or hitting us right now. */
+    private double targetScore(Player other) {
+        return player.distanceTo(other) + (other.getHealth() + other.getAbsorptionAmount()) * HEALTH_WEIGHT
+                - (attackedBy(other) ? ATTACKER_BONUS : 0) - (other == target ? KEEP_TARGET_BONUS : 0);
+    }
+
+    private Player chooseTarget(Minecraft client) {
+        double limit = range.get();
+        return TargetFinder.nearest(client, true, other -> player.distanceTo(other)
+                <= (other == target ? Math.max(limit, CHASE_RANGE) : limit), this::targetScore);
+    }
+
+    /** Why there is no target, naming the nearest player that Saturn is told to leave alone. */
+    private String nobody(Minecraft client) {
+        Player nearest = null;
+        for (Player other : level.players()) {
+            if (other == player || !other.isAlive() || player.distanceTo(other) > range.get()) continue;
+            if (nearest == null || player.distanceToSqr(other) < player.distanceToSqr(nearest)) nearest = other;
+        }
+        if (nearest == null) return "nobody within " + range.get() + " blocks";
+        String reason = SaturnClient.FRIENDS.isFriend(nearest) ? "on your friends list"
+                : nearest.isSpectator() ? "a spectator"
+                : Targets.bot(nearest) ? "filtered out by AntiBot"
+                : SaturnClient.MODULES.get(TeamsModule.class).blocks(nearest) ? "on your team" : "not a valid target";
+        return "ignoring " + nearest.getName().getString() + ", " + reason;
+    }
+
+    /** What the fight depends on in KillAura, whatever the player set it to for their own use. */
+    private void aimSettings() {
+        loadout.set(KillauraModule.class, "Range", AIM_RANGE);
+        loadout.set(KillauraModule.class, "FOV", 360);
+        loadout.set(KillauraModule.class, "Silent", true);
+        loadout.set(KillauraModule.class, "Aim mode", "Multipoint");
+        loadout.set(KillauraModule.class, "Weapon Only", true);
+    }
+
+    private List<Need> needs() {
+        var needs = new ArrayList<>(kit());
+        // Without a weapon in the hotbar KillAura does nothing at all.
+        needs.addFirst(new Need("weapons", MeleeWeapons::isWeapon, 1, 0, 0, false));
+        needs.add(new Need("healing potions", PvpBotModule::healingPotion, 3, regearPots.get(), 14, true));
+        needs.add(new Need("golden apples", PvpBotModule::gapple, 1, 1, 1, false));
+        needs.add(new Need("totems", stack -> stack.is(Items.TOTEM_OF_UNDYING), 0, 0, 5, false));
+        if (carriesPearls()) needs.add(new Need("pearls", stack -> stack.is(Items.ENDER_PEARL), 1, 1, 1, false));
+        return needs;
+    }
+
+    /** False while the hotbar must stay as it is. */
+    protected boolean mayRefill() {
+        return !itemUse.busy();
+    }
+
+    private void manageSupplies(Minecraft client, Player threat) {
+        if (player.tickCount % SUPPLY_TICKS != 0 || !mayRefill()) return;
+        var needs = needs();
+        if (refill.get() && supplies.refill(client, needs)) return;
+        leaving = null;
+        boolean quiet = quiet(threat);
+        String reason = quiet ? null : errand(client);
+        var plan = regearing.get() && regear.ready(client) ? BotSupplies.regear(client, needs) : null;
+        if (plan != null) {
+            if (quiet) {
+                if (player.onGround() && !player.isInWater()) regear.begin(client, plan.slot(), needs);
+                return;
+            }
+            if (plan.need().urgent()) reason = "regear";
+        }
+        if (reason == null || !move.get()) return;
+        // Runs for a while, then fights on, so a faster enemy cannot chase the bot forever.
+        int since = player.tickCount - regearRetreatSince;
+        if (since >= REGEAR_FIGHT_TICKS + REGEAR_RETREAT_TICKS || since < 0) {
+            regearRetreatSince = player.tickCount;
+            since = 0;
+        }
+        if (since < REGEAR_RETREAT_TICKS) leaving = reason;
+    }
+
+    /** Nobody is near enough to interrupt a regear or a mend. */
+    protected final boolean quiet(Player threat) {
+        double distance = threat == null ? Double.POSITIVE_INFINITY : player.distanceTo(threat);
+        return distance > REGEAR_DISTANCE || distance > REGEAR_HIDDEN_DISTANCE && !player.hasLineOfSight(threat);
+    }
+
+    /** What this bot wants to get away from the fight for, as in "Leaving to ...", or null. */
+    protected String errand(Minecraft client) {
+        return null;
+    }
+
+    /** Something the bot does instead of fighting this tick. Return true while it is at it. */
+    protected boolean chore(Minecraft client, Player threat) {
+        return false;
+    }
+
+    /** Called instead of everything else while a screen is open or the game is in the background. */
+    protected void paused(Minecraft client) {
+    }
+
+    /** False for kits without pearls. */
+    protected boolean carriesPearls() {
+        return true;
+    }
+
+    /** Walks this way for the rest of the tick, for use in {@link #chore}. */
+    /** Walks away from a point, or towards it, unless that leads over an edge, for use in {@link #think}. */
+    protected final void stepFrom(Vec3 point, boolean away) {
+        Vec3 way = away ? player.position().subtract(point) : point.subtract(player.position());
+        direction = navigator.safe(player, level, BotNavigator.flat(way), maxDrop.get());
+    }
+
+    protected final void walk(Vec3 way) {
+        direction = BotNavigator.flat(way);
+    }
+
+    /** Who the bot is fighting, or null. */
+    protected final Player target() {
+        return target;
+    }
+
+    protected final boolean hitNow() {
+        return hitNow;
+    }
+
+    protected final void doing(String text) {
+        doing = text;
+    }
+
+    private void updateRetreat(Minecraft client) {
+        boolean canHeal = heal.get() && (gapple(player.getOffhandItem()) || BotInventory.hotbar(client,
+                stack -> gapple(stack) || healingPotion(stack)));
+        lowHealth = canHeal && BotMath.latch(lowHealth, health(), retreatHealth.get(), RETREAT_MARGIN);
+        if (!lowHealth) lowSince = player.tickCount;
+        boolean finishing = target != null && target.getHealth() + target.getAbsorptionAmount() + FINISH_LEAD <= health();
+        retreating = lowHealth && !finishing && BotMath.runs(player.tickCount - lowSince, RUN_TICKS, STAND_TICKS);
+    }
+
+    /** Eats early at a distance; toe to toe only when it is needed, and with time to hit back in between. */
+    private void eatApples(Minecraft client) {
+        if (player.isUsingItem() && gapple(player.getUseItem())) lastBite = player.tickCount;
+        boolean close = target != null && !retreating && player.distanceTo(target) < CLOSE_FIGHT && player.hasLineOfSight(target);
+        boolean biting = lastBite == player.tickCount;
+        loadout.use(AutoGAppleModule.class, heal.get() && (biting || !close || player.tickCount - lastBite >= BITE_COOLDOWN));
+        if (!heal.get()) return;
+        float max = Math.max(1, player.getMaxHealth());
+        int low = Math.clamp(Math.round(retreatHealth.get() / max * 100), 0, 95);
+        int below = close ? low : Math.max(low, healPercent());
+        loadout.set(AutoGAppleModule.class, "Eat Below", below);
+        loadout.set(AutoGAppleModule.class, "Eat Threshold", Math.min(100, below + 15));
+        // "Full Health" would keep eating for as long as the enemy keeps hitting.
+        loadout.set(AutoGAppleModule.class, "Eat Until", "Eat One");
+        loadout.set(AutoGAppleModule.class, "Respect Absorption", true);
+        loadout.set(AutoGAppleModule.class, "When Player Away", false);
+        if (lowHealth) loadout.set(AutoGAppleModule.class, "Eat Enchanted", true);
+    }
+
+    private void splashHeal(Minecraft client) {
+        if (player.getHealth() > potionHealth.get() || player.tickCount < potionReady || itemUse.busy() || !player.onGround()) return;
+        if (itemUse.begin(client, PvpBotModule::healingPotion, new Rotation(player.getYRot(), 90), false)) {
+            potionReady = player.tickCount + POTION_COOLDOWN;
+        }
+    }
+
+    private static boolean healingPotion(ItemStack stack) {
+        return BotSupplies.splash(stack, MobEffects.INSTANT_HEALTH);
+    }
+
+    /** Health percentage at which golden apples are eaten. */
+    protected int healPercent() {
+        return 50;
+    }
+
+    protected final float health() {
+        return player.getHealth() + player.getAbsorptionAmount();
+    }
+
+    protected final boolean turnsCamera() {
+        return camera.get();
+    }
+
+    protected final boolean retreating() {
+        return retreating || leaving != null;
+    }
+
+    private static boolean gapple(ItemStack stack) {
+        return stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE);
+    }
+
+    private void planMovement(Minecraft client) {
+        Vec3 offset = target.position().subtract(player.position());
+        double distance = offset.horizontalDistance();
+        Vec3 inward = BotNavigator.flat(offset);
+        boolean sight = player.hasLineOfSight(target);
+        Vec3 stand = null;
+        boolean unexplained = why.isEmpty();
+        if (retreating()) {
+            backOff(client, inward, distance, sight);
+        } else if (!player.onGround() && !player.isInWater() && airborne()) {
+            direction = mace.steer(player, target);
+            if (unexplained) note("steering onto the target");
+        } else if (distance > Math.max(PATH_DISTANCE, (swings(client) ? 0 : spacing(client, target) + 1)) || !sight || Math.abs(offset.y) > 2) {
+            double lead = Math.min(MAX_CHASE_LEAD, distance / RUN_SPEED * 0.5);
+            direction = navigator.towards(player, level, sight ? ahead(lead) : target.position(), maxDrop.get());
+            jump = navigator.wantsJump(player, level);
+            if (direction == Vec3.ZERO && sight) direction = navigator.safe(player, level, inward, maxDrop.get());
+            if (unexplained) note(direction == Vec3.ZERO ? "found no safe way there"
+                    : sight ? "closing in, " + (int) distance + " blocks" : "walking around, no line of sight");
+        } else if ((stand = standPoint(client, target)) != null) {
+            Vec3 step = stand.subtract(player.position());
+            if (step.horizontalDistance() > 0.4) {
+                direction = navigator.safe(player, level, BotNavigator.flat(step), maxDrop.get());
+                if (stand.y - player.getY() > 0.6 && player.horizontalCollision) jump = true;
+            }
+        } else {
+            direction = navigator.safe(player, level, duel(client), maxDrop.get());
+        }
+        Vec3 climb = dig.tick(client, !retreating() && stand == null && direction == Vec3.ZERO && !sight, inward);
+        if (climb != Vec3.ZERO) {
+            direction = climb;
+            jump |= dig.jump();
+            note("digging out of a hole");
+        }
+        boolean moving = direction.lengthSqr() > 0;
+        if (player.isInWater() || moving && player.onGround() && player.horizontalCollision) jump = true;
+        // Knockback looks like being stuck, and a hop in front of the enemy gives away the first hit.
+        if (navigator.stuck(player, moving && !player.isUsingItem() && !(sight && distance < PATH_DISTANCE))) {
+            side = -side;
+            jump = true;
+        }
+    }
+
+    /** Gets behind something and stays there, throwing a pearl first when the enemy is too close to outrun. */
+    private void backOff(Minecraft client, Vec3 inward, double distance, boolean sight) {
+        doing = leaving != null && !retreating ? "Leaving to " + leaving : "Backing off to heal";
+        if (sight && distance < PEARL_AWAY_DISTANCE && player.onGround() && carriesPearls() && pearlAway.get() && throwPearl(client, true)) {
+            note("pearling away");
+            return;
+        }
+        if (!sight && distance > PATH_DISTANCE) {
+            cover = null;
+            note("behind cover");
+            return;
+        }
+        int age = player.tickCount - coverPlanned;
+        if (cover == null || age < 0 || age >= COVER_TICKS) {
+            cover = BotEscape.cover(level, player, target, maxDrop.get());
+            coverPlanned = player.tickCount;
+        }
+        if (cover != null) direction = navigator.towards(player, level, cover, maxDrop.get());
+        jump = navigator.wantsJump(player, level);
+        note("running to cover");
+        if (direction == Vec3.ZERO) {
+            direction = navigator.safe(player, level, inward.scale(-1), maxDrop.get());
+            note(direction == Vec3.ZERO ? "cornered" : "no cover, keeping away");
+        }
+    }
+
+    private boolean throwPearl(Minecraft client, boolean fromEnemy) {
+        if (itemUse.busy() || player.tickCount < pearlReady || BotItemUse.find(client, stack -> stack.is(Items.ENDER_PEARL)) < 0) return false;
+        if (health() <= PEARL_HEALTH && !player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return false;
+        Rotation throwing = fromEnemy ? BotEscape.pearlAway(level, player, target) : BotEscape.pearlToSafety(level, player);
+        if (throwing == null || !itemUse.begin(client, stack -> stack.is(Items.ENDER_PEARL), throwing, false)) {
+            pearlReady = player.tickCount + (fromEnemy ? PEARL_SEARCH_TICKS : 2);
+            return false;
+        }
+        pearlReady = player.tickCount + PEARL_AWAY_COOLDOWN;
+        return true;
+    }
+
+    /** Keeps jumps, knockback and falls out of lava, the void and deadly drops. */
+    private void steerInAir(Minecraft client) {
+        // A mace smash cancels the fall, so a deep drop onto the target is fine.
+        boolean smash = fallsOnPurpose() || target != null && BotInventory.hotbar(client, Items.MACE)
+                && target.position().subtract(player.position()).horizontalDistance() < 4;
+        Vec3 way = BotEscape.steer(client, direction, smash);
+        if (way == null) {
+            doing = "Falling into danger";
+            note(throwPearl(client, false) ? "pearling to safe ground" : "no safe landing in reach");
+        } else if (way != direction) {
+            direction = way;
+            note("steering to a safe landing");
+        }
+    }
+
+    /** Where the target will be in {@code ticks} if it keeps moving the way it does now. */
+    private Vec3 ahead(double ticks) {
+        return target.position().add(WeaponShot.motion(target).multiply(ticks, 0, ticks));
+    }
+
+    /** High enough, or falling far enough, for the landing to matter more than the footwork. */
+    private boolean airborne() {
+        if (!BotInventory.hotbar(Minecraft.getInstance(), Items.MACE)) return false;
+        return mace.fallen() > 1 || player.getY() - target.getY() > 1.5;
+    }
+
+    private Vec3 duel(Minecraft client) {
+        if (swings(client)) {
+            Vec3 inward = BotNavigator.flat(target.position().subtract(player.position()));
+            double radial = melee.approach(player, target);
+            if (crits() && melee.pounces(player, target)) jump = true;
+            chooseSide(inward);
+            // Straight in for the hit, sideways while waiting for the next one.
+            double around = strafes() ? side * (radial >= 1 ? 0.15 : 0.7) : 0;
+            if (why.isEmpty()) note(melee.thought(player, target));
+            return BotNavigator.flat(new Vec3(inward.x * radial - inward.z * around, 0, inward.z * radial + inward.x * around));
+        }
+        Vec3 offset = ahead(LEAD_TICKS).subtract(player.position());
+        Vec3 inward = BotNavigator.flat(offset);
+        double wanted = spacing(client, target);
+        double error = offset.horizontalDistance() - wanted;
+        double radial = Math.abs(error) < 0.15 ? 0 : Math.clamp(error * 1.6, -1, 1);
+        if (strafes()) chooseSide(inward);
+        double around = strafes() ? side * 0.7 : 0;
+        if (why.isEmpty()) note((radial > 0.3 ? "stepping in" : radial < -0.3 ? "stepping back" : "holding distance")
+                + ", " + String.format(Locale.ROOT, "%.1f", wanted) + " blocks");
+        return BotNavigator.flat(new Vec3(inward.x * radial - inward.z * around, 0, inward.z * radial + inward.x * around));
+    }
+
+    /** Strafes out of the way the target is aiming; turns around when hit, blocked, or followed for too long. */
+    private void chooseSide(Vec3 inward) {
+        int held = player.tickCount - sideSince;
+        if (held >= 0 && held < STRAFE_MIN_TICKS) return;
+        Vec3 aim = BotNavigator.flat(target.getLookAngle());
+        int open = BotMath.strafeSide(aim.x, aim.z, -inward.x, -inward.z, AIM_DEAD_ON);
+        boolean followed = open == 0 && held >= STRAFE_MAX_TICKS;
+        int next = hitNow || player.horizontalCollision || followed || held < 0 ? -side : open != 0 ? open : side;
+        if (next == side) return;
+        side = next;
+        sideSince = player.tickCount;
+    }
+
+    private void turnCamera(Minecraft client) {
+        Vec3 eyes = player.getEyePosition();
+        boolean walking = direction.lengthSqr() > 0 && (retreating() || player.distanceTo(target) > PATH_DISTANCE);
+        Vec3 point = walking ? eyes.add(direction.scale(4)) : lookPoint(client, target);
+        var view = new Rotation(player.getYRot(), player.getXRot());
+        Rotation next = RotationUtils.snapToSensitivity(
+                RotationUtils.stepTowards(view, RotationUtils.lookAt(eyes, point), turnSpeed.get()), view);
+        player.setYRot(next.yaw());
+        player.setXRot(next.pitch());
+    }
+
+    protected Vec3 lookPoint(Minecraft client, Player target) {
+        return target.getEyePosition();
+    }
+
+    /** Best sword, else axe, else mace. Longest-lasting material wins, which ranks netherite above diamond. */
+    protected void holdWeapon(Minecraft client) {
+        if (SlotSelection.isOwned() || player.isUsingItem() || player.isHandsBusy()) return;
+        var inventory = player.getInventory();
+        int best = -1;
+        int bestScore = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            int score = stack.is(ItemTags.SWORDS) ? 20_000 + stack.getMaxDamage()
+                    : stack.is(ItemTags.AXES) ? 10_000 + stack.getMaxDamage() : stack.is(Items.MACE) ? 1 : -1;
+            if (score > bestScore) {
+                bestScore = score;
+                best = slot;
+            }
+        }
+        if (best >= 0 && best != inventory.getSelectedSlot()) inventory.setSelectedSlot(best);
+    }
+
+    /** Jumps on a wind charge to gain height for a mace smash. */
+    protected final boolean windLaunch(Minecraft client) {
+        if (itemUse.busy()) return true;
+        if (retreating() || !player.onGround() || player.isInWater() || player.tickCount < launchReady || !headroom()
+                || !itemUse.begin(client, stack -> stack.is(Items.WIND_CHARGE), new Rotation(player.getYRot(), 90), true)) {
+            return false;
+        }
+        launchReady = player.tickCount + LAUNCH_COOLDOWN;
+        return true;
+    }
+
+    protected final boolean canWindLaunch(Minecraft client) {
+        return BotInventory.hotbar(client, Items.WIND_CHARGE) && BotInventory.hotbar(client, Items.MACE) && headroom();
+    }
+
+    protected final boolean headroom() {
+        return BotInventory.openSky(Minecraft.getInstance());
+    }
+
+    @EventHandler
+    private void onFightAttack(AttackEvent event) {
+        fight.attacked();
+    }
+
+    /** Runs before the other input listeners, so crit jumps, sprint resets and dives still adjust the result. */
+    @EventHandler(priority = -100)
+    private void onInput(InputEvent event) {
+        var client = event.client();
+        Input input = event.input();
+        if (client.player != player || player == null || target == null && !regear.busy() && direction == Vec3.ZERO || !Gameplay.canAct(client)) return;
+        boolean hop = input.jump() || jump || itemUse.jumpNow() || extraJump(client);
+        boolean manual = input.forward() || input.backward() || input.left() || input.right() || input.shift();
+        if (manual || direction.lengthSqr() < 1.0e-6) {
+            event.input(new Input(input.forward(), input.backward(), input.left(), input.right(), hop,
+                    input.shift(), input.sprint()));
+            return;
+        }
+        boolean[] keys = BotNavigator.keys(direction.x, direction.z, player.getYRot());
+        event.input(new Input(keys[0], keys[1], keys[2], keys[3], hop, false, keys[0]));
+    }
+}

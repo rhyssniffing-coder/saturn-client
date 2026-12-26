@@ -37,7 +37,7 @@ public final class AmbienceModule extends Module {
     private long lastFrame;
 
     public AmbienceModule() {
-        super("Ambience", "Tints ambient world fog with the active Saturn Client accent color.", Category.RENDER);
+        super("Ambience", "Fills the distance with soft mist and drifting clouds in your theme colors.", Category.RENDER);
     }
 
     public boolean rendering() {

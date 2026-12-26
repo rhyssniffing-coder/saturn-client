@@ -21,7 +21,7 @@ public final class AutoEatModule extends Module {
     private int clickCooldown;
 
     public AutoEatModule() {
-        super("AutoEat", "Eats when you get hungry, then switches back to your item.", Category.PLAYER);
+        super("Auto Eat", "Eats when you get hungry, then switches back to your item.", Category.PLAYER);
     }
 
     @Override
@@ -113,7 +113,12 @@ public final class AutoEatModule extends Module {
         // needs a click count, which no key event will deliver here.
         client.options.keyUse.setDown(true);
         boolean holdingFood = edible(client.player.getOffhandItem()) || edible(client.player.getMainHandItem());
-        if (!client.player.isUsingItem() && holdingFood && clickCooldown-- <= 0) {
+        if (!holdingFood) {
+            // Ran out: let go of the key and give the slot back; the next tick looks for more food.
+            stop(client);
+            return;
+        }
+        if (!client.player.isUsingItem() && clickCooldown-- <= 0) {
             ((KeyMappingAccessor) client.options.keyUse).saturn$setPendingClicks(
                     ((KeyMappingAccessor) client.options.keyUse).saturn$getPendingClicks() + 1);
             clickCooldown = 6;

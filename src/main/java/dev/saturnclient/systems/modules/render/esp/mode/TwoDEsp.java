@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render.esp.mode;
 
+import java.util.HashSet;
 import dev.saturnclient.renderer.EspProjection;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Renderer2D;
@@ -39,9 +40,9 @@ public final class TwoDEsp extends EspMode {
 
     public TwoDEsp(EspModule module) {
         super(module, "2D");
-        rounding.visibleWhen(() -> "Rounded".equals(style.get()));
-        animated.visibleWhen(gradient::get);
-        healthText.visibleWhen(health::get);
+        rounding.visibleAlsoWhen(() -> "Rounded".equals(style.get()));
+        animated.visibleAlsoWhen(gradient::get);
+        healthText.visibleAlsoWhen(health::get);
     }
 
     @Override
@@ -55,6 +56,11 @@ public final class TwoDEsp extends EspMode {
         float delta = clock.nextDelta();
         if (animated.get()) {
             phase = (phase + delta * 0.45f) % 1f;
+        }
+        if (smoothHealth.size() > client.level.players().size()) {
+            var present = new HashSet<UUID>();
+            for (var player : client.level.players()) present.add(player.getUUID());
+            smoothHealth.keySet().retainAll(present);
         }
         var camera = client.gameRenderer.mainCamera();
         var matrix = camera.getViewRotationProjectionMatrix(new Matrix4f());

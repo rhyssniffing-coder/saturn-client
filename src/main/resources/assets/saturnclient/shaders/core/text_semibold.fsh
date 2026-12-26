@@ -20,7 +20,9 @@ void main() {
     vec2 screenTexSize = vec2(1.0) / max(fwidth(texCoord0), vec2(1e-6));
     float screenRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
     // Threshold moved outward: thicker strokes for a semibold weight.
-    float coverage = clamp(screenRange * (distance - 0.38) + 0.5, 0.0, 1.0);
+    // Small text gets less of it: beyond this limit the empty box around each letter would show.
+    float weight = min(0.12, 0.5 - 0.5 / screenRange);
+    float coverage = clamp(screenRange * (distance - 0.5 + weight) + 0.5, 0.0, 1.0);
     fragColor.a *= coverage;
     if (fragColor.a <= 0.0) discard;
 }

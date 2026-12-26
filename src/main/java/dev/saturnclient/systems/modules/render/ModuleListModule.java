@@ -2,14 +2,13 @@ package dev.saturnclient.systems.modules.render;
 
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.FrameClock;
-import dev.saturnclient.renderer.BlurRenderer;
 import dev.saturnclient.renderer.HudPopAnimation;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.renderer.ThemeColors;
-import dev.saturnclient.renderer.SdfPipeline;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.systems.hud.PlacedHudElement;
@@ -30,18 +29,16 @@ import java.util.Set;
 
 public final class ModuleListModule extends Module implements PlacedHudElement {
     private static final Set<String> HIDDEN_MODES = Set.of("Rotation", "Movefix mode");
-    private static final float FONT_SIZE = 11;
-    private static final float BOX_HEIGHT = 15;
-    private static final float GAP = 0;
+    private static final float FONT_SIZE = 11.5f;
+    private static final float MODE_SIZE = 9.5f;
+    private static final float BOX_HEIGHT = 17;
+    private static final float GAP = 2;
     private static final float ROW_HEIGHT = BOX_HEIGHT + GAP;
-    private static final float PADDING = 3;
-    private static final float RADIUS = 0;
-    private static final float BAR_WIDTH = 2;
-    private static final float BAR_SLICE = 3;
-    private static final float BORDER_WIDTH = 1;
+    private static final float PADDING = 6;
+    private static final float RADIUS = HudStyle.RADIUS;
+    private static final float BAR_WIDTH = 4;
+    private static final float LEAN = HudStyle.lean(BOX_HEIGHT);
     private static final float SLIDE_TIME = 0.16f;
-    private static final float RELEASE = 0.3f;
-    private static final float MAX_BRIDGE = 3;
     private static final Set<String> EMPTY_CHOICES = Set.of("off", "none", "disabled");
     private final BooleanSetting modes = addSetting(new BooleanSetting("Show mode", true));
     private final BooleanSetting background = addSetting(new BooleanSetting("Background", true));
@@ -54,7 +51,7 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
     private final Map<Object, Entry> entries = new IdentityHashMap<>();
 
     public ModuleListModule() {
-        super("ModuleList", "Lists enabled modules on the HUD.", Category.RENDER);
+        super("Module List", "Lists enabled modules on the HUD.", Category.RENDER);
     }
 
     @Override
@@ -106,18 +103,16 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
         pose.pushMatrix();
         float scale = placement.renderScale(client);
         pose.scale(scale);
-        try (var renderer = new Renderer2D(graphics, TextRenderer.Font.INTER_MEDIUM)) {
-            boolean left = placement.alignLeft();
+        try (var renderer = new Renderer2D(graphics, TextRenderer.Font.INTER)) {
             var rows = new ArrayList<Row>();
             float width = 0;
             float height = 0;
             for (var item : entries.entrySet()) {
-                String name = item.getKey() instanceof Module module ? module.name() : (String) item.getKey();
-                String suffix = item.getKey() instanceof Module module ? suffix(module, left) : "";
-                float nameWidth = renderer.text.measure(name, FONT_SIZE).width();
-                float suffixWidth = renderer.text.measure(suffix, FONT_SIZE).width();
-                float textWidth = nameWidth + suffixWidth;
-                float rowWidth = textWidth + PADDING * 2 + barWidth();
+                String name = HudStyle.caps(item.getKey() instanceof Module module ? module.name() : (String) item.getKey());
+                String suffix = item.getKey() instanceof Module module ? mode(module) : "";
+                float nameWidth = HudStyle.heavy(renderer, name).measure(name, FONT_SIZE).width() + PADDING * 2 + LEAN;
+                float suffixWidth = suffix.isEmpty() ? 0 : renderer.text.measure(suffix, MODE_SIZE).width() + PADDING * 2;
+                float rowWidth = nameWidth + suffixWidth + barWidth();
                 width = Math.max(width, rowWidth);
                 var spacing = item.getValue();
                 float spaceTarget = spacing.leaving ? 0 : 1;
@@ -131,116 +126,50 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
             rows.sort(placement.lowerHalf() ? order.reversed() : order);
             placement.updateAnchored(client, width, height, BOX_HEIGHT);
             pop.apply(renderer, placement.x(), placement.y(), width, height);
-            left = placement.alignLeft();
+            boolean left = placement.alignLeft();
             float originX = placement.x();
             float originY = placement.y();
-            float textOffsetX = PADDING + (left ? barWidth() : 0);
-            float textOffsetY = (BOX_HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2;
             float offset = 0;
-            var visibleRows = new ArrayList<VisibleRow>();
-            var releasedRows = new ArrayList<VisibleRow>();
-            for (var row : rows) {
-                float amount = row.entry().visibility.value();
-                float restingX = left ? originX : originX + width - row.width();
-                float slide = (1 - amount) * row.width();
-                float x = restingX + (left ? -slide : slide);
-                var entry = row.entry();
-                float targetY = originY + offset;
-                entry.y.reset(targetY);
-                entry.placed = true;
-                boolean occupies = entry.occupies();
-                float rowY = entry.y.value();
-                float top = rowY;
-                float bottom = rowY + BOX_HEIGHT;
-                float restingLeft = restingX;
-                float restingRight = restingX + row.width();
-                float rowLeft = x;
-                float rowRight = rowLeft + restingRight - restingLeft;
-                var visible = new VisibleRow(row, rowLeft, top, rowRight, bottom, restingLeft, restingRight, Math.clamp(amount, 0, 1));
-                if (occupies) visibleRows.add(visible);
-                else releasedRows.add(visible);
-                offset += ROW_HEIGHT * entry.space();
-            }
-            int count = visibleRows.size();
-            int total = count + releasedRows.size();
-            int touched = placement.touchedEdges();
-            float outerLeft = Float.MAX_VALUE;
-            float outerRight = -Float.MAX_VALUE;
-            for (var visible : visibleRows) {
-                outerLeft = Math.min(outerLeft, visible.restingLeft());
-                outerRight = Math.max(outerRight, visible.restingRight());
-            }
-            var slots = new ArrayList<RowShapes.Slot>();
-            for (var visible : visibleRows) {
-                slots.add(new RowShapes.Slot(visible.top(), visible.bottom(), visible.shownLeft(), visible.shownRight(),
-                        Math.clamp((visible.amount() - RELEASE) / (1 - RELEASE), 0, 1),
-                        (touched & BlurRenderer.LEFT) != 0 && Math.abs(visible.restingLeft() - outerLeft) < 0.5f,
-                        (touched & BlurRenderer.RIGHT) != 0 && Math.abs(visible.restingRight() - outerRight) < 0.5f));
-            }
-            boolean atTop = (touched & BlurRenderer.TOP) != 0;
-            boolean atBottom = (touched & BlurRenderer.BOTTOM) != 0;
-            float screenTop = atTop ? originY : Float.NaN;
-            float screenBottom = atBottom ? originY + height : Float.NaN;
-            float radius = SdfPipeline.corner(RADIUS);
-            var corners = new float[total][];
-            var fillets = new float[total][];
-            var vertical = new int[total];
-            for (int i = 0; i < total; i++) {
-                corners[i] = new float[] {radius, radius, radius, radius};
-                fillets[i] = new float[4];
-            }
-            for (int i = 0; i < count; i++) {
-                var visible = visibleRows.get(i);
-                var slot = slots.get(i);
-                float[] shape = RowShapes.corners(slots, i, radius, screenTop, screenBottom);
-                for (int corner = 0; corner < 4; corner++) {
-                    boolean docked = corner == 0 || corner == 3 ? slot.dockLeft() : slot.dockRight();
-                    corners[i][corner] = Math.max(shape[corner], 0);
-                    fillets[i][corner] = Math.max(-shape[corner], 0);
-                    if (docked && shape[corner] < 0) vertical[i] |= 1 << corner;
-                }
-            }
-            for (var released : releasedRows) {
-                visibleRows.add(released);
-            }
-            int primary = SaturnStyle.accent();
-            int secondary = SaturnStyle.secondary();
+            int primary = background.get() ? SaturnStyle.accent() : HudStyle.accent();
+            int secondary = background.get() ? SaturnStyle.secondary() : HudStyle.secondary();
+            int ink = HudStyle.on(SaturnStyle.mix(primary, secondary, 0.5f));
             float phase = ThemeColors.wavePhase();
-            float seam = 1f / Math.max(Math.abs(pose.m11()) * client.getWindow().getGuiScale(), 0.0001f);
-            var drawOrder = new ArrayList<Integer>(total);
-            for (int i = count; i < total; i++) drawOrder.add(i);
-            for (int i = 0; i < count; i++) if (visibleRows.get(i).amount() < 0.999f) drawOrder.add(i);
-            for (int i = 0; i < count; i++) if (visibleRows.get(i).amount() >= 0.999f) drawOrder.add(i);
-            for (int i : drawOrder) {
-                var visible = visibleRows.get(i);
-                float overlap = i > 0 && i < count ? overlap(visibleRows.get(i - 1), visible, seam) : 0;
-                var row = visible.row();
-                float clipLeft = left ? visible.restingLeft() : visible.restingLeft() - radius;
-                float clipRight = left ? visible.restingRight() + radius : visible.restingRight();
-                try (var fade = renderer.pushOpacity(FrameClock.smoothStep(Math.clamp(visible.amount() * 1.6f, 0, 1)))) {
-                    if (background.get()) {
-                        renderer.blur.frostedGlassShape(renderer, visible.shownLeft(), visible.top() - overlap,
-                                visible.shownRight() - visible.shownLeft(), visible.bottom() - visible.top() + overlap,
-                                ThemeColors.hudPanel(), corners[i], fillets[i], vertical[i]);
+            for (var row : rows) {
+                float amount = Math.clamp(row.entry().visibility.value(), 0, 1);
+                float slide = (1 - amount) * row.width();
+                float x = left ? originX - slide : originX + width - row.width() + slide;
+                float rowY = originY + offset;
+                offset += ROW_HEIGHT * row.entry().space();
+                int color = ThemeColors.wave(primary, secondary, rowY - originY, phase);
+                float clipLeft = originX - 1;
+                try (var clip = amount < 1 ? renderer.clips.push(clipLeft, rowY, width + 3, ROW_HEIGHT) : null;
+                     var fade = renderer.pushOpacity(FrameClock.smoothStep(Math.clamp(amount * 1.6f, 0, 1)))) {
+                    // The name block sits at the screen edge, the mode hangs off its inner side.
+                    float nameX = left ? x + barWidth() : x + row.suffixWidth();
+                    float suffixX = left ? nameX + row.nameWidth() - LEAN : x;
+                    boolean blocks = background.get();
+                    if (blocks) {
+                        if (row.suffixWidth() > 0) {
+                            HudStyle.solid(renderer, suffixX, rowY, row.suffixWidth() + LEAN, BOX_HEIGHT, HudStyle.dark());
+                        }
+                        HudStyle.solid(renderer, nameX, rowY, row.nameWidth(), BOX_HEIGHT, color);
                     }
-                }
-                try (var clip = visible.amount() < 1 ? renderer.clips.push(clipLeft, visible.top() - radius,
-                        clipRight - clipLeft, BOX_HEIGHT + radius * 2) : null;
-                     var fade = renderer.pushOpacity(FrameClock.smoothStep(Math.clamp(visible.amount() * 1.6f, 0, 1)))) {
                     if (accentBar.get()) {
-                        float barX = left ? visible.left() : visible.left() + row.width() - BAR_WIDTH;
-                        waveLine(renderer, barX, visible.top() - overlap, BAR_WIDTH, visible.bottom(), originY, primary, secondary, phase);
+                        HudStyle.slab(renderer, left ? x : x + row.width() - BAR_WIDTH - LEAN, rowY, BAR_WIDTH + LEAN - 1, BOX_HEIGHT,
+                                blocks ? ink : color);
                     }
-                    float textY = visible.top() + textOffsetY;
-                    float textX = visible.left() + textOffsetX;
-                    float nameX = left ? textX + row.suffixWidth() : textX;
-                    float suffixX = left ? textX : textX + row.nameWidth();
-                    renderer.text.drawColored(row.name(), nameX, textY, FONT_SIZE,
-                            (glyphX, glyphY) -> ThemeColors.wave(primary, secondary, glyphY - originY, phase));
-                    renderer.text.draw(row.suffix(), suffixX, textY, FONT_SIZE, SaturnStyle.muted());
+                    if (border.get()) {
+                        renderer.fill(x, rowY + BOX_HEIGHT - 1, row.width() - LEAN, 1, blocks ? ink : color, false);
+                    }
+                    var heavy = HudStyle.heavy(renderer, row.name());
+                    heavy.draw(row.name(), nameX + PADDING + LEAN / 2, heavy.topInBox(rowY, BOX_HEIGHT, FONT_SIZE), FONT_SIZE,
+                            blocks ? ink : color, !blocks);
+                    if (row.suffixWidth() > 0) {
+                        renderer.text.draw(row.suffix(), suffixX + PADDING + LEAN / 2, renderer.text.topInBox(rowY, BOX_HEIGHT, MODE_SIZE),
+                                MODE_SIZE, SaturnStyle.text(), !blocks);
+                    }
                 }
             }
-            if (border.get()) drawBorder(renderer, visibleRows.subList(0, count), originY, primary, secondary, phase);
         } finally {
             pose.popMatrix();
         }
@@ -248,63 +177,6 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
 
     private float barWidth() {
         return accentBar.get() ? BAR_WIDTH : 0;
-    }
-
-    private static void drawBorder(Renderer2D renderer, List<VisibleRow> rows, float originY,
-                                   int primary, int secondary, float phase) {
-        var present = new ArrayList<VisibleRow>();
-        for (var row : rows) if (row.present()) present.add(row);
-        present.sort(Comparator.comparingDouble(VisibleRow::top));
-        for (int i = 0; i < present.size(); i++) {
-            var row = present.get(i);
-            float rowLeft = row.shownLeft();
-            float rowRight = row.shownRight();
-            waveLine(renderer, rowLeft, row.top(), BORDER_WIDTH, row.bottom(), originY, primary, secondary, phase);
-            waveLine(renderer, rowRight - BORDER_WIDTH, row.top(), BORDER_WIDTH, row.bottom(), originY, primary, secondary, phase);
-            var above = i > 0 ? present.get(i - 1) : null;
-            var below = i + 1 < present.size() ? present.get(i + 1) : null;
-            edge(renderer, row, above, row.top(), originY, primary, secondary, phase);
-            edge(renderer, row, below, row.bottom() - BORDER_WIDTH, originY, primary, secondary, phase);
-        }
-    }
-
-    private static void edge(Renderer2D renderer, VisibleRow row, VisibleRow neighbor, float y, float originY,
-                             int primary, int secondary, float phase) {
-        float rowLeft = row.shownLeft();
-        float rowRight = row.shownRight();
-        int color = ThemeColors.wave(primary, secondary, y + BORDER_WIDTH / 2 - originY, phase);
-        boolean touching = neighbor != null && Math.abs(neighbor.top() - row.bottom()) < 0.5f
-                || neighbor != null && Math.abs(row.top() - neighbor.bottom()) < 0.5f;
-        if (!touching) {
-            renderer.fill(rowLeft, y, rowRight - rowLeft, BORDER_WIDTH, color);
-            return;
-        }
-        float otherLeft = neighbor.shownLeft();
-        float otherRight = neighbor.shownRight();
-        if (otherLeft > rowLeft) {
-            float end = Math.min(otherLeft + BORDER_WIDTH, rowRight);
-            renderer.fill(rowLeft, y, end - rowLeft, BORDER_WIDTH, color);
-        }
-        if (otherRight < rowRight) {
-            float start = Math.max(otherRight - BORDER_WIDTH, rowLeft);
-            renderer.fill(start, y, rowRight - start, BORDER_WIDTH, color);
-        }
-    }
-
-    private static void waveLine(Renderer2D renderer, float x, float top, float width, float bottom, float originY,
-                                 int primary, int secondary, float phase) {
-        for (float y = top; y < bottom; y += BAR_SLICE) {
-            float sliceBottom = Math.min(y + BAR_SLICE, bottom);
-            int topColor = ThemeColors.wave(primary, secondary, y - originY, phase);
-            int bottomColor = ThemeColors.wave(primary, secondary, sliceBottom - originY, phase);
-            renderer.gradient(x, y, width, sliceBottom - y, topColor, bottomColor, bottomColor, topColor);
-        }
-    }
-
-    private static float overlap(VisibleRow upper, VisibleRow lower, float seam) {
-        if (!upper.present() || !lower.present()) return 0;
-        float gap = lower.top() - upper.bottom();
-        return gap > -0.5f && gap < MAX_BRIDGE ? Math.max(gap, 0) + seam : 0;
     }
 
     private static void linear(SpringAnimation animation, float target, float rate, float delta) {
@@ -328,12 +200,6 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
 
     private static boolean shown(Object key, boolean preview) {
         return key instanceof Module module ? module.isEnabled() : preview;
-    }
-
-    private String suffix(Module module, boolean left) {
-        String mode = mode(module);
-        if (mode.isEmpty()) return "";
-        return left ? mode + " " : " " + mode;
     }
 
     private String mode(Module module) {
@@ -379,35 +245,14 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
 
     private static final class Entry {
         private final SpringAnimation visibility = new SpringAnimation();
-        private final SpringAnimation y = new SpringAnimation();
         private final SpringAnimation space = new SpringAnimation();
-        private boolean placed;
         private boolean leaving;
 
         float space() {
             return Math.clamp(space.value(), 0, 1);
         }
-
-        boolean occupies() {
-            return !leaving || visibility.value() > RELEASE;
-        }
     }
 
     private record Row(String name, String suffix, float nameWidth, float suffixWidth, float width, Entry entry) {
-    }
-
-    private record VisibleRow(Row row, float left, float top, float right, float bottom,
-                              float restingLeft, float restingRight, float amount) {
-        float shownLeft() {
-            return Math.max(left, restingLeft);
-        }
-
-        float shownRight() {
-            return Math.min(right, restingRight);
-        }
-
-        boolean present() {
-            return shownRight() - shownLeft() >= 0.5f;
-        }
     }
 }

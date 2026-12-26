@@ -12,7 +12,7 @@ import net.minecraft.client.Minecraft;
 /** Rich presence via Discord's IPC: server, module count, and elapsed time. */
 public final class DiscordRpcModule extends Module {
     private final StringSetting applicationId = addSetting(new StringSetting("Application ID", ""));
-    private final BooleanSetting showServer = addSetting(new BooleanSetting("Show server", true));
+    private final BooleanSetting showServer = addSetting(new BooleanSetting("Show server", false));
     private final BooleanSetting showModules = addSetting(new BooleanSetting("Show module count", true));
     private final BooleanSetting showElapsed = addSetting(new BooleanSetting("Show elapsed time", true));
 
@@ -20,7 +20,7 @@ public final class DiscordRpcModule extends Module {
     private boolean inGame;
 
     public DiscordRpcModule() {
-        super("DiscordRPC", "Shows Saturn Client presence in Discord. Requires an Application ID from discord.com/developers.", Category.CLIENT);
+        super("Discord RPC", "Shows Saturn Client on your Discord profile. Needs an Application ID from discord.com/developers.", Category.CLIENT);
     }
 
     @Override

@@ -37,6 +37,9 @@ public final class RotationSettings {
         register.accept(silent);
         register.accept(humanize);
         register.accept(jitter);
+        // Humanize has its own movement curve, so these two only apply one at a time.
+        rotationMode.visibleAlsoWhen(() -> !humanize.get());
+        jitter.visibleAlsoWhen(humanize::get);
         correction = new MoveFixSettings(register, silent::get);
     }
 

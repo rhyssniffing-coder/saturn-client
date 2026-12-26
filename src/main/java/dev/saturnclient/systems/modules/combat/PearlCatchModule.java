@@ -37,7 +37,7 @@ public final class PearlCatchModule extends Module {
     private long lastFinishMs;
 
     public PearlCatchModule() {
-        super("PearlCatch", "Combines ender pearls and wind charges for controlled movement catches.", Category.COMBAT);
+        super("Pearl Catch", "Throws an ender pearl, then a wind charge that catches it.", Category.COMBAT);
     }
 
     @Override

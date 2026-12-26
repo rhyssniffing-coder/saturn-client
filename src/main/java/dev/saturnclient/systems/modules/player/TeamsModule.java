@@ -1,5 +1,9 @@
 package dev.saturnclient.systems.modules.player;
 
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.Style;
+import net.minecraft.ChatFormatting;
+import java.util.Optional;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -9,12 +13,14 @@ import net.minecraft.world.scores.PlayerTeam;
 
 /** Team detection used to spare teammates: name color, [tag] suffix, or scoreboard team. */
 public final class TeamsModule extends Module {
+    private static final int NO_COLOR = -1;
+
     private final BooleanSetting colorCheck = addSetting(new BooleanSetting("Color check", true));
     private final BooleanSetting nameCheck = addSetting(new BooleanSetting("Name tag check", false));
     private final BooleanSetting scoreboardCheck = addSetting(new BooleanSetting("Scoreboard check", true));
 
     public TeamsModule() {
-        super("Teams", "Detects teammates by name color, tag, or scoreboard team.", Category.PLAYER);
+        super("Teams", "Spots teammates by name color, tag or scoreboard team, so combat modules leave them alone.", Category.COMBAT);
     }
 
     /**
@@ -33,11 +39,8 @@ public final class TeamsModule extends Module {
         }
         Player self = MinecraftHolder.client().player;
         if (colorCheck.get()) {
-            String playerName = player.getDisplayName().getString();
-            String selfName = self.getDisplayName().getString();
-            if (playerName.length() > 1 && selfName.length() > 1
-                    && playerName.startsWith("\u00a7") && selfName.startsWith("\u00a7")
-                    && playerName.charAt(1) == selfName.charAt(1)) {
+            int color = nameColor(player);
+            if (color != NO_COLOR && color == nameColor(self)) {
                 return true;
             }
         }
@@ -55,6 +58,33 @@ public final class TeamsModule extends Module {
             return playerTeam != null && playerTeam.equals(selfTeam);
         }
         return false;
+    }
+
+    /**
+    * Color the player's own name is drawn in, from text styles or old section-sign codes. White and
+    * gray are what servers without teams use for everybody, so they never count as a team color.
+    */
+    private static int nameColor(Player player) {
+        String name = player.getScoreboardName();
+        int[] found = {NO_COLOR};
+        int[] legacy = {NO_COLOR};
+        player.getDisplayName().visit((style, text) -> {
+            int color = style.getColor() == null ? legacy[0] : style.getColor().getValue();
+            int start = text.indexOf(name);
+            int end = start < 0 ? text.length() : start;
+            for (int i = 0; i + 1 < end; i++) {
+                if (text.charAt(i) != '\u00a7') continue;
+                var format = ChatFormatting.getByCode(text.charAt(i + 1));
+                var parsed = format == null ? null : TextColor.fromLegacyFormat(format);
+                if (parsed != null) color = legacy[0] = parsed.getValue();
+                else if (format == ChatFormatting.RESET) color = legacy[0] = NO_COLOR;
+            }
+            if (start < 0) return Optional.empty();
+            found[0] = color;
+            return Optional.of(true);
+        }, Style.EMPTY);
+        int color = found[0];
+        return color == 0xFFFFFF || color == 0xAAAAAA || color == 0x555555 ? NO_COLOR : color;
     }
 
     private static final class MinecraftHolder {

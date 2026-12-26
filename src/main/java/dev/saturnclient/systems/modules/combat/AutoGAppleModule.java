@@ -37,6 +37,9 @@ public final class AutoGAppleModule extends Module {
     private final PercentSetting emergencyBelow = addSetting(new PercentSetting("Emergency Below", 25));
 
     private boolean eating;
+    /** Set after an apple when "Eat Until" asks for more than one. */
+    private boolean continuing;
+    private boolean useWasDown;
     private InteractionHand hand = InteractionHand.MAIN_HAND;
     private int originalSlot = -1;
     private int selectedSlot = -1;
@@ -48,6 +51,7 @@ public final class AutoGAppleModule extends Module {
     @Override
     protected void onDisable() {
         stopEating(Minecraft.getInstance());
+        continuing = false;
     }
 
     @Override
@@ -63,17 +67,23 @@ public final class AutoGAppleModule extends Module {
         if (eating) {
             if (!player.isUsingItem()) {
                 finish(client);
+                continuing = !eatUntil.get().equals("Eat One");
                 return;
             }
             if (healthPercent(player) >= stopHealth()) {
                 client.gameMode.releaseUsingItem(player);
                 player.stopUsingItem();
                 finish(client);
+                continuing = false;
+                return;
             }
+            // Vanilla lets go of the apple as soon as the use key is up.
+            client.options.keyUse.setDown(true);
             return;
         }
 
-        if (player.isUsingItem() || healthPercent(player) > eatBelow.get()) return;
+        if (continuing && healthPercent(player) >= stopHealth()) continuing = false;
+        if (player.isUsingItem() || !continuing && healthPercent(player) > eatBelow.get()) return;
         if (respectAbsorption.get() && healthPercent(player) >= emergencyBelow.get()
                 && player.getAbsorptionAmount() >= 4.0f) return;
         if (whenPlayerAway.get() && nearestPlayerDistance(client, player) <= distanceThreshold.get()) return;
@@ -82,7 +92,7 @@ public final class AutoGAppleModule extends Module {
                 || eatEnchanted.get() && player.getOffhandItem().is(Items.ENCHANTED_GOLDEN_APPLE)) {
             hand = InteractionHand.OFF_HAND;
             originalSlot = selectedSlot = -1;
-            if (startEating(client, player)) eating = true;
+            eating = startEating(client, player);
             return;
         }
 
@@ -108,10 +118,14 @@ public final class AutoGAppleModule extends Module {
     }
 
     private boolean startEating(Minecraft client, LocalPlayer player) {
-        return client.gameMode.useItem(player, hand) instanceof InteractionResult.Success;
+        if (!(client.gameMode.useItem(player, hand) instanceof InteractionResult.Success)) return false;
+        useWasDown = client.options.keyUse.isDown();
+        client.options.keyUse.setDown(true);
+        return true;
     }
 
     private void finish(Minecraft client) {
+        if (eating) client.options.keyUse.setDown(useWasDown);
         if (hand == InteractionHand.MAIN_HAND) {
             boolean restore = client.player != null
                     && SlotSelection.owns(this, client.player.getInventory())
@@ -146,7 +160,7 @@ public final class AutoGAppleModule extends Module {
     private double stopHealth() {
         return switch (eatUntil.get()) {
             case "Full Health" -> 100.0;
-            case "Eat One" -> Math.min(100.0, eatBelow.get() + 1.0);
+            case "Eat One" -> Double.MAX_VALUE;
             default -> Math.max(eatBelow.get(), eatThreshold.get());
         };
     }

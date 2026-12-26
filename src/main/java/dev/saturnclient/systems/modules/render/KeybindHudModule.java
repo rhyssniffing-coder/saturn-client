@@ -1,15 +1,13 @@
 package dev.saturnclient.systems.modules.render;
 
 import dev.saturnclient.SaturnClient;
-import dev.saturnclient.renderer.AccentWave;
-import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
-import dev.saturnclient.renderer.TextRenderer;
-import dev.saturnclient.renderer.ThemeColors;
+import net.minecraft.util.ARGB;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -22,22 +20,20 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Map;
 
 public final class KeybindHudModule extends Module implements PlacedHudElement {
-    private static final float MIN_WIDTH = 150;
-    private static final float MAX_WIDTH = 280;
-    private static final float HEADER_HEIGHT = 28;
-    private static final float ROW_HEIGHT = 22;
-    private static final float PADDING = 7;
-    private static final float ICON_SIZE = 18;
-    private static final float ICON_GAP = 7;
-    private static final float FONT_SIZE = 13;
-    private static final float BIND_GAP = 14;
-    private static final float MAX_BIND_WIDTH = 90;
-    private static final float TITLE_SIZE = 15;
-    private static final float RADIUS = 10;
+    private static final float ROW_HEIGHT = 21;
+    private static final float BOX_HEIGHT = 18;
+    private static final float LEAN = HudStyle.lean(BOX_HEIGHT);
+    private static final float KEY_MIN = 20;
+    private static final float KEY_PADDING = 5;
+    private static final float KEY_SIZE = 12;
+    private static final float MAX_BIND_WIDTH = 72;
+    private static final float NAME_PADDING = 7;
+    private static final float FONT_SIZE = 11.5f;
+    private static final String EMPTY = "NO  KEYBINDS  SET";
+    private static final float RADIUS = HudStyle.RADIUS;
     private final HudPlacement placement = new HudPlacement(1, 0.6f, false).withCenterSnap();
     private final SpringAnimation visibility = new SpringAnimation();
     private final SpringAnimation widthMotion = new SpringAnimation();
@@ -45,7 +41,7 @@ public final class KeybindHudModule extends Module implements PlacedHudElement {
     private final Map<Module, BindAnimation> animations = new HashMap<>();
 
     public KeybindHudModule() {
-        super("KeybindHud", "Lists active module keybinds on the HUD.", Category.RENDER);
+        super("Keybind HUD", "Lists the keybinds of active modules on the HUD.", Category.RENDER);
     }
 
     @Override
@@ -67,7 +63,7 @@ public final class KeybindHudModule extends Module implements PlacedHudElement {
             if (!isEnabled() || module instanceof ClickGuiModule || module.bind().get() == -1) continue;
             bound.add(module);
             var animation = animations.computeIfAbsent(module, ignored -> new BindAnimation());
-            animation.bind = module.bind().displayValue().toUpperCase(Locale.ROOT);
+            animation.bind = HudStyle.caps(module.bind().displayValue());
         }
         boolean showing = isEnabled() && (chat || !bound.isEmpty());
         for (var entry : animations.entrySet()) {
@@ -89,70 +85,63 @@ public final class KeybindHudModule extends Module implements PlacedHudElement {
         }
         var rows = new ArrayList<>(animations.entrySet());
         rows.sort(Comparator.comparing(entry -> entry.getKey().name(), String.CASE_INSENSITIVE_ORDER));
-        float height = HEADER_HEIGHT;
+        float height = 0;
         for (var row : rows) height += ROW_HEIGHT * row.getValue().size.value();
+        height = Math.max(BOX_HEIGHT, height - (ROW_HEIGHT - BOX_HEIGHT));
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.scale(placement.renderScale(client));
         try (var renderer = new Renderer2D(graphics)) {
-            var title = renderer.text.withFont(TextRenderer.Font.INTER_MEDIUM);
-            float targetWidth = PADDING * 2 + ICON_SIZE + ICON_GAP + title.measure("Keybinds", TITLE_SIZE).width();
+            float keys = KEY_MIN;
+            float names = 0;
             for (var row : rows) {
-                var animation = row.getValue();
-                float bindWidth = Math.min(MAX_BIND_WIDTH, renderer.text.measure(animation.bind, FONT_SIZE).width());
-                targetWidth = Math.max(targetWidth, PADDING * 2 + renderer.text.measure(row.getKey().name(), FONT_SIZE).width()
-                        + BIND_GAP + bindWidth);
+                keys = Math.max(keys, Math.min(MAX_BIND_WIDTH, keyWidth(renderer, row.getValue().bind)));
+                names = Math.max(names, renderer.text.measure(row.getKey().name(), FONT_SIZE).width() + NAME_PADDING * 2);
             }
-            targetWidth = Math.clamp(targetWidth, MIN_WIDTH, MAX_WIDTH);
+            float targetWidth = rows.isEmpty() ? HudStyle.emptyWidth(renderer, EMPTY, BOX_HEIGHT) : keys + names + LEAN * 2;
             if (widthMotion.value() == 0) widthMotion.reset(targetWidth);
             float width = widthMotion.update(targetWidth, 26, 1, delta);
-            placement.updateAnchored(client, width, height, HEADER_HEIGHT);
+            placement.updateAnchored(client, width, height, BOX_HEIGHT);
             float x = placement.x();
             float y = placement.y();
             renderer.opacity(reveal);
             HudPopAnimation.pop(pose, reveal, x, y, width, height, placement.touchedEdges());
-            int edges = placement.touchedEdges();
-            renderer.blur.frostedGlassWithHeader(renderer, Glass.HUD, x, y, width, height, RADIUS, ThemeColors.hudPanel(), HEADER_HEIGHT, SaturnStyle.panelHeader(),
-                    edges);
-            try (var panelClip = renderer.clips.push(x, y, width, height)) {
-                SaturnStyle.orbit(renderer, x + PADDING + ICON_SIZE / 2,
-                        y + (HEADER_HEIGHT - ICON_SIZE) / 2 + ICON_SIZE / 2, ICON_SIZE * 0.28f);
-                renderer.textures.icon(SaturnClient.id("icons/hud/keybind.png"), x + PADDING,
-                        y + (HEADER_HEIGHT - ICON_SIZE) / 2, ICON_SIZE, AccentWave.text());
-                title.draw("Keybinds", x + PADDING + ICON_SIZE + ICON_GAP,
-                        y + (HEADER_HEIGHT - title.lineHeight(TITLE_SIZE)) / 2, TITLE_SIZE, SaturnStyle.text());
-                float rowY = y + HEADER_HEIGHT;
-                for (var entry : rows) {
-                    var module = entry.getKey();
-                    var animation = entry.getValue();
-                    float amount = animation.size.value();
-                    float rowHeight = ROW_HEIGHT * amount;
-                    float opacity = FrameClock.smoothStep(Math.clamp((amount - 0.2f) / 0.8f, 0, 1));
-                    float contentY = rowY + (1 - opacity) * 3;
-                    try (var rowOpacity = renderer.pushOpacity(opacity);
-                         var clip = renderer.clips.push(x, rowY, width, rowHeight)) {
-                        float bindSize = FONT_SIZE * Math.min(1,
-                                MAX_BIND_WIDTH / Math.max(1, renderer.text.measure(animation.bind, FONT_SIZE).width()));
-                        float bindWidth = renderer.text.measure(animation.bind, bindSize).width();
-                        float nameWidth = width - PADDING * 2 - BIND_GAP - bindWidth;
-                        float targetSize = FONT_SIZE * Math.min(1,
-                                nameWidth / Math.max(1, renderer.text.measure(module.name(), FONT_SIZE).width()));
-                        float nameSize = animation.textSize.update(targetSize, 20, 1, delta);
-                        float nameX = x + PADDING;
-                        try (var nameClip = renderer.clips.push(nameX, rowY, nameWidth, rowHeight)) {
-                            renderer.text.centeredColoredInBox(module.name(), nameX, contentY,
-                                    renderer.text.measure(module.name(), nameSize).width(), ROW_HEIGHT, nameSize,
-                                    AccentWave.text(SaturnStyle.text(), animation.enabled.value()));
-                        }
-                        renderer.text.centeredInBox(animation.bind, x + width - PADDING - bindWidth,
-                                contentY, bindWidth, ROW_HEIGHT, bindSize, SaturnStyle.muted());
-                    }
-                    rowY += rowHeight;
+            if (rows.isEmpty()) HudStyle.empty(renderer, EMPTY, x, y, BOX_HEIGHT);
+            // The key leads on a big block; the name hangs off it. Lit blocks are modules that are on.
+            boolean left = placement.alignLeft();
+            float rowY = y;
+            for (var entry : rows) {
+                var module = entry.getKey();
+                var animation = entry.getValue();
+                float amount = animation.size.value();
+                float opacity = FrameClock.smoothStep(Math.clamp((amount - 0.2f) / 0.8f, 0, 1));
+                try (var rowOpacity = renderer.pushOpacity(opacity)) {
+                    float lit = Math.clamp(animation.enabled.value(), 0, 1);
+                    float nameBlock = renderer.text.measure(module.name(), FONT_SIZE).width() + NAME_PADDING * 2 + LEAN;
+                    float keyBlock = keys + LEAN;
+                    float keyX = left ? x : x + width - keyBlock;
+                    float nameX = left ? keyX + keyBlock - LEAN + 2 : keyX - nameBlock + LEAN - 2;
+                    HudStyle.solid(renderer, nameX, rowY, nameBlock, BOX_HEIGHT, HudStyle.dark());
+                    int accent = SaturnStyle.accent();
+                    int key = ARGB.srgbLerp(lit, SaturnStyle.mix(HudStyle.base(), 0xFFFFFFFF, 0.16f), accent);
+                    HudStyle.solid(renderer, keyX, rowY, keyBlock, BOX_HEIGHT, key);
+                    var heavy = HudStyle.heavy(renderer, animation.bind);
+                    float bindSize = KEY_SIZE * Math.min(1, (MAX_BIND_WIDTH - KEY_PADDING * 2)
+                            / Math.max(1, heavy.measure(animation.bind, KEY_SIZE).width()));
+                    heavy.centeredInBox(animation.bind, keyX, rowY, keyBlock, BOX_HEIGHT, bindSize,
+                            ARGB.srgbLerp(lit, SaturnStyle.muted(), HudStyle.on(accent)));
+                    renderer.text.draw(module.name(), nameX + NAME_PADDING + LEAN / 2, renderer.text.topInBox(rowY, BOX_HEIGHT, FONT_SIZE),
+                            FONT_SIZE, ARGB.srgbLerp(lit, SaturnStyle.muted(), SaturnStyle.text()));
                 }
+                rowY += ROW_HEIGHT * amount;
             }
         } finally {
             pose.popMatrix();
         }
+    }
+
+    private static float keyWidth(Renderer2D renderer, String bind) {
+        return HudStyle.heavy(renderer, bind).measure(bind, KEY_SIZE).width() + KEY_PADDING * 2;
     }
 
     @Override
@@ -186,7 +175,6 @@ public final class KeybindHudModule extends Module implements PlacedHudElement {
     private static final class BindAnimation {
         private final SpringAnimation size = new SpringAnimation();
         private final SpringAnimation enabled = new SpringAnimation();
-        private final SpringAnimation textSize = new SpringAnimation(FONT_SIZE);
         private String bind = "";
     }
 }

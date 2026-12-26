@@ -25,7 +25,7 @@ public final class FakePlayerModule extends Module {
     private ClientLevel level;
 
     public FakePlayerModule() {
-        super("FakePlayer", "Spawns a local clone for testing combat, rotations, and visuals.", Category.RENDER);
+        super("Fake Player", "Spawns a copy of you that only you can see, for testing combat and visuals.", Category.PLAYER);
     }
 
     @Override

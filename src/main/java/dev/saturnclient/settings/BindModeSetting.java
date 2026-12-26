@@ -11,6 +11,11 @@ public class BindModeSetting extends Setting<BindModeSetting.Mode> implements Ch
         super("Mode", Mode.TOGGLE);
     }
 
+    @Override
+    public String label() {
+        return "Bind mode";
+    }
+
     public void select(Mode mode) {
         set(mode);
     }

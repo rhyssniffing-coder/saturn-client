@@ -36,7 +36,7 @@ public final class BurstClickerModule extends Module {
     private long nextClick = Long.MAX_VALUE;
 
     public BurstClickerModule() {
-        super("Burst Clicker", "Beta burst click timing with bounded local gaps and normal attack actions; no bypass claimed.", Category.COMBAT);
+        super("Burst Clicker", "Hits in short bursts with a rest between them. Use Clicker for a steady pace.", Category.COMBAT);
     }
 
     @Override

@@ -33,14 +33,14 @@ public final class EspModule extends Module {
     private final BooleanSetting self = addSetting(new BooleanSetting("Show self", false));
     private final BooleanSetting invisible = addSetting(new BooleanSetting("Invisible players", true));
     private final BooleanSetting friendColors = addSetting(new BooleanSetting("Friend colors", true));
-    private final BooleanSetting enemyColors = addSetting(new BooleanSetting("Enemy colors", true));
+    private final BooleanSetting enemyColors = addSetting(new BooleanSetting("Enemy colors", false));
     private final TwoDEsp twoDimensional = new TwoDEsp(this);
     private final GlowEsp glow = new GlowEsp(this);
     private final BoxEsp box = new BoxEsp(this);
     private EspMode active;
 
     public EspModule() {
-        super("ESP", "Highlights players and entities through walls with configurable styles.", Category.RENDER);
+        super("ESP", "Highlights players through walls as 2D boxes, a glow outline or 3D boxes.", Category.RENDER);
         for (var setting : twoDimensional.settings()) {
             addSetting(setting);
         }

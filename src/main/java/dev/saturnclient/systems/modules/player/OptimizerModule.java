@@ -45,7 +45,7 @@ public final class OptimizerModule extends Module {
     private int confirmDeadline = -1;
 
     public OptimizerModule() {
-        super("Optimizer", "Cut network, interpolation, crystal, anchor and eating delay without changing what the server sees.",
+        super("Optimizer", "Cuts delays in the network, player movement, crystals, anchors and eating.",
                 Category.PLAYER);
     }
 

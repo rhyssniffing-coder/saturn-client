@@ -2,6 +2,7 @@ package dev.saturnclient.gui.screens;
 
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
+import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.audio.SaturnSounds;
 import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.systems.hud.HudElement;
@@ -23,6 +24,7 @@ public final class HudChatOverlay extends Screen {
     private final ModuleManager manager;
     private final IntSupplier accent;
     private HudElement dragging;
+    private HudElement hovered;
 
     public HudChatOverlay(ModuleManager manager, IntSupplier accent) {
         super(Component.literal("HUD"));
@@ -44,6 +46,8 @@ public final class HudChatOverlay extends Screen {
         try (var renderer = new Renderer2D(graphics)) {
             HudElement selected = dragging != null ? dragging : topAt(mouseX, mouseY);
             if (selected != null) outline(renderer, selected, scale);
+            if (selected != null && selected != hovered) UiSounds.play(SaturnSounds.HOVER);
+            hovered = selected;
         } finally {
             graphics.pose().popMatrix();
         }
@@ -79,15 +83,30 @@ public final class HudChatOverlay extends Screen {
         float top = bounds.y() / scale;
         float right = (bounds.x() + bounds.width()) / scale;
         float bottom = (bounds.y() + bounds.height()) / scale;
-        int color = SaturnStyle.alpha(SaturnStyle.mix(accent.getAsInt(), SaturnStyle.ring(), 0.35f), 0xFF);
-        if (!(hud instanceof PlacedHudElement placed)) {
-            renderer.sdf.dockedBorder(left, top, right - left, bottom - top, 0, 1, color, 0);
-            return;
+        int glow = accent.getAsInt() | 0xFF000000;
+        float width = right - left, height = bottom - top;
+        boolean held = hud == dragging;
+        if (hud instanceof PlacedHudElement placed) {
+            float radius = Math.min(placed.cornerRadius() * placed.placement().currentScale() / scale, Math.min(width, height) / 2);
+            // Rings outside the element, so what it shows keeps its own colours.
+            for (int ring = 1; ring <= 3; ring++) {
+                float out = ring * 1.2f;
+                renderer.sdf.border(left - out, top - out, width + out * 2, height + out * 2, radius + out, 1.2f,
+                        SaturnStyle.alpha(glow, (held ? 0.55f : 0.32f) / ring));
+            }
+            renderer.sdf.dockedBorder(left, top, width, height, radius, 1.2f, held ? glow : 0xE6FFFFFF, 0);
+        } else {
+            renderer.sdf.dockedBorder(left, top, width, height, 0, 1.2f, held ? glow : 0xE6FFFFFF, 0);
         }
-        var placement = placed.placement();
-        float radius = Math.min(placed.cornerRadius() * placement.currentScale() / scale,
-                Math.min(right - left, bottom - top) / 2);
-        renderer.sdf.dockedBorder(left, top, right - left, bottom - top, radius, 1, color, 0);
+        // Name tag above the element, or below it at the top of the screen.
+        if (!(hud instanceof Module module)) return;
+        TextRenderer bold = renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
+        float size = 8, tagWidth = bold.measure(module.name(), size).width() + 12, tagHeight = 14;
+        float tagX = Math.clamp(left, 2, Math.max(2, this.width / scale - tagWidth - 2));
+        float tagY = top - tagHeight - 4 < 2 ? bottom + 4 : top - tagHeight - 4;
+        renderer.sdf.roundedRect(tagX, tagY, tagWidth, tagHeight, 5, 0xE60D0D13);
+        renderer.sdf.border(tagX, tagY, tagWidth, tagHeight, 5, 0.8f, 0x80FFFFFF);
+        bold.draw(module.name(), tagX + 6, tagY + tagHeight / 2 - bold.lineHeight(size) / 2, size, 0xFFFFFFFF);
     }
 
     @Override
@@ -119,6 +138,7 @@ public final class HudChatOverlay extends Screen {
     public void removed() {
         if (dragging != null) dragging.stopDragging();
         dragging = null;
+        hovered = null;
         for (Module module : manager.modules()) {
             if (module instanceof HudElement hud) hud.stopDragging();
         }

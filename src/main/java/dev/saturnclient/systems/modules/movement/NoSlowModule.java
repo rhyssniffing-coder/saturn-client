@@ -17,7 +17,7 @@ public final class NoSlowModule extends Module {
     private final GrimItemUse tracker = new GrimItemUse();
 
     public NoSlowModule() {
-        super("NoSlow", "Removes movement slowdown while using or consuming items.", Category.MOVEMENT);
+        super("No Slow", "Keeps you at full speed while you eat, drink or use an item.", Category.MOVEMENT);
         speed.visibleWhen(() -> !grim());
     }
 

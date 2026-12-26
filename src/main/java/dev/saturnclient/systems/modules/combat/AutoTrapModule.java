@@ -196,7 +196,7 @@ public final class AutoTrapModule extends Module {
     }
 
     public AutoTrapModule() {
-        super("AutoTrap", "Encloses a target with obsidian, including the auto obsidian lava and water flow.", Category.COMBAT);
+        super("Auto Trap", "Boxes a target in with obsidian. Can make the obsidian itself from lava and water.", Category.COMBAT);
         interaction.setDefaultDelays(0, 0);
         headWeb.visibleWhen(() -> !autoObsidian.get());
         plateFeet.visibleWhen(() -> !autoObsidian.get());

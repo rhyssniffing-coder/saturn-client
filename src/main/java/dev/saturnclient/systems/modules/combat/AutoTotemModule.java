@@ -37,7 +37,6 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class AutoTotemModule extends Module {
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Inventory", "Inventory", "Silent", "Grim"));
     private final BooleanSetting offhand = addSetting(new BooleanSetting("Offhand", true));
-    private final BooleanSetting silent = addSetting(new BooleanSetting("Silent", false));
     private final IntSetting hotbarSlot = addSetting(new IntSetting("Hotbar slot", 0, 0, 9) {
         @Override
         protected String formatValue(int value) {
@@ -71,8 +70,7 @@ public final class AutoTotemModule extends Module {
     private float lastHealth = Float.NaN;
 
     public AutoTotemModule() {
-        super("AutoTotem", "Keeps a totem ready; defaults to inventory-screen-only, with silent and legacy modes as explicit opt-ins. No bypass claimed.", Category.COMBAT);
-        silent.visibleWhen(() -> false);
+        super("Auto Totem", "Puts a totem in your offhand or a hotbar slot. Inventory mode opens your inventory to do it; Silent and Grim do not.", Category.COMBAT);
         mouseSpeed.visibleWhen(() -> !wantsSilent() && mouseMovement.get());
         lockMouse.visibleWhen(() -> !wantsSilent() && mouseMovement.get());
         mouseMovement.visibleWhen(() -> !wantsSilent());
@@ -85,6 +83,8 @@ public final class AutoTotemModule extends Module {
         var player = client.player;
         if (player == null || client.gameMode == null || !player.isAlive() || player.isSpectator()
                 || player.isCreative() || client.gameMode.isServerControlledInventory()) {
+            damage.clear();
+            lastHealth = Float.NaN;
             reset(client);
             return;
         }
@@ -363,6 +363,8 @@ public final class AutoTotemModule extends Module {
 
     @Override
     protected void onEnable() {
+        damage.clear();
+        lastHealth = Float.NaN;
         var player = Minecraft.getInstance().player;
         sentSprint = player != null && player.isSprinting();
         sentInput = player == null ? Input.EMPTY : player.input.keyPresses;
@@ -395,7 +397,5 @@ public final class AutoTotemModule extends Module {
         swapped = 0;
         cursorX = Double.NaN;
         cursorY = Double.NaN;
-        damage.clear();
-        lastHealth = Float.NaN;
     }
 }

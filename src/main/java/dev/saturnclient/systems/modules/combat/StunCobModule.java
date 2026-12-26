@@ -81,7 +81,7 @@ public final class StunCobModule extends Module {
     private int originalSlot = -1;
 
     public StunCobModule() {
-        super("StunCob", "Places a cobweb in the feet of anyone whose shield just broke, trapping them while they cannot block.", Category.COMBAT);
+        super("Stun Cobweb", "Places a cobweb at the feet of anyone whose shield just broke, trapping them while they cannot block.", Category.COMBAT);
     }
 
     @Override

@@ -5,6 +5,6 @@ import dev.saturnclient.systems.modules.Module;
 
 public final class NoJumpDelayModule extends Module {
     public NoJumpDelayModule() {
-        super("NoJumpDelay", "Removes the delay before jumping again after landing.", Category.MOVEMENT);
+        super("No Jump Delay", "Removes the delay before jumping again after landing.", Category.MOVEMENT);
     }
 }

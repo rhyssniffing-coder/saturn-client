@@ -1,17 +1,13 @@
 package dev.saturnclient.systems.modules.render;
 
-import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.DigitAnimation;
-import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
-import dev.saturnclient.renderer.AccentWave;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
-import dev.saturnclient.renderer.SdfPipeline;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
-import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -22,22 +18,19 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 
-import java.util.Arrays;
 import java.util.Locale;
 
 public final class SpeedGraphModule extends Module implements PlacedHudElement {
     private static final int SAMPLES = 100;
-    private static final float WIDTH = 200;
-    private static final float HEADER_HEIGHT = 28;
-    private static final float GRAPH_HEIGHT = 56;
-    private static final float PADDING = 7;
-    private static final float HEIGHT = HEADER_HEIGHT + GRAPH_HEIGHT;
-    private static final float ICON_SIZE = 18;
-    private static final float ICON_GAP = 7;
-    private static final float RADIUS = 10;
-    private static final float FONT_SIZE = 13;
-    private static final int SUBDIVISIONS = 4;
-    private static final float LINE_WIDTH = 1.6f;
+    private static final float WIDTH = 176;
+    private static final float HEIGHT = 58;
+    private static final int BARS = 25;
+    private static final float BAR_GAP = 2;
+    private static final float BAR_SPACE = 34;
+    private static final float FLOOR = 2;
+    private static final float RADIUS = HudStyle.RADIUS;
+    private static final float FONT_SIZE = 26;
+    private static final float LABEL_SIZE = 9;
     private static final float SMOOTHING = 0.3f;
     private static final long VALUE_INTERVAL = 50_000_000L;
     private final HudPlacement placement = new HudPlacement(0, 0.6f, false).withCenterSnap();
@@ -51,13 +44,13 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
     private float smoothed;
     private float displayed;
     private final DigitAnimation valueDigits = new DigitAnimation(FONT_SIZE);
-    private String valueText = "0.00 bps";
+    private String valueText = "0.0";
     private long nextValueUpdate;
     private LocalPlayer samplePlayer;
     private ClientLevel sampleLevel;
 
     public SpeedGraphModule() {
-        super("SpeedGraph", "Graphs your movement speed over time.", Category.RENDER);
+        super("Speed Graph", "Graphs your movement speed over time.", Category.RENDER);
     }
 
     @Override
@@ -99,72 +92,56 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
         pose.pushMatrix();
         pose.scale(placement.renderScale(client));
         try {
-            placement.updateAnchored(client, WIDTH, HEIGHT, HEADER_HEIGHT);
+            placement.updateAnchored(client, WIDTH, HEIGHT, HEIGHT);
             float x = placement.x();
             float y = placement.y();
             HudPopAnimation.pop(pose, reveal, x, y, WIDTH, HEIGHT, placement.touchedEdges());
-            try (var renderer = new Renderer2D(graphics)) {
+            try (var renderer = new Renderer2D(graphics, TextRenderer.Font.HITMARKER)) {
                 renderer.opacity(reveal);
-                int edges = placement.touchedEdges();
-                renderer.blur.frostedGlassWithHeader(renderer, Glass.HUD, x, y, WIDTH, HEIGHT, RADIUS, ThemeColors.hudPanel(), HEADER_HEIGHT,
-                        SaturnStyle.panelHeader(), edges);
-                int accent = SaturnStyle.accent();
-                SaturnStyle.orbit(renderer, x + PADDING + ICON_SIZE / 2,
-                        y + (HEADER_HEIGHT - ICON_SIZE) / 2 + ICON_SIZE / 2, ICON_SIZE * 0.28f);
-                renderer.textures.icon(SaturnClient.id("icons/hud/flash.png"), x + PADDING,
-                        y + (HEADER_HEIGHT - ICON_SIZE) / 2, ICON_SIZE, AccentWave.text());
-                var title = renderer.text.withFont(TextRenderer.Font.INTER_MEDIUM);
-                title.draw("Speed", x + PADDING + ICON_SIZE + ICON_GAP,
-                        y + (HEADER_HEIGHT - title.lineHeight(15)) / 2, 15, SaturnStyle.text());
+                // No panel: a big number stands on a row of bars, the newest on the right.
                 long now = System.nanoTime();
                 if (now >= nextValueUpdate) {
-                    valueText = String.format(Locale.ROOT, "%.2f bps", Math.max(0, displayed));
+                    valueText = String.format(Locale.ROOT, "%.1f", Math.max(0, displayed));
                     nextValueUpdate = now + VALUE_INTERVAL;
                 }
+                drawBars(renderer, x, y + HEIGHT, partial, top);
                 valueDigits.update(renderer, valueText, delta);
-                valueDigits.draw(renderer, x + WIDTH - PADDING - valueDigits.width(),
-                        y + (HEADER_HEIGHT - renderer.text.lineHeight(FONT_SIZE)) / 2, (glyphX, glyphY) -> SaturnStyle.text());
-                drawGraph(renderer, x, y, x, y + HEADER_HEIGHT, WIDTH, GRAPH_HEIGHT, partial, top, accent, edges);
+                float valueY = renderer.text.topInBox(y, 22, FONT_SIZE);
+                valueDigits.draw(renderer, x + 1.5f, valueY + 1.5f, (glyphX, glyphY) -> 0x90000000);
+                valueDigits.draw(renderer, x, valueY, (glyphX, glyphY) -> SaturnStyle.text());
+                var small = renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
+                float labelX = x + valueDigits.width() + 6;
+                small.draw("BLOCKS / S", labelX, y + 1, LABEL_SIZE, HudStyle.accent(), true);
+                small.draw(String.format(Locale.ROOT, "BEST %.1f", count == 0 ? 0 : peak()), labelX, y + 11, LABEL_SIZE, SaturnStyle.text(), true);
             }
         } finally {
             pose.popMatrix();
         }
     }
 
-    private void drawGraph(Renderer2D renderer, float panelX, float panelY, float left, float top, float width,
-                           float height, float partial, float ceiling, int accent, int edges) {
-        if (count < 3) return;
-        float step = width / (SAMPLES - 2);
-        float bottom = top + height;
-        float right = left + width;
-        int fill = SaturnStyle.alpha(accent, 0x80);
+    private void drawBars(Renderer2D renderer, float x, float bottom, float partial, float ceiling) {
+        HudStyle.solid(renderer, x, bottom - FLOOR, WIDTH, FLOOR, HudStyle.accent());
+        float lean = HudStyle.lean(BAR_SPACE);
+        float each = (WIDTH - lean - BAR_GAP * (BARS - 1)) / BARS;
+        float span = (SAMPLES - 2f) / BARS;
         float latest = count - 2 + partial;
-        int first = (int) Math.max(0, Math.floor(latest - width / step));
-        int whole = (int) Math.floor(latest);
-        int columns = (whole - first) * SUBDIVISIONS + (int) Math.ceil((latest - whole) * SUBDIVISIONS);
-        if (columns < 1) return;
-        float flare = SdfPipeline.corner(RADIUS, WIDTH, HEIGHT) + 1;
-        int points = columns + 3;
-        float[] xs = new float[points];
-        float[] ys = new float[points];
-        float[] floors = new float[points];
-        for (int i = 0; i <= columns; i++) {
-            float index = Math.min(first + (float) i / SUBDIVISIONS, latest);
-            xs[i + 1] = right - (latest - index) * step;
-            ys[i + 1] = bottom - LINE_WIDTH / 2 - Math.clamp(curve(index) / ceiling, 0, 1) * (height - LINE_WIDTH);
-            floors[i + 1] = bottom + flare;
+        for (int i = 0; i < BARS; i++) {
+            float index = latest - (BARS - 1 - i) * span;
+            float share = count < 3 || index < 0 ? 0 : Math.clamp(curve(index) / ceiling, 0, 1);
+            float height = Math.max(1.5f, share * (BAR_SPACE - FLOOR - 1));
+            float age = (float) i / (BARS - 1);
+            int color = SaturnStyle.mix(HudStyle.secondary(), HudStyle.accent(), age);
+            float left = x + i * (each + BAR_GAP);
+            float top = bottom - FLOOR - 1 - height;
+            HudStyle.slab(renderer, left + 1, top + 1, each + HudStyle.lean(height), height, 0x50000000);
+            HudStyle.slab(renderer, left, top, each + HudStyle.lean(height), height, SaturnStyle.alpha(color, 0.45f + 0.55f * age));
         }
-        boolean reachesLeft = xs[1] <= left + 0.01f;
-        xs[0] = reachesLeft ? xs[1] - flare : xs[1];
-        ys[0] = ys[1];
-        floors[0] = bottom + flare;
-        xs[points - 1] = xs[points - 2] + flare;
-        ys[points - 1] = ys[points - 2];
-        floors[points - 1] = bottom + flare;
-        int from = reachesLeft ? 0 : 1;
-        renderer.sdf.dockedArea(panelX, panelY, WIDTH, HEIGHT, RADIUS, fill, edges, xs, ys, floors, from, points);
-        renderer.sdf.dockedPolyline(panelX, panelY, WIDTH, HEIGHT, RADIUS, accent, edges,
-                Arrays.copyOfRange(xs, from, points), Arrays.copyOfRange(ys, from, points), points - from, LINE_WIDTH);
+    }
+
+    private float peak() {
+        float peak = 0;
+        for (int i = 0; i < count; i++) peak = Math.max(peak, sample(i));
+        return peak;
     }
 
     private float curve(float index) {
@@ -197,7 +174,7 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
         head = 0;
         smoothed = 0;
         displayed = 0;
-        valueText = "0.00 bps";
+        valueText = "0.0";
         nextValueUpdate = 0;
         valueDigits.reset();
         ceiling.reset(1);

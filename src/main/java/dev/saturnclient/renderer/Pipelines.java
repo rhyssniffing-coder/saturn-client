@@ -21,6 +21,9 @@ final class Pipelines {
     static final RenderPipeline GUI_BLUR_MARKER = gui("gui_blur_marker",
             RenderPipelines.GUI.getShaders().get(ShaderType.VERTEX), RenderPipelines.GUI.getShaders().get(ShaderType.FRAGMENT),
             RenderPipelines.GUI.getVertexFormatBinding(0), RenderPipelines.GUI);
+    static final RenderPipeline GUI_BACKDROP_MARKER = gui("gui_backdrop_marker",
+            RenderPipelines.GUI.getShaders().get(ShaderType.VERTEX), RenderPipelines.GUI.getShaders().get(ShaderType.FRAGMENT),
+            RenderPipelines.GUI.getVertexFormatBinding(0), RenderPipelines.GUI);
     static final RenderPipeline GUI_FADE_OVERLAY = gui("gui_fade_overlay",
             Identifier.withDefaultNamespace("core/position_tex_color"), SaturnClient.id("core/gui_fade"),
             DefaultVertexFormat.POSITION_TEX_COLOR, RenderPipelines.GUI_TEXTURED);
@@ -58,6 +61,10 @@ final class Pipelines {
             SaturnClient.id("core/nebula"), SDF_FORMAT, RenderPipelines.GUI);
     static final RenderPipeline PLANET = gui("planet", SaturnClient.id("core/packed_scene"),
             SaturnClient.id("core/planet"), SDF_FORMAT, RenderPipelines.GUI);
+    static final RenderPipeline SATURN = gui("saturn", SaturnClient.id("core/packed_scene"),
+            SaturnClient.id("core/saturn"), SDF_FORMAT, RenderPipelines.GUI);
+    static final RenderPipeline THEME_SCENE = gui("theme_scene", SaturnClient.id("core/packed_scene"),
+            SaturnClient.id("core/theme_scene"), SDF_FORMAT, RenderPipelines.GUI);
 
     private static RenderPipeline gui(String name, Identifier vertex, Identifier fragment, VertexFormat format, RenderPipeline base) {
         var builder = RenderPipeline.builder().withLocation(SaturnClient.id("pipeline/" + name))

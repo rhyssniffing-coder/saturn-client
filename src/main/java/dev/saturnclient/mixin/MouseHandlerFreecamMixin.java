@@ -1,5 +1,6 @@
 package dev.saturnclient.mixin;
 
+import dev.saturnclient.systems.modules.render.ZoomModule;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.combat.AutoTotemModule;
 import dev.saturnclient.systems.modules.render.FreecamModule;
@@ -21,7 +22,8 @@ public abstract class MouseHandlerFreecamMixin {
             return;
         }
         if (client.gui.screen() == null && window == client.getWindow().handle()
-                && SaturnClient.MODULES.get(FreecamModule.class).scroll(vertical)) {
+                && (SaturnClient.MODULES.get(ZoomModule.class).scroll(vertical)
+                || SaturnClient.MODULES.get(FreecamModule.class).scroll(vertical))) {
             ci.cancel();
         }
     }

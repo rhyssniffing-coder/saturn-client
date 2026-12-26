@@ -19,7 +19,7 @@ public final class StickyTargetModule extends Module {
     private long expiresAt;
 
     public StickyTargetModule() {
-        super("StickyTarget", "Keeps the last valid target selected until a new one takes priority.", Category.COMBAT);
+        super("Sticky Target", "Keeps the last valid target selected until a new one takes priority.", Category.COMBAT);
     }
 
     public void attacked(Minecraft client, int entityId) {

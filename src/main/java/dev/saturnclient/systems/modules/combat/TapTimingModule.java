@@ -38,7 +38,7 @@ public final class TapTimingModule extends Module {
     private int blockUntil = Integer.MIN_VALUE;
 
     public TapTimingModule() {
-        super("TapTiming", "Beta W-Tap / S-Tap input timing that preserves other input bits; no bypass claimed.", Category.COMBAT);
+        super("TapTiming", "W-Tap / S-Tap input timing that preserves other input bits; no bypass claimed.", Category.COMBAT);
     }
 
     private void attacked(Minecraft client, int entityId) {

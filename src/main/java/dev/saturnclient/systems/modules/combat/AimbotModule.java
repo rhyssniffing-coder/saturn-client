@@ -28,7 +28,7 @@ public final class AimbotModule extends Module {
     private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
 
     public AimbotModule() {
-        super("AimBot", "Rotates toward valid targets using the configured target selection, angle limits, and smoothing.", Category.COMBAT);
+        super("Aim Bot", "Turns you toward the best target, with your angle limits and smoothing.", Category.COMBAT);
         aimInset.visibleWhen(() -> aimMode.get().equals("Multipoint"));
     }
 
@@ -61,12 +61,7 @@ public final class AimbotModule extends Module {
     }
 
     private static boolean isWeapon(Minecraft client) {
-        var stack = client.player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
-        if (stack.isEmpty()) return false;
-        var item = stack.getItem();
-        var name = item.getDescriptionId().toLowerCase();
-        return name.contains("sword") || name.contains("axe") || name.contains("mace")
-                || name.contains("spear") || name.contains("trident");
+        return dev.saturnclient.utils.combat.MeleeWeapons.isWeapon(client.player.getMainHandItem());
     }
 
     private Vec3 aimPoint(Player target, Vec3 eyes) {

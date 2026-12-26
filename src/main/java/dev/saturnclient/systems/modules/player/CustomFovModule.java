@@ -4,43 +4,19 @@ import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 
-import net.minecraft.client.Minecraft;
-
 /**
- * Temporarily applies a custom field of view and restores the player's own
- * FOV setting on disable.
+ * Replaces the field of view where the camera reads it. Vanilla only stores 30 to 110, so
+ * writing wider values into the option would be refused.
  */
 public final class CustomFovModule extends Module {
     private final IntSetting fov = addSetting(new IntSetting("FOV", 90, 30, 150));
 
-    private int originalFov = 70;
-    private boolean captured;
-
     public CustomFovModule() {
-        super("Custom FOV", "Sets a custom field of view while enabled and restores the original on disable.",
-                Category.PLAYER);
+        super("Custom FOV", "Sets a custom field of view while enabled, including wider than the game allows.",
+                Category.RENDER);
     }
 
-    @Override
-    protected void onEnable() {
-        var options = Minecraft.getInstance().options;
-        originalFov = options.fov().get();
-        captured = true;
-        options.fov().set(fov.get());
-    }
-
-    @Override
-    protected void onDisable() {
-        var options = Minecraft.getInstance().options;
-        options.fov().set(captured ? originalFov : 70);
-        captured = false;
-    }
-
-    @Override
-    public void tick(Minecraft client) {
-        var options = Minecraft.getInstance().options;
-        if (options.fov().get() != fov.get()) {
-            options.fov().set(fov.get());
-        }
+    public int fov(int original) {
+        return isEnabled() ? fov.get() : original;
     }
 }

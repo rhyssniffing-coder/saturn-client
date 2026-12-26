@@ -37,7 +37,7 @@ public final class FeedbackReporter {
             target = folder.resolve("feedback-" + LocalDateTime.now().format(STAMP) + "-" + suffix++ + ".txt");
         }
         StringBuilder report = new StringBuilder();
-        report.append("Saturn Client beta feedback (local only)\n");
+        report.append("Saturn Client feedback (local only)\n");
         report.append("Build: ").append(BetaBuildInfo.footerLine()).append('\n');
         report.append("SHA-256: ").append(BetaBuildInfo.sha256()).append('\n');
         report.append("Created: ").append(LocalDateTime.now()).append('\n');
@@ -57,7 +57,7 @@ public final class FeedbackReporter {
             if (module.isEnabled()) enabled.add(module.name());
         }
         StringBuilder text = new StringBuilder();
-        text.append("Saturn Client beta diagnostics (redacted)\n");
+        text.append("Saturn Client diagnostics (redacted)\n");
         text.append("Build: ").append(BetaBuildInfo.footerLine()).append('\n');
         text.append("SHA-256: ").append(BetaBuildInfo.sha256()).append('\n');
         text.append("Java: ").append(System.getProperty("java.version", "unknown"))

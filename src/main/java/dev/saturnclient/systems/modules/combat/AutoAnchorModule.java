@@ -46,7 +46,7 @@ public final class AutoAnchorModule extends Module {
     private int returnTicks;
 
     public AutoAnchorModule() {
-        super("AutoAnchor", "Automatically charges and explodes respawn anchors you are aiming at.", Category.COMBAT);
+        super("Auto Anchor", "Charges and explodes the respawn anchor you are aiming at.", Category.COMBAT);
     }
 
     @Override
@@ -158,7 +158,7 @@ public final class AutoAnchorModule extends Module {
         if (!safeAnchor.allowsDetonation(client, hit.getBlockPos())) return false;
         float self = AnchorDamage.healthDamage(client, player, hit.getBlockPos(), null);
         if (self > maxSelfDamage.get()
-                || antiSuicide.get() && self >= player.getHealth() + player.getAbsorptionAmount() - 1) return false;
+                || antiSuicide.get() && self >= player.getHealth() - 1) return false;
         if (prepareSlot(client, detonateSlot) && interact(client, hit)) {
             anchor = hit.getBlockPos().immutable();
             waitingForRemoval = true;

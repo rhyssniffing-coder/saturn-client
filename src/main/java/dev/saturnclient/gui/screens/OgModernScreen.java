@@ -5,19 +5,30 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.audio.SaturnSounds;
 import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.renderer.FrameClock;
+import dev.saturnclient.renderer.ObservatoryPalette;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
+import dev.saturnclient.renderer.SceneShaders;
 import dev.saturnclient.renderer.TextRenderer;
+import dev.saturnclient.renderer.Theme;
 import dev.saturnclient.settings.ActionSetting;
 import dev.saturnclient.settings.BindSetting;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.ChoiceSetting;
 import dev.saturnclient.settings.ColorSetting;
 import dev.saturnclient.settings.IntSetting;
+import dev.saturnclient.settings.ModeSetting;
+import dev.saturnclient.renderer.StarArt;
 import dev.saturnclient.settings.Setting;
+import dev.saturnclient.settings.SettingLabels;
 import dev.saturnclient.settings.SliderSetting;
 import dev.saturnclient.settings.StringSetting;
 import dev.saturnclient.systems.beta.BetaBuildInfo;
+import dev.saturnclient.systems.stars.BotUnlock;
+import dev.saturnclient.systems.stars.StarAudio;
+import dev.saturnclient.systems.stars.StarBank;
+import dev.saturnclient.systems.stars.StarCatcherModule;
+import dev.saturnclient.systems.stars.StarHud;
 import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -33,7 +44,6 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -113,6 +123,8 @@ public final class OgModernScreen extends Screen {
 
     private static final float SETTING_ROW_H = 42;
     private static final float CHOICE_ROW_H = 24;
+    /** Rows visible at once in an expanded choice dropdown; longer lists scroll. */
+    private static final int CHOICE_ROWS = 8;
     private static final float COLOR_FIELD_H = 70;
     private static final float COLOR_FIELD_GAP = 6;
     private static final float HUE_H = 8;
@@ -123,21 +135,37 @@ public final class OgModernScreen extends Screen {
     private static final float TINY_FONT = 8;
     private static final float ROW_FONT = 11;
 
-    private static final Category[] CATEGORIES = {Category.COMBAT, Category.PLAYER, Category.RENDER, Category.MOVEMENT, Category.CLIENT,
-            Category.HUD, Category.CONFIG};
+    /** The fixed categories first, then any category added to the enum later. */
+    private static final Category[] CATEGORIES = categories();
+
+    private static Category[] categories() {
+        List<Category> all = new ArrayList<>(List.of(Category.COMBAT, Category.PLAYER, Category.RENDER, Category.MOVEMENT,
+                Category.CLIENT, Category.HUD, Category.CONFIG));
+        for (Category category : Category.values()) if (!all.contains(category)) all.add(category);
+        return all.toArray(Category[]::new);
+    }
+
     private static final String[] RAIL_NAMES = {"Combat", "Player", "Render", "Movement", "Client", "HUD", "Friends", "Config"};
-    private static final int[] RAIL_CATEGORY = {0, 1, 2, 3, 4, 5, -1, 6};
+    private static final int[] RAIL_CATEGORY = withExtras(new int[]{0, 1, 2, 3, 4, 5, -1, 6}, 7);
+    private static final float ORBIT_DETAIL_W = 540;
+    private static final float ORBIT_PAGE_W = PageStyle.WIDTH + 32;
 
     private final ModuleManager manager;
     private final ClickGuiModule owner;
     private final TextRenderer measureText = new Renderer2D(null).text;
     private final FrameClock clock = new FrameClock();
     private ConfigPanel configPanel;
+    private final KeybindsPage keybindsPage;
+    /** 0 while the open card is a module list, 1 while it is a wide page. */
+    private float orbitWide;
 
     private Screen returnTo;
     private Screen cleanViewBackground;
     private Module selected;
     private Setting<?> expanded;
+    /** Pixel scroll of the expanded choice dropdown (only one dropdown is open at a time). */
+    private float choiceScroll;
+    private float choiceScrollTarget;
     private Setting<?> dragging;
     private ColorSetting draggedColor;
     private SliderSetting draggedSlider;
@@ -149,6 +177,14 @@ public final class OgModernScreen extends Screen {
     private int railIndex;
     private boolean friendsOnly;
     private boolean searching;
+    /** Field for unlock codes in the Bots category. */
+    private boolean codeFocused;
+    private String codeText = "";
+    private String codeNote = "";
+    private boolean codeNoteGood;
+    private float codeNoteAge = 99;
+    private String codeBannerTitle = "", codeBannerText = "";
+    private float codeBannerAge = 99;
     private boolean open;
     private boolean closing;
 
@@ -175,29 +211,59 @@ public final class OgModernScreen extends Screen {
     private float orbitSpin;
     private float orbitSpinSpeed = 1;
     private float orbitSpinBase;
-    private float orbitPlanetHover;
     /** Seconds since the open category / settings view appeared; drives entrance animations. */
     private float orbitOpenTime;
-    private float orbitDetailTime;
     private Module orbitShownDetail;
     private final java.util.IdentityHashMap<Object, float[]> uiAnims = new java.util.IdentityHashMap<>();
     private final java.util.IdentityHashMap<Object, float[]> settingRowAnims = new java.util.IdentityHashMap<>();
-    private final float[] orbitRailHover = new float[ORBIT_NAMES.length];
     private final float[] orbitRippleX = new float[256];
     private final float[] orbitRippleY = new float[256];
-    private float orbitRailPill = -1;
     private float orbitDetailBlend;
-    private float orbitSearchHover;
-    private static final float ORBIT_CELL_H = 92, ORBIT_CELL_GAP = 12;
-    private float orbitPop;
+    private static final float ORBIT_CELL_H = 52, ORBIT_CELL_GAP = 6;
+    /** Module card highlighted by the arrow keys, or -1 while the mouse is in charge. */
+    private int orbitCursor = -1;
+    private float orbitLastMx;
+    private float orbitLastMy;
+    /** The F that opened the search also arrives as typed text; it must not land in the field. */
+    private boolean swallowSearchKey;
+    private boolean textInputOn;
+    private record ClampedText(String source, float width, float size, String text) {
+    }
+    private final java.util.IdentityHashMap<Object, ClampedText> clampedTexts = new java.util.IdentityHashMap<>();
     private float orbitRingFade = 1;
     private float orbitSphereFade;
     private float orbitSphereGrow;
+    /** Seconds since the menu opened; drives the planet's arrival. */
+    private float orbitIntro;
+    /** Where and when the last theme switch started its ripple. */
+    private float rippleX, rippleY, rippleTime = 9;
+    private static final float INTRO_LAND = .55f;
     private int orbitFadingCategory = -1;
     private boolean orbitClosing;
-    private static final String[] ORBIT_NAMES = {"COMBAT", "PLAYER", "FRIENDS", "RENDER", "CONFIGS", "MOVEMENT", "CLIENT"};
-    private static final int[] ORBIT_RAIL = {0, 1, 6, 2, 7, 3, 4};
-    private static final Identifier ORBIT_FRIENDS_ICON = dev.saturnclient.SaturnClient.id("icons/clickgui/friend.png");
+    /** Rail entry behind each label on the planet's ring. */
+    private static final int[] ORBIT_RAIL = withExtras(new int[]{0, 1, 6, 2, 7, 3, 4}, 8);
+    private static final String[] ORBIT_NAMES = orbitNames();
+
+    /** Appends one index for every category beyond the seven fixed ones. */
+    private static int[] withExtras(int[] base, int next) {
+        int[] all = java.util.Arrays.copyOf(base, base.length + CATEGORIES.length - 7);
+        for (int i = base.length; i < all.length; i++) all[i] = next++;
+        return all;
+    }
+
+    private static String[] orbitNames() {
+        String[] names = new String[ORBIT_RAIL.length];
+        for (int i = 0; i < names.length; i++) {
+            int category = RAIL_CATEGORY[ORBIT_RAIL[i]];
+            names[i] = category < 0 ? "Friends" : CATEGORIES[category] == Category.CONFIG ? "Configs" : CATEGORIES[category].title();
+        }
+        return names;
+    }
+    private Object hoverTarget;
+    private long hoverSoundAt;
+    private boolean sounded;
+    private CombatGroup combatGroup;
+    private boolean activeOnly;
     private float opacity;
     private float listScroll;
     private float listTarget;
@@ -212,6 +278,28 @@ public final class OgModernScreen extends Screen {
         super(Component.literal("Saturn Client"));
         this.manager = manager;
         this.owner = owner;
+        keybindsPage = new KeybindsPage(manager, new KeybindsPage.Host() {
+            @Override
+            public BindSetting listening() {
+                return binding;
+            }
+
+            @Override
+            public void listen(BindSetting bind) {
+                binding = bind;
+                capturedBindKey = -1;
+            }
+
+            @Override
+            public boolean removable(BindSetting bind) {
+                return bind != owner.bind();
+            }
+
+            @Override
+            public void sound(boolean on) {
+                OgModernScreen.this.sound(on ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+            }
+        });
     }
 
     @Override
@@ -223,21 +311,26 @@ public final class OgModernScreen extends Screen {
         orbitCategory = -1;
         orbitDetail = null;
         orbitScroll = orbitTarget = 0;
+        orbitCursor = -1;
+        query = "";
         java.util.Arrays.fill(orbitRowHover, 0);
         java.util.Arrays.fill(orbitRowPop, 0);
         orbitRingFade = 1;
         orbitSphereFade = 0;
         orbitSphereGrow = 0;
+        orbitIntro = 0;
+        rippleTime = 9;
         orbitFadingCategory = -1;
         orbitClosing = false;
         closing = false;
         releaseDrags();
         stopEditingSlider(false);
         stopEditingText(false);
-        UiSounds.play(SaturnSounds.PANEL_OPEN);
+        sound(SaturnSounds.PANEL_OPEN);
         expanded = null;
         searching = false;
         capturedBindKey = -1;
+        textInputOn = false;
         opacity = 0;
         listScroll = listTarget = 0;
         settingsScroll = settingsTarget = 0;
@@ -300,8 +393,15 @@ public final class OgModernScreen extends Screen {
     }
 
     private static boolean hasText(Module module, String needle) {
+        // Descriptions match from the start of a word: "aim" finds "aimed" but not "claimed".
         return module.name().toLowerCase(Locale.ROOT).contains(needle)
-                || module.description().toLowerCase(Locale.ROOT).contains(needle);
+                || compact(module.name()).contains(compact(needle))
+                || (" " + module.description().toLowerCase(Locale.ROOT)).contains(" " + needle);
+    }
+
+    /** Lets "killaura" find Kill Aura. */
+    private static String compact(String text) {
+        return text.toLowerCase(Locale.ROOT).replace(" ", "");
     }
 
     private List<Module> visibleModules() {
@@ -309,7 +409,8 @@ public final class OgModernScreen extends Screen {
         List<Module> result = new ArrayList<>();
         // An active search looks across every category; the rail filter only
         // applies while browsing, otherwise results silently come up empty.
-        Category railCategory = needle.isEmpty() ? categoryAtRail(railIndex) : null;
+        Category railCategory = needle.isEmpty() && !activeOnly ? categoryAtRail(railIndex) : null;
+        CombatGroup group = railCategory == Category.COMBAT ? combatGroup : null;
         for (Module module : manager.modules()) {
             if (friendsOnly) {
                 if (module.category() != Category.PLAYER
@@ -317,10 +418,69 @@ public final class OgModernScreen extends Screen {
             } else if (railCategory != null && module.category() != railCategory) {
                 continue;
             }
+            if (activeOnly && !friendsOnly && !module.isEnabled()) continue;
+            if (group != null && !group.contains(module)) continue;
             if (!needle.isEmpty() && !hasText(module, needle)) continue;
             result.add(module);
         }
+        // Name matches first, then modules that only mention the word in their description.
+        if (!needle.isEmpty()) result.sort(java.util.Comparator.comparingInt(module -> searchRank(module, needle)));
         return result;
+    }
+
+    private static int searchRank(Module module, String needle) {
+        String name = module.name().toLowerCase(Locale.ROOT);
+        String joined = compact(name), wanted = compact(needle);
+        return name.startsWith(needle) || joined.startsWith(wanted) ? 0 : name.contains(needle) || joined.contains(wanted) ? 1 : 2;
+    }
+
+    private boolean searchActive() {
+        return !query.isBlank();
+    }
+
+    private void clearSearch() {
+        searching = false;
+        query = "";
+        orbitTarget = orbitScroll = 0;
+        orbitCursor = -1;
+        listScroll = listTarget = 0;
+    }
+
+    /**
+     * Minecraft 26.3 only sends typed characters to a screen that asked for text input. Vanilla fields do that
+     * themselves; the search box and value fields here are custom, so they have to ask.
+     */
+    private void syncTextInput() {
+        boolean wanted = !closing && (searching || codeFocused || editingSlider != null || editingText != null);
+        if (wanted == textInputOn) return;
+        textInputOn = wanted;
+        minecraft.onTextInputFocusChange(this, wanted);
+    }
+
+    /** Commits typed values and stops listening for a key, so no hidden field keeps the keyboard. */
+    private void endInput() {
+        blurCode();
+        stopEditingSlider(true);
+        stopEditingText(true);
+        binding = null;
+        expanded = null;
+        releaseDrags();
+        configPanel.unfocus();
+    }
+
+    private void openOrbitDetail(Module module) {
+        endInput();
+        searching = false;
+        selectModule(module);
+        orbitDetail = module;
+        settingsScroll = settingsTarget = 0;
+        sound(SaturnSounds.CLICK);
+    }
+
+    private void closeOrbitDetail() {
+        endInput();
+        orbitDetail = null;
+        sound(SaturnSounds.CLICK);
     }
 
     private Module firstVisible() {
@@ -329,6 +489,10 @@ public final class OgModernScreen extends Screen {
     }
 
     private Module selectedModule() {
+        // The open settings view always wins, whatever the search field or category says.
+        if (orbitHome && orbitDetail != null) return selected = orbitDetail;
+        // Keep showing the same module while its panel slides away.
+        if (orbitHome && orbitDetailBlend > .005f && orbitShownDetail != null) return orbitShownDetail;
         List<Module> modules = visibleModules();
         if (selected == null || !modules.contains(selected)) {
             selected = modules.isEmpty() ? null : modules.getFirst();
@@ -382,7 +546,7 @@ public final class OgModernScreen extends Screen {
             height += SETTING_ROW_H;
             if (setting != expanded) continue;
             if (setting instanceof ChoiceSetting choice) {
-                height += Math.min(choice.choices().size(), 8) * CHOICE_ROW_H + 4;
+                height += choiceVisibleRows(choice) * CHOICE_ROW_H + 4;
             } else if (setting instanceof ColorSetting) {
                 height += COLOR_EXTRA_H;
             }
@@ -390,12 +554,38 @@ public final class OgModernScreen extends Screen {
         return height;
     }
 
+    private float settingsTop() { return orbitHome ? DETAIL_Y + DETAIL_HEAD : SETTINGS_TOP; }
+    private float settingsBottom() { return orbitHome ? DETAIL_Y + detailH() - DETAIL_FOOT : SETTINGS_BOTTOM; }
+
     private float maxSettingsScroll() {
-        return Math.max(0, settingsHeight(selectedModule()) - (SETTINGS_BOTTOM - SETTINGS_TOP));
+        return Math.max(0, settingsHeight(selectedModule()) - (settingsBottom() - settingsTop()));
+    }
+
+    /** Rows shown at once in an expanded choice dropdown. */
+    private static int choiceVisibleRows(ChoiceSetting choice) {
+        return Math.min(choice.choices().size(), CHOICE_ROWS);
+    }
+
+    private static float maxChoiceScroll(ChoiceSetting choice) {
+        return Math.max(0, (choice.choices().size() - choiceVisibleRows(choice)) * CHOICE_ROW_H);
+    }
+
+    /** Screen-space rect of the expanded choice dropdown for the given module, or null. */
+    private float[] choiceDropdownRect(Module module) {
+        if (module == null || !(expanded instanceof ChoiceSetting choice)) return null;
+        for (Placement placement : placements(module)) {
+            if (placement.setting() == expanded) {
+                return new float[]{DETAIL_LEFT, placement.y() + SETTING_ROW_H,
+                        DETAIL_CONTENT_W, choiceVisibleRows(choice) * CHOICE_ROW_H + 4};
+            }
+        }
+        return null;
     }
 
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        // A theme with its own scene covers everything, so whatever lies behind it needs no drawing.
+        if (!closing && opacity > .998f && owner.theme().backdrop != dev.saturnclient.renderer.Theme.Backdrop.NONE) return;
         Screen behind = cleanViewBackground;
         if (behind != null && behind != this
                 && !(behind instanceof HudEditorScreen) && !(behind instanceof OgModernScreen)) {
@@ -411,6 +601,7 @@ public final class OgModernScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         deltaTime = clock.nextDelta();
         updateView();
+        syncTextInput();
         opacity = FrameClock.approach(opacity, closing ? 0 : 1, closing ? 32 : 24, deltaTime);
         if (closing && opacity < 0.015f) {
             finishClose();
@@ -428,22 +619,46 @@ public final class OgModernScreen extends Screen {
         graphics.nextStratum();
         try (Renderer2D renderer = new Renderer2D(graphics, TextRenderer.Font.INTER)) {
             renderer.opacity(opacity);
+            boolean themedBackdrop = owner.theme().backdrop != dev.saturnclient.renderer.Theme.Backdrop.NONE;
+            if (themedBackdrop) {
+                dev.saturnclient.renderer.ThemeBackdrop.draw(renderer, owner.theme(), width, height, orbitTime, owner.reduceMotion());
+                graphics.nextStratum();
+            }
             if (orbitHome) {
                 // Ring menu: keep the blurred world visible and bright instead of dimming it.
-                if (dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
+                if (!themedBackdrop && dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
                     // Cheaper blur: the menu is re-rendered every frame, so keep the
                     // downsample high and the pass count low to stay responsive.
                     renderer.blur.backdropSaturated(renderer, 0, 0, width, height, 5, 3, 0xFFFFFFFF);
                     graphics.nextStratum();
                 }
+                if (!themedBackdrop && !owner.reduceMotion()) {
+                    dev.saturnclient.renderer.ThemeBackdrop.drift(renderer, owner.theme(), width, height, orbitTime);
+                    graphics.nextStratum();
+                }
+                codeNoteAge += deltaTime;
+                codeBannerAge += deltaTime;
                 drawOrbit(renderer, graphics, mouseX, mouseY);
+                if (codeBannerAge < 3.4f) {
+                    graphics.nextStratum();
+                    StarHud.unlocked(renderer, width / 2f, height * .5f, Math.max(.6f, Math.min(width / 700f, height / 400f)),
+                            codeBannerTitle, codeBannerText, codeBannerAge, owner.reduceMotion());
+                }
+                if (AllBotsShow.playing()) {
+                    graphics.nextStratum();
+                    AllBotsShow.draw(renderer, width, height, deltaTime, owner.reduceMotion());
+                }
+                if (BotTutorial.playing()) {
+                    graphics.nextStratum();
+                    BotTutorial.draw(renderer, width, height, owner.accentColor() | 0xFF000000, mouseX, mouseY, deltaTime, owner.reduceMotion());
+                }
                 return;
             }
-            if (dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
+            if (!themedBackdrop && dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
                 renderer.blur.backdrop(renderer, 0, 0, width, height, 6, 2, 0xFFFFFFFF);
                 graphics.nextStratum();
             }
-            renderer.fill(0, 0, width, height, 0x22000000, false);
+            if (!themedBackdrop) renderer.fill(0, 0, width, height, 0x22000000, false);
             graphics.pose().pushMatrix();
             try {
                 graphics.pose().translate(originX, originY);
@@ -457,44 +672,59 @@ public final class OgModernScreen extends Screen {
         }
     }
 
-    private float orbitScale() { return Math.min(width / 1662f, height / 928f); }
-    private float orbitSize() { return 114 * orbitScale(); }
-    private float orbitRx() { return (orbitCategory >= 0 ? 470 : 410) * orbitScale(); }
-    private float orbitRy() { return (orbitCategory >= 0 ? 340 : 168) * orbitScale(); }
-    private float orbitCy() { return height / 2f + 8 * orbitScale(); }
-    private float orbitSphereRadius() {
-        float base = Math.min(width * .355f, height * .435f);
-        return base * (.74f + .26f * orbitSphereGrow);
+    private float orbitScale() {
+        float fit = Math.min(width / 1662f, height / 928f) * Math.clamp(owner.guiScale(), .6f, 1.4f);
+        // The planet always keeps some room beside the two panels.
+        return Math.min(fit, width / 1360f);
     }
+    private float orbitSize() { return 114 * orbitScale(); }
+
+    /** Radius of the planet; its ring reaches 2.31 radii. */
+    private float orbitR() {
+        float s = orbitScale();
+        float home = Math.min(170 * s, Math.min(width / 5.2f, height * .22f));
+        float open = Math.min(170 * s, orbitCardX() / 5.1f);
+        return (home + (open - home) * orbitSphereFade) * orbitArrival();
+    }
+    /** The planet flies in from far away and settles with a small overshoot. */
+    private float orbitArrival() {
+        if (owner.reduceMotion() || orbitIntro >= INTRO_LAND * 1.6f) return 1;
+        float t = Math.min(1, orbitIntro / (INTRO_LAND * 1.6f)) - 1;
+        return .30f + .70f * (1 + 2.4f * t * t * t + 1.4f * t * t);
+    }
+    private float orbitCx() { return width / 2f + (orbitCardX() / 2 - width / 2f) * orbitSphereFade; }
+    private float orbitCy() { return height / 2f + 8 * orbitScale(); }
+    private boolean orbitSidePanel() { return orbitViewCategory() >= 0; }
+
     private float orbitCardW() {
         float s = orbitScale();
-        return Math.min(width - 90 * s, 1130 * s) * (.93f + .07f * orbitSphereGrow);
+        return Math.min((420 + (ORBIT_PAGE_W - 420) * orbitWide) * s, width - 56 * s);
     }
-    private float orbitCardH() {
+    private float orbitCardH() { return Math.min(height * .84f - 14 * orbitScale(), 800 * orbitScale()); }
+    /** The list sits at the right edge and moves over when the settings panel opens beside it. */
+    private float orbitCardX() {
         float s = orbitScale();
-        return Math.min(height * .68f, 632 * s) * (.93f + .07f * orbitSphereGrow);
+        return width - 28 * s - orbitCardW() - easeOutCubic(orbitDetailBlend) * (ORBIT_DETAIL_W + 16) * s;
     }
-    private float orbitRailW() { return 198 * orbitScale(); }
-    private float orbitContentX() { return orbitCardX() + orbitRailW() + 22 * orbitScale(); }
-    private float orbitContentW() { return orbitCardX() + orbitCardW() - 24 * orbitScale() - orbitContentX(); }
-    private float orbitBodyY() { return orbitCardY() + 78 * orbitScale(); }
-    private float orbitBodyH() { return orbitCardH() - 78 * orbitScale() - 42 * orbitScale(); }
-    private int orbitCols() { return orbitContentW() > 600 * orbitScale() ? 2 : 1; }
+    private float orbitCardY() { return height * .16f; }
+    private float orbitContentX() { return orbitCardX() + 16 * orbitScale(); }
+    private float orbitContentW() { return orbitCardW() - 32 * orbitScale(); }
+    private float orbitBodyY() {
+        float s = orbitScale();
+        return orbitCardY() + (orbitPageView() ? 78 : orbitGroupsShown() ? 172 : orbitCodesShown() ? 152 : 114) * s;
+    }
+    private float orbitBodyH() { return orbitCardY() + orbitCardH() - 38 * orbitScale() - orbitBodyY(); }
 
-    /** Screen rect of module cell {@code i} in the grid: x, y, w, h. */
+    /** Screen rect of module row {@code i}: x, y, w, h. */
     private float[] orbitCellRect(int i) {
         float s = orbitScale();
-        int cols = orbitCols();
-        float gap = ORBIT_CELL_GAP * s;
-        float cw = (orbitContentW() - (cols - 1) * gap) / cols;
-        int col = i % cols, row = i / cols;
-        return new float[]{orbitContentX() + col * (cw + gap),
-                orbitBodyY() + 6 * s + row * (ORBIT_CELL_H * s + gap) - orbitScroll, cw, ORBIT_CELL_H * s};
+        return new float[]{orbitContentX(), orbitBodyY() + 4 * s + i * (ORBIT_CELL_H + ORBIT_CELL_GAP) * s - orbitScroll,
+                orbitContentW(), ORBIT_CELL_H * s};
     }
 
     private float[] orbitGearRect(float[] cell) {
         float s = orbitScale();
-        return new float[]{cell[0] + cell[2] - 40 * s, cell[1] + cell[3] - 32 * s, 26 * s, 22 * s};
+        return new float[]{cell[0] + cell[2] - 80 * s, cell[1] + cell[3] / 2 - 11 * s, 24 * s, 22 * s};
     }
 
     private int orbitCellAt(float mx, float my) {
@@ -508,73 +738,238 @@ public final class OgModernScreen extends Screen {
         return -1;
     }
 
-    private float[] orbitRailRect(int i) {
+    private float[] orbitSearchRect() {
         float s = orbitScale();
-        return new float[]{orbitCardX() + 12 * s, orbitCardY() + 82 * s + i * 46 * s, orbitRailW() - 14 * s, 40 * s};
+        return new float[]{orbitContentX(), orbitCardY() + 72 * s, orbitContentW(), 32 * s};
     }
 
-    private int orbitRailAt(float mx, float my) {
-        for (int i = 0; i < ORBIT_NAMES.length; i++) {
-            float[] r = orbitRailRect(i);
-            if (inside(mx, my, r[0], r[1], r[2], r[3])) return i;
+    /** The code field is there as long as a bot is locked, and while it still says what a code did. */
+    private boolean orbitCodesShown() {
+        return categoryAtRail(railIndex) == Category.BOTS && !searchActive() && !activeOnly
+                && (BotUnlock.next() != null || codeNoteAge < 5);
+    }
+
+    private float[] orbitCodeRect() {
+        float s = orbitScale();
+        return new float[]{orbitContentX(), orbitCardY() + 112 * s, orbitContentW(), 32 * s};
+    }
+
+    private float orbitCodeButtonW() {
+        return 74 * orbitScale();
+    }
+
+    private void drawOrbitCode(Renderer2D r, float mx, float my, float s, int accent) {
+        float[] b = orbitCodeRect();
+        float bw = orbitCodeButtonW(), bx = b[0] + b[2] - bw - 4 * s, cy = b[1] + b[3] / 2;
+        boolean over = inside(mx, my, b[0], b[1], b[2], b[3]), overButton = over && mx >= bx;
+        float focus = uiAnim("orbit-code", codeFocused ? 1 : over ? .5f : 0, 14);
+        if (focus > .01f) r.sdf.shadow(b[0], b[1], b[2], b[3], 9 * s, 9 * s, ObservatoryPalette.alpha(StarArt.GOLD, .35f * focus));
+        r.sdf.roundedRect(b[0], b[1], b[2], b[3], 9 * s, 0x66000000);
+        r.sdf.border(b[0], b[1], b[2], b[3], 9 * s, 1.2f * s, ObservatoryPalette.mix(0x80FFC94D, 0xFFFFC94D, focus));
+        StarArt.padlock(r, b[0] + 17 * s, cy, 16 * s, 0, StarArt.GOLD, 1);
+        boolean note = codeNoteAge < 5 && codeText.isEmpty();
+        String text;
+        int color;
+        if (note) {
+            text = codeNote;
+            color = codeNoteGood ? 0xFF9BF0B8 : 0xFFFF9AA3;
+        } else if (codeText.isEmpty()) {
+            text = codeFocused ? (System.nanoTime() / 500_000_000L % 2 == 0 ? "|" : "") : "Have a code? Enter it here";
+            color = codeFocused ? 0xFFFFFFFF : 0xFFB4B6C4;
+        } else {
+            text = codeText + (codeFocused && System.nanoTime() / 500_000_000L % 2 == 0 ? "|" : "");
+            color = 0xFFFFFFFF;
+        }
+        float room = bx - b[0] - 40 * s, size = 11.5f * s;
+        if (!note && !codeText.isEmpty()) {
+            // A code is longer than the field, so it shows its end, where typing goes on.
+            int from = 0;
+            if (r.text.measure(text, size).width() > room) {
+                from = Math.max(0, text.length() - (int) (room / Math.max(1, r.text.measure(text, size).width()) * text.length()));
+                while (from < text.length() && r.text.measure("..." + text.substring(from), size).width() > room) from++;
+            }
+            if (from > 0) text = "..." + text.substring(from);
+        }
+        drawLabel(r.text, note ? fit(r.text, text, size, room) : text, b[0] + 31 * s, cy, size, color);
+        int fill = overButton ? ObservatoryPalette.mix(StarArt.GOLD, 0xFFFFFFFF, .3f) : StarArt.GOLD;
+        r.sdf.roundedRect(bx, b[1] + 4 * s, bw, b[3] - 8 * s, 6 * s, fill);
+        TextRenderer bold = semibold(r);
+        String label = codeText.isEmpty() ? "Paste" : "Unlock";
+        drawLabel(bold, label, bx + (bw - bold.measure(label, 11 * s).width()) / 2, cy, 11 * s, 0xFF17131F);
+    }
+
+    private boolean clickOrbitCode(float mx, float my) {
+        float[] b = orbitCodeRect();
+        if (!orbitCodesShown() || !inside(mx, my, b[0], b[1], b[2], b[3])) {
+            blurCode();
+            return false;
+        }
+        searching = false;
+        focusCode();
+        if (mx >= b[0] + b[2] - orbitCodeButtonW() - 4 * orbitScale()) {
+            if (codeText.isEmpty()) pasteCode();
+            else enterCode();
+        }
+        return true;
+    }
+
+    private void focusCode() {
+        if (codeFocused) return;
+        codeFocused = true;
+        codeNoteAge = 99;
+        // Loads the sound of an opening padlock while the code is being typed.
+        StarAudio.open();
+    }
+
+    private void blurCode() {
+        if (!codeFocused) return;
+        codeFocused = false;
+        StarAudio.close();
+    }
+
+    private void pasteCode() {
+        String pasted;
+        try {
+            pasted = minecraft.keyboardHandler.getClipboard();
+        } catch (RuntimeException blocked) {
+            pasted = "";
+        }
+        addCode(pasted == null ? "" : pasted);
+        if (codeText.isEmpty()) codeSays("Copy a code first", false);
+    }
+
+    private void addCode(String text) {
+        StringBuilder clean = new StringBuilder(codeText);
+        for (int i = 0; i < text.length() && clean.length() < 160; i++) {
+            char c = text.charAt(i);
+            if (c > 32 && c < 127) clean.append(c);
+        }
+        codeText = clean.toString();
+        codeNoteAge = 99;
+    }
+
+    private void codeSays(String note, boolean good) {
+        codeNote = note;
+        codeNoteGood = good;
+        codeNoteAge = 0;
+        if (!good) sound(SaturnSounds.REJECT);
+    }
+
+    private void enterCode() {
+        if (codeText.isEmpty()) return;
+        List<BotUnlock> opened = new java.util.ArrayList<>();
+        var result = StarBank.redeem(codeText, minecraft.getUser().getName(), opened);
+        codeText = "";
+        switch (result) {
+            case WRONG -> codeSays("That code isn't valid", false);
+            case OTHER_PLAYER -> codeSays("That code is for another player", false);
+            case EXPIRED -> codeSays("That code has expired", false);
+            case NOTHING_NEW -> codeSays("You already have those bots", false);
+            case UNLOCKED -> {
+                boolean all = BotUnlock.next() == null;
+                java.util.Arrays.fill(orbitRowPop, 1);
+                String names = opened.stream().map(unlock -> unlock.title).collect(java.util.stream.Collectors.joining(", "));
+                codeSays(all ? "All bots unlocked. Have fun!" : "Unlocked: " + names, true);
+                if (all) {
+                    codeFocused = false;
+                    AllBotsShow.start();
+                    return;
+                }
+                codeBannerTitle = opened.size() == 1 ? opened.getFirst().title.toUpperCase(java.util.Locale.ROOT) + " UNLOCKED"
+                        : opened.size() + " BOT TYPES UNLOCKED";
+                codeBannerText = opened.size() == 1 ? "Your code worked." : names;
+                codeBannerAge = 0;
+                StarAudio.volume(StarCatcherModule.shared().volume());
+                StarAudio.play(dev.saturnclient.systems.stars.StarMixer.Sound.UNLOCK, 1, .95f);
+                blurCode();
+            }
+        }
+    }
+
+    /** Header buttons: 0 back, 1 previous category, 2 next category. */
+    private float[] orbitHeaderButton(int i) {
+        float s = orbitScale();
+        float x = i == 0 ? orbitContentX() : orbitContentX() + orbitContentW() - (i == 1 ? 58 : 27) * s;
+        return new float[]{x, orbitCardY() + 20 * s, 27 * s, 30 * s};
+    }
+
+    /** "N active" chip: shows only the modules that are switched on. */
+    private float[] orbitActiveChip() {
+        float s = orbitScale();
+        return new float[]{orbitContentX() + orbitContentW() - 152 * s, orbitCardY() + 23 * s, 86 * s, 24 * s};
+    }
+
+    private boolean orbitGroupsShown() {
+        return orbitViewCategory() >= 0 && !friendsOnly && !activeOnly && !searchActive()
+                && categoryAtRail(railIndex) == Category.COMBAT;
+    }
+
+    /** Weapon picture button {@code i}; 0 is the "everything" grid, then one per CombatGroup. */
+    private float[] orbitGroupRect(int i) {
+        float s = orbitScale();
+        int count = CombatGroup.values().length + 1;
+        float gap = 8 * s, w = (orbitContentW() - gap * (count - 1)) / count;
+        return new float[]{orbitContentX() + i * (w + gap), orbitCardY() + 114 * s, w, 48 * s};
+    }
+
+    private int orbitGroupAt(float mx, float my) {
+        if (!orbitGroupsShown()) return -1;
+        for (int i = 0; i <= CombatGroup.values().length; i++) {
+            float[] g = orbitGroupRect(i);
+            if (inside(mx, my, g[0], g[1], g[2], g[3])) return i;
         }
         return -1;
     }
 
-    private float[] orbitSearchRect() {
-        float s = orbitScale();
-        float w = Math.min(230 * s, orbitContentW() * .36f);
-        return new float[]{orbitContentX() + orbitContentW() - w, orbitCardY() + 22 * s, w, 32 * s};
-    }
-    private float orbitCardX() { return width / 2f - orbitCardW() / 2; }
-    private float orbitCardY() { return orbitCy() - orbitCardH() / 2; }
-    /** How far the carousel plane is tipped toward the viewer (0 = edge-on, 1 = top-down). */
-    private static final float ORBIT_TILT = 0.41f;
+    /** Ring geometry shared with planet.fsh: how far the ring opens toward the viewer, and its roll. */
+    private static final float RING_OPEN = 0.46f;
+    private static final float RING_ROLL = -14;
+    private static final float RING_LABEL_RADIUS = 2.14f;
     private static final int[][] ORBIT_MOON_COLORS = {
             {0xFFDCD6FF, 0xFF2E2A5C}, {0xFFCFF3FF, 0xFF123A4A}, {0xFFFFE1CC, 0xFF4A2A30}};
 
-    /**
-     * Carousel slots projected in 3D: x, y, perspective scale, depth (-1 back .. 1 front).
-     * Rendering and hit tests share these positions.
-     */
-    private float[][] orbitPoints() {
-        int count = ORBIT_NAMES.length;
-        float[][] points = new float[count][];
-        for (int i = 0; i < count; i++) points[i] = orbitProject(orbitSpin + i * Math.PI * 2 / count);
-        return points;
-    }
-
+    /** Point of the label orbit at {@code angle}; 0 faces the viewer. */
     private float[] orbitProject(double angle) {
-        float radius = orbitRx();
-        float x3 = radius * (float) Math.sin(angle);
-        float z3 = radius * (float) Math.cos(angle);
-        float focal = radius * 3.4f;
-        float f = focal / (focal - z3 * 0.85f);
-        return new float[]{width / 2f + x3 * f, orbitCy() + z3 * ORBIT_TILT * f, f, (float) Math.cos(angle)};
+        float radius = orbitR() * RING_LABEL_RADIUS;
+        float x = radius * (float) Math.sin(angle), y = radius * RING_OPEN * (float) Math.cos(angle);
+        double roll = Math.toRadians(RING_ROLL);
+        float c = (float) Math.cos(roll), n = (float) Math.sin(roll);
+        return new float[]{orbitCx() + x * c - y * n, orbitCy() + x * n + y * c};
     }
 
-    /** Tile size on screen for a projected slot. */
-    private float orbitTileSize(float[] point, int index) {
-        return orbitSize() * point[2] * (1 + orbitHover[index] * .06f);
+    private double orbitAngle(int index) { return orbitSpin + index * Math.PI * 2 / ORBIT_NAMES.length; }
+
+    /** How near a category is to the viewer: 0 behind the planet, 1 in front. */
+    private float orbitNear(int index) { return ((float) Math.cos(orbitAngle(index)) + 1) / 2; }
+
+    private float orbitMoonRadius(int index) {
+        float lift = Math.max(orbitHover[index], index == orbitChosen() ? .7f : 0);
+        return orbitR() * (.150f + .050f * orbitNear(index)) * (1 + .12f * lift);
     }
 
-    private float orbitTileLift(float[] point, int index) {
-        float bob = owner.reduceMotion() ? 0 : (float) Math.sin(orbitTime * 1.3f + index * 0.9f) * 2.2f;
-        return (orbitHover[index] * 11 + bob) * orbitScale() * point[2];
+    private float orbitLabelSize(int index) { return orbitR() * (.092f + .022f * orbitNear(index)); }
+
+    private int orbitChosen() { return orbitCategory >= 0 ? orbitCategory : orbitSelected; }
+
+    /** Name plate under a category's moon: x, y, width, height. */
+    private float[] orbitPlate(int index) {
+        float size = orbitLabelSize(index), radius = orbitMoonRadius(index);
+        float[] p = orbitProject(orbitAngle(index));
+        float w = measureText.withFont(TextRenderer.Font.INTER_SEMIBOLD).measure(ORBIT_NAMES[index], size).width() + size * 1.5f;
+        return new float[]{p[0] - w / 2, p[1] + radius + size * .34f, w, size * 1.75f};
     }
 
-    /** Front-most tile under the cursor, or -1. */
+    /** Category moon or its name plate under the cursor, or -1. The nearest one to the viewer wins. */
     private int orbitTileAt(float mx, float my) {
-        float[][] points = orbitPoints();
         int best = -1;
-        float bestDepth = -9;
-        for (int i = 0; i < points.length; i++) {
-            float t = orbitTileSize(points[i], i);
-            float w = t * (0.84f + 0.16f * Math.abs(points[i][3]));
-            float y = points[i][1] - orbitTileLift(points[i], i);
-            if (inside(mx, my, points[i][0] - w / 2, y - t / 2, w, t) && points[i][3] > bestDepth) {
+        float front = -1;
+        for (int i = 0; i < ORBIT_NAMES.length; i++) {
+            float[] p = orbitProject(orbitAngle(i)), plate = orbitPlate(i);
+            boolean over = Math.hypot(mx - p[0], my - p[1]) <= orbitMoonRadius(i) * 1.12f
+                    || inside(mx, my, plate[0], plate[1] - orbitLabelSize(i) * .4f, plate[2], plate[3] + orbitLabelSize(i) * .4f);
+            if (over && orbitNear(i) > front) {
+                front = orbitNear(i);
                 best = i;
-                bestDepth = points[i][3];
             }
         }
         return best;
@@ -596,8 +991,8 @@ public final class OgModernScreen extends Screen {
     /** Small keycap + caption used for footer hints; returns the drawn width. */
     private float keyHint(Renderer2D r, String key, String caption, float x, float cy, float s) {
         TextRenderer label = semibold(r);
-        float keySize = 7.5f * s, capSize = 8.5f * s;
-        float keyW = label.measure(key, keySize).width() + 10 * s, keyH = 15 * s;
+        float keySize = 8.5f * s, capSize = 9.5f * s;
+        float keyW = label.measure(key, keySize).width() + 10 * s, keyH = 16 * s;
         r.sdf.gradientRoundedRect(x, cy - keyH / 2, keyW, keyH, 4.5f * s, 0x33FFFFFF, 0x1AFFFFFF, 0x1AFFFFFF, 0x33FFFFFF);
         r.sdf.roundedRect(x, cy + keyH / 2 - 1.2f * s, keyW, 1.2f * s, .6f * s, 0x33000000);
         r.sdf.border(x, cy - keyH / 2, keyW, keyH, 4.5f * s, .7f * s, 0x40FFFFFF);
@@ -625,8 +1020,16 @@ public final class OgModernScreen extends Screen {
         drawLabel(r.text, text, x-r.text.measure(text,size).width()/2, y, size, color);
     }
     private void drawOrbit(Renderer2D r, GuiGraphicsExtractor graphics, float mx, float my) {
-        float cx=width/2f, cy=orbitCy(), size=orbitSize();
+        if (mx != orbitLastMx || my != orbitLastMy) {
+            orbitCursor = -1;
+            hoverSound(mx, my);
+        }
+        orbitLastMx = mx;
+        orbitLastMy = my;
+        float cx=orbitCx(), cy=orbitCy(), size=orbitSize();
         if (!owner.reduceMotion()) orbitTime += Math.min(deltaTime,.05f);
+        orbitIntro += Math.min(deltaTime, .05f);
+        rippleTime += Math.min(deltaTime, .05f);
         boolean sphereOpen = orbitCategory >= 0;
         boolean sphereVisible = orbitViewCategory() >= 0;
         float sphereTarget = sphereOpen ? 1 : 0;
@@ -636,7 +1039,13 @@ public final class OgModernScreen extends Screen {
             orbitSphereGrow = owner.reduceMotion() ? 1
                     : FrameClock.approach(orbitSphereGrow, 1, 16, deltaTime);
         }
-        float ringTarget = sphereOpen || (orbitClosing && orbitSphereFade > 0.02f) ? 0 : 1;
+        // The central ringed planet stays visible in every view: the category card sits
+        // beside the carousel instead of covering it, so there is always one Saturn ring.
+        float wideTarget = orbitPageView() ? 1 : 0;
+        orbitWide = owner.reduceMotion() || orbitSphereFade < .05f ? wideTarget
+                : FrameClock.approach(orbitWide, wideTarget, 16, deltaTime);
+        if (Math.abs(orbitWide - wideTarget) < .002f) orbitWide = wideTarget;
+        float ringTarget = 1;
         orbitRingFade = owner.reduceMotion() ? ringTarget
                 : FrameClock.approach(orbitRingFade, ringTarget, 16, deltaTime);
         if (orbitRingFade < 0.01f) orbitRingFade = 0;
@@ -648,9 +1057,9 @@ public final class OgModernScreen extends Screen {
             }
         }
         drawOrbitHeader(r, mx, my, size);
+        drawOrbitThemes(r, mx, my);
         if (sphereVisible) {
             try (var sphereFade = r.pushOpacity(orbitSphereFade)) {
-                drawOrbitSphere(r, mx, my);
                 drawOrbitCard(r, graphics, mx, my);
             }
         }
@@ -680,141 +1089,223 @@ public final class OgModernScreen extends Screen {
     }
 
     private void drawOrbit3d(Renderer2D r, float mx, float my, float cx, float cy, float size) {
-        float s = orbitScale();
         int accent = owner.accentColor() | 0xFF000000;
-        boolean anyHover = orbitTileAt(mx, my) >= 0;
+        int hot = overPanels(mx, my) ? -1 : orbitTileAt(mx, my);
         // The selected category glides to the front along the shortest way round,
-        // with a gentle idle sway that settles while the cursor is over a tile.
-        double step = Math.PI * 2 / ORBIT_NAMES.length;
-        float target = (float) (-orbitSelected * step);
+        // with a gentle idle sway that settles while the cursor is over a label.
+        float target = (float) (-orbitSelected * Math.PI * 2 / ORBIT_NAMES.length);
         float diff = (float) Math.IEEEremainder(target - orbitSpinBase, Math.PI * 2);
         if (owner.reduceMotion()) {
-            orbitSpinBase = target;
-            orbitSpin = orbitSpinBase;
+            orbitSpin = orbitSpinBase = target;
         } else {
-            float dt = Math.min(deltaTime, .05f);
-            orbitSpinBase += diff * (1 - (float) Math.exp(-6.5f * dt));
+            orbitSpinBase += diff * (1 - (float) Math.exp(-6.5f * Math.min(deltaTime, .05f)));
             if (Math.abs(diff) < 1e-4f) orbitSpinBase = target;
-            orbitSpinSpeed = FrameClock.approach(orbitSpinSpeed, anyHover ? 0 : 1, 2.5f, deltaTime);
-            orbitSpin = orbitSpinBase + (float) Math.sin(orbitTime * .35f) * .07f * orbitSpinSpeed;
+            orbitSpinSpeed = FrameClock.approach(orbitSpinSpeed, hot >= 0 ? 0 : 1, 2.5f, deltaTime);
+            orbitSpin = orbitSpinBase + (float) Math.sin(orbitTime * .35f) * .05f * orbitSpinSpeed
+                    - 2.6f * (1 - easeOutCubic(Math.min(1, orbitIntro / 1.1f)));
         }
 
-        // Distant moons drifting behind the carousel, smallest (farthest) first.
-        for (int layer = 0; layer < 3; layer++) {
-            for (int i = layer; i < 9; i += 3) {
-                float x = (float) ((width * (.071 + i * .137) + orbitTime * (2 + i % 3) * 3) % (width + 60)) - 30;
-                float y = height * (.10f + (i * 37 % 79) / 100f) + (float) Math.sin(orbitTime * .45 + i) * size * .13f;
-                float radius = size * (.05f + layer * .045f);
-                int[] colors = ORBIT_MOON_COLORS[i % 3];
-                try (var depthFade = r.pushOpacity(0.55f + layer * 0.2f)) {
-                    dev.saturnclient.renderer.SceneShaders.sphere(r, x, y, radius, i * 40, colors[0], colors[1],
-                            accent, orbitTime + i * 13);
-                }
+        for (int i = 0; i < 9; i++) {
+            float x = (float) ((width * (.071 + i * .137) + orbitTime * (2 + i % 3) * 3) % (width + 60)) - 30;
+            float y = height * (.10f + (i * 37 % 79) / 100f) + (float) Math.sin(orbitTime * .45 + i) * size * .13f;
+            int layer = i % 3;
+            int[] colors = ORBIT_MOON_COLORS[layer];
+            try (var depthFade = r.pushOpacity(0.45f + layer * 0.15f)) {
+                SceneShaders.sphere(r, x, y, size * (.04f + layer * .03f), i * 40, colors[0], colors[1], accent, orbitTime + i * 13);
             }
         }
 
-        float[][] points = orbitPoints();
-        Integer[] order = new Integer[points.length];
-        for (int i = 0; i < order.length; i++) order[i] = i;
-        java.util.Arrays.sort(order, (a, b) -> Float.compare(points[a][3], points[b][3]));
-        for (int i = 0; i < points.length; i++) {
-            boolean hot = orbitTileAt(mx, my) == i;
-            orbitHover[i] = owner.reduceMotion() ? (hot ? 1 : 0) : FrameClock.approach(orbitHover[i], hot ? 1 : 0, 14, deltaTime);
+        float radius = orbitR();
+        drawShockwave(r, cx, cy, radius, accent);
+        drawComet(r, cx, cy, radius, accent, false);
+        r.sdf.shadow(cx - radius, cy - radius, radius * 2, radius * 2, radius, radius * .22f, ObservatoryPalette.alpha(accent, .22f));
+        SceneShaders.openPlanet(r, cx, cy, radius, RING_ROLL, 0xFFF4F0FF, 0xFF3A3358,
+                ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), orbitTime);
+        for (int i = 0; i < ORBIT_NAMES.length; i++) {
+            orbitHover[i] = owner.reduceMotion() ? (hot == i ? 1 : 0)
+                    : FrameClock.approach(orbitHover[i], hot == i ? 1 : 0, 14, deltaTime);
         }
-
-        drawOrbitRing(r, false, s, accent);
-        for (int i : order) if (points[i][3] < 0) drawOrbitTile(r, i, points[i], s, accent);
-
-        // Centre: a real shaded planet with rings and a moon.
-        float planetR = size * .46f;
-        boolean planetHot = Math.hypot(mx - cx, my - cy) < planetR * 1.2f;
-        orbitPlanetHover = FrameClock.approach(orbitPlanetHover, planetHot ? 1 : 0, 10, deltaTime);
-        float pr = planetR * (1 + orbitPlanetHover * .05f);
-        r.sdf.shadow(cx - pr * 1.6f, cy + pr * 1.55f, pr * 3.2f, pr * .35f, pr * .17f, 10 * s, 0x55000000);
-        r.sdf.shadow(cx - pr, cy - pr, pr * 2, pr * 2, pr, (14 + 10 * orbitPlanetHover) * s,
-                dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .25f + .2f * orbitPlanetHover));
-        dev.saturnclient.renderer.SceneShaders.planet(r, cx, cy, pr, -14, 0xFFF4F0FF, 0xFF3A3378,
-                dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), orbitTime);
-        TextRenderer title = semibold(r);
-        float titleSize = size * .16f;
-        float titleW = title.measure("Saturn", titleSize).width();
-        title.draw("Saturn", cx - titleW / 2, cy + pr * 1.5f + 1.2f * s, titleSize, 0x66000000);
-        title.draw("Saturn", cx - titleW / 2, cy + pr * 1.5f, titleSize, 0xFFFFFFFF);
-
-        drawOrbitRing(r, true, s, accent);
-        for (int i : order) if (points[i][3] >= 0) drawOrbitTile(r, i, points[i], s, accent);
+        // Back to front, so that nearer moons cover the ones behind them.
+        for (int i : orbitOrder()) drawOrbitLabel(r, i, accent);
+        drawComet(r, cx, cy, radius, accent, true);
+        drawRipple(r, accent);
     }
 
-    /** One half of the 3D orbit ring (thicker and brighter toward the viewer) with travelling comets. */
-    private void drawOrbitRing(Renderer2D r, boolean front, float s, int accent) {
-        int segments = 180;
-        for (int i = 0; i < segments; i++) {
-            double a = i * Math.PI * 2 / segments, b = (i + 1) * Math.PI * 2 / segments;
-            float mid = (float) Math.cos((a + b) / 2);
-            if ((mid >= 0) != front) continue;
-            float[] p = orbitProject(a), q = orbitProject(b);
-            float near = (mid + 1) / 2;
-            r.sdf.roundLine(p[0], p[1], q[0], q[1], (4 + 6 * near) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .05f + .07f * near));
-            r.sdf.roundLine(p[0], p[1], q[0], q[1], (1 + 1.3f * near) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .30f + .62f * near));
+    /** Rings and sparks thrown out when the planet arrives. */
+    private void drawShockwave(Renderer2D r, float cx, float cy, float radius, int accent) {
+        float age = orbitIntro - INTRO_LAND;
+        if (owner.reduceMotion() || age <= 0 || age > 1.3f) return;
+        int light = ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f);
+        for (int i = 0; i < 2; i++) {
+            float t = (age - i * .14f) / 1.05f;
+            if (t <= 0 || t >= 1) continue;
+            float reach = radius * (1 + 2.8f * easeOutCubic(t)), fade = (1 - t) * (1 - t);
+            r.sdf.border(cx - reach, cy - reach, reach * 2, reach * 2, reach, radius * .035f * (1 - t) + .5f,
+                    ObservatoryPalette.alpha(light, (i == 0 ? .75f : .40f) * fade));
         }
+        for (int i = 0; i < 28; i++) {
+            float seed = (i * 73 % 101) / 101f, t = Math.min(1, age / (.7f + .6f * seed));
+            if (t >= 1) continue;
+            double angle = i * Math.PI * 2 / 28 + seed * .5;
+            float far = radius * (1.05f + (1.2f + 1.6f * seed) * easeOutCubic(t)), near = far - radius * .30f * (1 - t);
+            float dx = (float) Math.cos(angle), dy = (float) Math.sin(angle);
+            r.sdf.roundLine(cx + dx * near, cy + dy * near, cx + dx * far, cy + dy * far, Math.max(.6f, radius * .012f),
+                    ObservatoryPalette.alpha(i % 3 == 0 ? 0xFFFFFFFF : light, .8f * (1 - t)));
+        }
+    }
+
+    /** A comet on a steep path round the planet; its far half is drawn before the planet, its near half after. */
+    private void drawComet(Renderer2D r, float cx, float cy, float radius, int accent, boolean front) {
         if (owner.reduceMotion()) return;
-        for (int k = 0; k < 3; k++) {
-            double head = orbitTime * (.55 + k * .12) + k * 2.1;
-            for (int j = 0; j < 14; j++) {
-                double a = head - j * .022, b = head - (j + 1) * .022;
-                float depth = (float) Math.cos(a);
-                if ((depth >= 0) != front) continue;
-                float[] p = orbitProject(a), q = orbitProject(b);
-                float fade = 1 - j / 14f;
-                r.sdf.roundLine(p[0], p[1], q[0], q[1], (1.2f + 1.6f * fade) * s * p[2],
-                        dev.saturnclient.renderer.ObservatoryPalette.alpha(
-                                dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .5f), .85f * fade * fade));
-                if (j == 0) {
-                    r.sdf.shadow(p[0] - 2 * s, p[1] - 2 * s, 4 * s, 4 * s, 2 * s, 4 * s * p[2],
-                            dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .8f));
-                    r.sdf.circle(p[0], p[1], 1.8f * s * p[2], 0xFFFFFFFF);
-                }
+        float shown = Math.clamp((orbitIntro - .8f) / .6f, 0, 1);
+        if (shown <= 0) return;
+        int light = ObservatoryPalette.mix(accent, 0xFFFFFFFF, .55f);
+        double head = orbitTime * .75, roll = Math.toRadians(-52);
+        float c = (float) Math.cos(roll), n = (float) Math.sin(roll), reach = radius * 1.42f;
+        float px = 0, py = 0;
+        int steps = 34;
+        for (int i = steps; i >= 0; i--) {
+            double angle = head - i * .036;
+            float ex = reach * (float) Math.cos(angle), ey = reach * .30f * (float) Math.sin(angle);
+            float x = cx + ex * c - ey * n, y = cy + ex * n + ey * c;
+            float k = 1 - i / (float) steps;
+            if (i < steps && Math.sin(angle) >= 0 == front) {
+                r.sdf.roundLine(px, py, x, y, Math.max(.5f, radius * .032f * k), ObservatoryPalette.alpha(light, .85f * k * k * shown));
             }
+            px = x;
+            py = y;
+        }
+        if (Math.sin(head) >= 0 == front) {
+            float dot = radius * .030f;
+            r.sdf.shadow(px - dot, py - dot, dot * 2, dot * 2, dot, radius * .11f, ObservatoryPalette.alpha(light, .9f * shown));
+            r.sdf.circle(px, py, dot, ObservatoryPalette.alpha(0xFFFFFFFF, shown));
         }
     }
 
-    /** A category tile: a thick liquid-glass slab floating on the orbit, facing the viewer. */
-    private void drawOrbitTile(Renderer2D r, int i, float[] point, float s, int accent) {
-        float f = point[2], depth = point[3], near = (depth + 1) / 2;
-        float hover = orbitHover[i];
-        boolean active = i == (orbitCategory >= 0 ? orbitCategory : orbitSelected);
-        float t = orbitTileSize(point, i);
-        float w = t * (0.84f + 0.16f * Math.abs(depth)), h = t;
-        float x = point[0], y = point[1] - orbitTileLift(point, i);
-        float radius = t * .26f;
-        try (var depthFade = r.pushOpacity(.6f + .4f * near)) {
-            // Contact shadow on the orbit plane; it spreads as the tile lifts.
-            r.sdf.shadow(x - w * .40f, point[1] + h * .50f, w * .80f, h * .09f, h * .045f, (5 + 6 * hover) * s * f,
-                    dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFF000000, .55f - .2f * hover));
-            if (active || hover > .01f) {
-                r.sdf.shadow(x - w / 2, y - h / 2, w, h, radius, 16 * s * f,
-                        dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, (active ? .40f : 0) + .35f * hover));
-            }
-            // Slab thickness: the darker underside peeks out below the face.
-            float thick = 6.5f * s * f;
-            r.sdf.roundedRect(x - w / 2, y - h / 2 + thick, w, h, radius, 0x8C0C0C18);
-            r.sdf.gradientRoundedRect(x - w / 2, y - h / 2 + thick * .5f, w, h, radius,
-                    0x33FFFFFF, 0x14FFFFFF, 0x14FFFFFF, 0x33FFFFFF);
-            int tint = active ? accent : 0xFFFFFFFF;
-            r.blur.liquidGlass(r, x - w / 2, y - h / 2, w, h, radius, tint, hover, active ? .22f : .10f, .6f);
-            int top = dev.saturnclient.renderer.ObservatoryPalette.mix(0x99FFFFFF, 0xFFFFFFFF, hover);
-            r.sdf.gradientBorder(x - w / 2, y - h / 2, w, h, radius, (1 + (active ? .6f : 0)) * s * f,
-                    active ? 0xFFFFFFFF : top, 0x30FFFFFF, 0x30FFFFFF, active ? 0xDDFFFFFF : 0x66FFFFFF);
-
-            Identifier icon = i == 2 ? ORBIT_FRIENDS_ICON : CATEGORIES[RAIL_CATEGORY[ORBIT_RAIL[i]]].icon();
-            float iconSize = t * .27f;
-            r.textures.icon(icon, x - iconSize / 2, y - t * .25f, iconSize, 0xFFFFFFFF);
-            TextRenderer label = semibold(r);
-            float labelSize = t * .10f;
-            float labelW = label.measure(ORBIT_NAMES[i], labelSize).width();
-            label.draw(ORBIT_NAMES[i], x - labelW / 2, y + t * .2f - label.lineHeight(labelSize) / 2 + .8f * s, labelSize, 0x55000000);
-            label.draw(ORBIT_NAMES[i], x - labelW / 2, y + t * .2f - label.lineHeight(labelSize) / 2, labelSize, 0xFFFFFFFF);
+    /** Rings of the new theme's colours running out from the dot that was clicked. */
+    private void drawRipple(Renderer2D r, int accent) {
+        if (owner.reduceMotion() || rippleTime > 1.1f) return;
+        float full = (float) Math.hypot(width, height);
+        for (int i = 0; i < 3; i++) {
+            float t = (rippleTime - i * .09f) / .9f;
+            if (t <= 0 || t >= 1) continue;
+            float reach = full * easeOutCubic(t), fade = (1 - t) * (1 - t);
+            r.sdf.border(rippleX - reach, rippleY - reach, reach * 2, reach * 2, reach, (26 - i * 8) * orbitScale() * (1 - t) + 1,
+                    ObservatoryPalette.alpha(i == 1 ? owner.theme().secondary : i == 2 ? 0xFFFFFFFF : accent, .55f * fade));
         }
+    }
+
+    /** True when the cursor is over the list or the settings panel. */
+    private boolean overPanels(float mx, float my) {
+        return orbitSidePanel() && mx >= orbitCardX() && my >= orbitCardY() && my < orbitCardY() + orbitCardH();
+    }
+
+    private Integer[] orbitOrder() {
+        Integer[] order = new Integer[ORBIT_NAMES.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        java.util.Arrays.sort(order, java.util.Comparator.comparingDouble(this::orbitNear));
+        return order;
+    }
+
+    private static net.minecraft.resources.Identifier orbitIcon(int index) {
+        int category = RAIL_CATEGORY[ORBIT_RAIL[index]];
+        return category < 0 ? SaturnClient.id("icons/clickgui/friend.png") : CATEGORIES[category].icon();
+    }
+
+    /** A category as a moon on the ring: a lit disc with its icon and an upright name plate under it. */
+    private void drawOrbitLabel(Renderer2D r, int i, int accent) {
+        boolean active = i == orbitChosen();
+        float hover = orbitHover[i], near = orbitNear(i), radius = orbitMoonRadius(i), size = orbitLabelSize(i);
+        float lit = active ? 1 : hover;
+        float[] p = orbitProject(orbitAngle(i));
+        float x = p[0] - radius, y = p[1] - radius, d = radius * 2, line = Math.max(.7f, radius * .045f);
+
+        r.sdf.shadow(x, y + radius * .16f, d, d, radius, radius * .42f, 0x8C000000);
+        if (lit > .01f) r.sdf.shadow(x, y, d, d, radius, radius * .62f, ObservatoryPalette.alpha(accent, (active ? .85f : .60f) * lit));
+        // Lit from the upper left, like the planet.
+        int light = ObservatoryPalette.mix(ObservatoryPalette.mix(0xFF2C2D3C, 0xFF3C3E52, near), ObservatoryPalette.mix(accent, 0xFFFFFFFF, .22f), active ? 1 : hover * .75f);
+        int dark = ObservatoryPalette.mix(0xFF0D0D15, ObservatoryPalette.shade(accent, .52f), active ? 1 : hover * .75f);
+        r.sdf.gradientRoundedRect(x, y, d, d, radius, light, ObservatoryPalette.mix(light, dark, .6f), dark, ObservatoryPalette.mix(light, dark, .45f));
+        int edge = ObservatoryPalette.mix(ObservatoryPalette.mix(accent, 0xFFFFFFFF, .35f), 0xFFFFFFFF, lit);
+        r.sdf.gradientBorder(x, y, d, d, radius, line, ObservatoryPalette.alpha(edge, .95f), ObservatoryPalette.alpha(edge, .40f),
+                ObservatoryPalette.alpha(edge, .22f), ObservatoryPalette.alpha(edge, .55f));
+        if (lit > .01f) {
+            // A thin ring of its own marks the open or hovered category.
+            float halo = radius * (1.10f + .10f * lit);
+            r.sdf.border(p[0] - halo, p[1] - halo, halo * 2, halo * 2, halo, line, ObservatoryPalette.alpha(edge, .85f * lit));
+        }
+        float icon = radius * 1.02f;
+        if (categoryAtRail(ORBIT_RAIL[i]) == Category.BOTS && BotUnlock.next() != null) {
+            StarArt.padlock(r, p[0] + radius * .78f, p[1] - radius * .70f, radius * .74f, 0, StarArt.GOLD, 1);
+        }
+        r.textures.icon(orbitIcon(i), p[0] - icon / 2, p[1] - icon / 2, icon, ObservatoryPalette.mix(0xFFD9DBE8, 0xFFFFFFFF, Math.max(near, lit)));
+
+        float[] plate = orbitPlate(i);
+        r.sdf.roundedRect(plate[0], plate[1], plate[2], plate[3], plate[3] / 2, ObservatoryPalette.mix(0xC70B0B12, ObservatoryPalette.alpha(ObservatoryPalette.shade(accent, .50f), .92f), lit));
+        TextRenderer font = semibold(r);
+        String name = ORBIT_NAMES[i];
+        drawLabel(font, name, plate[0] + (plate[2] - font.measure(name, size).width()) / 2, plate[1] + plate[3] / 2, size, 0xFFFFFFFF);
+    }
+
+    private ModeSetting themeSetting() {
+        for (Setting<?> setting : owner.settings()) {
+            if (setting instanceof ModeSetting mode && mode.name().equals("Theme")) return mode;
+        }
+        return null;
+    }
+
+    private static final int THEME_COLUMNS = 16;
+
+    private float[] orbitThemeDot(int i) {
+        float s = orbitScale(), gap = 21 * s;
+        int count = Theme.values().length, columns = Math.min(THEME_COLUMNS, count);
+        return new float[]{orbitCx() + (i % columns - (columns - 1) / 2f) * gap, height * .845f + i / columns * gap};
+    }
+
+    private int orbitThemeAt(float mx, float my) {
+        float reach = 10 * orbitScale();
+        for (int i = 0; i < Theme.values().length; i++) {
+            float[] p = orbitThemeDot(i);
+            if (Math.hypot(mx - p[0], my - p[1]) < reach) return i;
+        }
+        return -1;
+    }
+
+    /** One colour dot per theme; click to switch. */
+    private void drawOrbitThemes(Renderer2D r, float mx, float my) {
+        float s = orbitScale();
+        Theme[] themes = Theme.values();
+        int hot = overPanels(mx, my) ? -1 : orbitThemeAt(mx, my);
+        // Keeps the dots and their caption readable on top of a picture or a bright world.
+        float[] first = orbitThemeDot(0), last = orbitThemeDot(themes.length - 1);
+        float plateW = (THEME_COLUMNS - 1) * 21 * s + 40 * s, plateY = first[1] - 34 * s;
+        r.sdf.roundedRect(orbitCx() - plateW / 2, plateY, plateW, last[1] + 18 * s - plateY, 14 * s, 0x7A08080E);
+        r.sdf.border(orbitCx() - plateW / 2, plateY, plateW, last[1] + 18 * s - plateY, 14 * s, s, 0x40FFFFFF);
+        String caption = hot >= 0 ? themes[hot].title : "Theme";
+        orbitText(r, caption, orbitCx(), height * .845f - 20 * s, 11 * s, hot >= 0 ? 0xFFFFFFFF : 0xFFC4C6D4);
+        for (int i = 0; i < themes.length; i++) {
+            float[] p = orbitThemeDot(i);
+            boolean active = themes[i] == owner.theme();
+            float radius = (i == hot ? 7.5f : 6) * s;
+            if (active) r.sdf.circle(p[0], p[1], radius + 3 * s, 0xFFFFFFFF);
+            if (active) r.sdf.circle(p[0], p[1], radius + 1.6f * s, 0xFF15151C);
+            r.sdf.gradientRoundedRect(p[0] - radius, p[1] - radius, radius * 2, radius * 2, radius,
+                    themes[i].primary, themes[i].primary, themes[i].secondary, themes[i].secondary);
+        }
+    }
+
+    /** Index of the header button (HUD, SETTINGS, MENU) under the cursor, or -1. */
+    private int orbitNavAt(float mx, float my) {
+        float pillH = 30 * orbitScale();
+        if (!inside(mx, my, width * .685f, height * .135f - pillH / 2, width * .20f, pillH)) return -1;
+        return mx < width * .75f ? 0 : mx < width * .82f ? 1 : 2;
+    }
+
+    private void clickOrbitNav(int item) {
+        endInput();
+        if (item == 0) owner.openHudEditor();
+        else if (item == 1) enterOrbitCategory(4);
+        else enterOrbitCategory(orbitSelected);
     }
 
     private void drawOrbitHeader(Renderer2D r, float mx, float my, float size) {
@@ -824,39 +1315,45 @@ public final class OgModernScreen extends Screen {
                 0xFFEDE8FF, 0xFF2B2660, dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), orbitTime);
         TextRenderer brand = semibold(r);
         drawLabel(brand, "Saturn", width * .16f, height * .125f, size * .19f, 0xFFFFFFFF);
-        drawLabel(r.text, "CLIENT", width * .16f, height * .15f, size * .09f, 0xFFCCCCCC);
+        drawLabel(r.text, "CLIENT", width * .16f, height * .15f, size * .1f, 0xFFE4E4EC);
 
         // Navigation pill: HUD / SETTINGS / MENU (same click zones as before).
         float pillX = width * .685f, pillW = width * .20f, pillH = 30 * s, pillY = height * .135f - pillH / 2;
-        r.blur.liquidGlass(r, pillX, pillY, pillW, pillH, pillH / 2, 0xFFFFFFFF, 0, .08f, .5f);
-        r.sdf.gradientBorder(pillX, pillY, pillW, pillH, pillH / 2, 1 * s, 0x99FFFFFF, 0x26FFFFFF, 0x26FFFFFF, 0x66FFFFFF);
+        orbitCapsule(r, pillX, pillY, pillW, pillH, 0);
         String[] items = {"HUD", "SETTINGS", "MENU"};
         float[] edges = {pillX, width * .75f, width * .82f, pillX + pillW};
         for (int k = 0; k < 3; k++) {
-            boolean hot = my >= pillY && my <= pillY + pillH && mx >= edges[k] && mx < edges[k + 1];
+            boolean hot = orbitNavAt(mx, my) == k;
             if (hot) {
                 r.sdf.roundedRect(edges[k] + 3 * s, pillY + 3 * s, edges[k + 1] - edges[k] - 6 * s, pillH - 6 * s,
-                        (pillH - 6 * s) / 2, 0x33FFFFFF);
+                        (pillH - 6 * s) / 2, ObservatoryPalette.shade(accent, .62f));
             }
-            float labelSize = size * .095f;
+            float labelSize = size * .11f;
             float labelW = brand.measure(items[k], labelSize).width();
             drawLabel(brand, items[k], (edges[k] + edges[k + 1]) / 2 - labelW / 2, pillY + pillH / 2, labelSize,
                     hot ? 0xFFFFFFFF : 0xE6FFFFFF);
         }
     }
 
+    /** Dark capsule with a hairline edge, in the style of the category moons. */
+    private void orbitCapsule(Renderer2D r, float x, float y, float w, float h, float lit) {
+        int accent = owner.accentColor() | 0xFF000000;
+        if (lit > 0) r.sdf.shadow(x, y, w, h, h / 2, 8 * orbitScale(), ObservatoryPalette.alpha(accent, .6f * lit));
+        r.sdf.roundedRect(x, y, w, h, h / 2, ObservatoryPalette.mix(0xC70B0B12, ObservatoryPalette.alpha(ObservatoryPalette.shade(accent, .50f), .92f), lit));
+        r.sdf.border(x, y, w, h, h / 2, .8f * orbitScale(), ObservatoryPalette.alpha(ObservatoryPalette.mix(accent, 0xFFFFFFFF, .35f + .4f * lit), .70f));
+    }
+
     private void drawOrbitSearchHint(Renderer2D r, float mx, float my, float size) {
         float s = orbitScale();
         TextRenderer label = semibold(r);
-        float keySize = size * .085f, textSize = size * .095f;
+        float keySize = size * .095f, textSize = size * .11f;
         String key = "CTRL + F", text = "SEARCH";
         float keyW = label.measure(key, keySize).width() + 14 * s;
         float textW = label.measure(text, textSize).width();
         float pillH = 30 * s, pillW = keyW + textW + 34 * s;
         float pillX = width / 2f - pillW / 2, pillY = height * .945f - pillH / 2;
         boolean hot = inside(mx, my, pillX, pillY, pillW, pillH);
-        r.blur.liquidGlass(r, pillX, pillY, pillW, pillH, pillH / 2, 0xFFFFFFFF, hot ? 1 : 0, .08f, .5f);
-        r.sdf.gradientBorder(pillX, pillY, pillW, pillH, pillH / 2, 1 * s, 0x99FFFFFF, 0x26FFFFFF, 0x26FFFFFF, 0x66FFFFFF);
+        orbitCapsule(r, pillX, pillY, pillW, pillH, hot ? 1 : 0);
         float keyH = pillH - 10 * s;
         r.sdf.roundedRect(pillX + 5 * s, pillY + 5 * s, keyW, keyH, 7 * s, 0x33FFFFFF);
         r.sdf.border(pillX + 5 * s, pillY + 5 * s, keyW, keyH, 7 * s, .8f * s, 0x55FFFFFF);
@@ -894,7 +1391,7 @@ public final class OgModernScreen extends Screen {
     private float maxOrbitScroll() {
         float s = orbitScale();
         float content = orbitFriendsView() ? orbitRowCount() * 60 * s
-                : (float) Math.ceil(orbitRowCount() / (double) orbitCols()) * (ORBIT_CELL_H + ORBIT_CELL_GAP) * s + 10 * s;
+                : orbitRowCount() * (ORBIT_CELL_H + ORBIT_CELL_GAP) * s + 8 * s;
         return Math.max(0, content - orbitBodyH());
     }
 
@@ -903,522 +1400,345 @@ public final class OgModernScreen extends Screen {
         return orbitViewCategory() >= 0 && cat == Category.CONFIG && !friendsOnly;
     }
 
-    private float[] orbitBackRect() {
-        float s = orbitScale();
-        return new float[]{orbitCardX() + 16 * s, orbitCardY() + 22 * s, 32 * s, 32 * s};
+    private boolean orbitKeybindsView() {
+        return orbitViewCategory() >= 0 && categoryAtRail(railIndex) == Category.KEYBINDS && !friendsOnly && !activeOnly && !searchActive();
     }
 
-    private float orbitPanelX() {
-        return orbitContentX() + orbitContentW() - DETAIL_W * orbitDetailScale();
+    /** Pages that fill a wide card instead of listing modules. */
+    private boolean orbitPageView() {
+        return orbitConfigView() || orbitKeybindsView();
     }
 
-    private float orbitPanelY() {
-        return orbitBodyY() + Math.max(0, (orbitBodyH() - DETAIL_H * orbitDetailScale()) / 2);
+    private float orbitPanelX() { return width - (28 + ORBIT_DETAIL_W) * orbitScale(); }
+
+    private float orbitPanelY() { return orbitCardY(); }
+
+    /** Scale of the settings panel's own coordinates on screen. */
+    private float orbitDetailScale() { return ORBIT_DETAIL_W * orbitScale() / DETAIL_W; }
+
+    /** Smoked glass with a bright bevelled edge, shared by the list and the settings panel. */
+    private void orbitGlass(Renderer2D r, float x, float y, float w, float h, float radius, float line) {
+        r.sdf.shadow(x, y + 8 * line, w, h, radius, 18 * line, 0x66000000);
+        r.blur.liquidGlass(r, x, y, w, h, radius, 0xFF0D0D13, 0, .74f, .5f);
+        r.sdf.gradientRoundedRect(x, y, w, h, radius, 0x24FFFFFF, 0x05FFFFFF, 0x0AFFFFFF, 0x14FFFFFF);
+        r.sdf.gradientBorder(x, y, w, h, radius, 1.8f * line, 0xD9FFFFFF, 0x99FFFFFF, 0x66FFFFFF, 0x80FFFFFF);
     }
 
-    /** Scale of the settings panel inside the open category. */
-    private float orbitDetailScale() {
-        return Math.min(orbitScale() * 1.25f, Math.min(orbitBodyH() / DETAIL_H, orbitContentW() * .6f / DETAIL_W));
-    }
-
-    private float[] orbitHeroRect() {
-        float s = orbitScale();
-        float w = orbitPanelX() - orbitContentX() - 22 * s;
-        return new float[]{orbitContentX(), orbitBodyY() + 4 * s, w, orbitBodyH() - 8 * s};
-    }
-
-    private float[] orbitHeroToggleRect() {
-        float s = orbitScale();
-        float[] h = orbitHeroRect();
-        return new float[]{h[0] + 22 * s, h[1] + h[3] - 62 * s, h[2] - 44 * s, 40 * s};
-    }
-
-    private void drawOrbitSphere(Renderer2D r, float mx, float my) {
-        float cx = width / 2f, cy = orbitCy(), s = orbitScale();
-        float w = orbitCardW(), h = orbitCardH();
+    /** Raised row or button on the glass; {@code lit} 0..1 fills it with the accent. */
+    private void orbitBevel(Renderer2D r, float x, float y, float w, float h, float radius, float line, float hover, float lit) {
         int accent = owner.accentColor() | 0xFF000000;
-        boolean motion = !owner.reduceMotion();
-        float pulse = motion ? (float) Math.sin(orbitTime * 1.4f) * .5f + .5f : .5f;
-        // Breathing accent aura behind the card.
-        r.sdf.shadow(cx - w / 2 - 10 * s, cy - h / 2 - 10 * s, w + 20 * s, h + 20 * s, 36 * s, (60 + 20 * pulse) * s,
-                dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .22f + .10f * pulse));
-        r.sdf.shadow(cx - w * .3f, cy + h / 2 - 10 * s, w * .6f, 30 * s, 15 * s, 40 * s, 0x88000000);
-        // Two tilted orbits wrapping the card, each carrying a glowing satellite with a tail.
-        for (int k = 0; k < 2; k++) {
-            double tilt = Math.toRadians(k == 0 ? -7 : 9);
-            float rx = w * (k == 0 ? .60f : .57f), ry = h * (k == 0 ? .30f : .38f);
-            float cos = (float) Math.cos(tilt), sin = (float) Math.sin(tilt);
-            int segments = 140;
-            float px = 0, py = 0;
-            for (int i = 0; i <= segments; i++) {
-                double a = i * Math.PI * 2 / segments;
-                float ex = rx * (float) Math.cos(a), ey = ry * (float) Math.sin(a);
-                float x = cx + ex * cos - ey * sin, y = cy + ex * sin + ey * cos;
-                if (i > 0) {
-                    float near = (float) (Math.sin(a) * .5 + .5);
-                    r.sdf.roundLine(px, py, x, y, (.8f + 1f * near) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .10f + .28f * near));
-                }
-                px = x; py = y;
-            }
-            double head = (motion ? orbitTime * (k == 0 ? .32 : -.26) : 0) + k * 2.6;
-            for (int j = 0; j < 22; j++) {
-                double a = head - j * .022 * (k == 0 ? 1 : -1);
-                float ex = rx * (float) Math.cos(a), ey = ry * (float) Math.sin(a);
-                float x = cx + ex * cos - ey * sin, y = cy + ex * sin + ey * cos;
-                float fade = 1 - j / 22f;
-                if (j == 0) {
-                    r.sdf.shadow(x - 4 * s, y - 4 * s, 8 * s, 8 * s, 4 * s, 9 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .95f));
-                    r.sdf.circle(x, y, 2.8f * s, 0xFFFFFFFF);
-                } else {
-                    r.sdf.circle(x, y, 1.9f * s * fade, dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .5f), .75f * fade));
-                }
-            }
+        r.sdf.gradientRoundedRect(x, y, w, h, radius, ObservatoryPalette.mix(0x40FFFFFF, 0x5CFFFFFF, hover),
+                0x59000000, 0x73000000, ObservatoryPalette.mix(0x1CFFFFFF, 0x38FFFFFF, hover));
+        if (lit > .01f) {
+            r.sdf.gradientRoundedRect(x, y, w, h, radius, ObservatoryPalette.alpha(accent, .50f * lit),
+                    ObservatoryPalette.alpha(accent, .34f * lit), ObservatoryPalette.alpha(accent, .16f * lit), ObservatoryPalette.alpha(accent, .24f * lit));
         }
+        r.sdf.gradientBorder(x, y, w, h, radius, 1.1f * line, ObservatoryPalette.mix(0x80FFFFFF, 0xE6FFFFFF, Math.max(hover, lit * .6f)),
+                ObservatoryPalette.mix(0xB3FFFFFF, 0xFFFFFFFF, hover), 0x40FFFFFF, 0x2EFFFFFF);
     }
 
     private void drawOrbitCard(Renderer2D r, GuiGraphicsExtractor graphics, float mx, float my) {
         float s = orbitScale();
+        boolean motion = !owner.reduceMotion();
+        orbitOpenTime += Math.min(deltaTime, .05f);
+        if (orbitDetail != null) orbitShownDetail = orbitDetail;
+        float detailTarget = orbitDetail != null ? 1 : 0;
+        orbitDetailBlend = motion ? FrameClock.approach(orbitDetailBlend, detailTarget, 12, deltaTime) : detailTarget;
+        if (Math.abs(orbitDetailBlend - detailTarget) < .003f) orbitDetailBlend = detailTarget;
         float x = orbitCardX(), y = orbitCardY(), w = orbitCardW(), h = orbitCardH();
         int accent = owner.accentColor() | 0xFF000000;
-        boolean motion = !owner.reduceMotion();
-        float dt = Math.min(deltaTime, .05f);
-        orbitPop = FrameClock.approach(orbitPop, 0, 8, deltaTime);
-        orbitOpenTime += dt;
-        if (orbitDetail != null && orbitDetail != orbitShownDetail) {
-            orbitShownDetail = orbitDetail;
-            orbitDetailTime = 0;
-        }
-        orbitDetailTime += dt;
-        float detailTarget = orbitDetail != null ? 1 : 0;
-        orbitDetailBlend = motion ? FrameClock.approach(orbitDetailBlend, detailTarget, 9, deltaTime) : detailTarget;
-        if (Math.abs(orbitDetailBlend - detailTarget) < .003f) orbitDetailBlend = detailTarget;
+        orbitGlass(r, x, y, w, h, 18 * s, s);
 
-        // ---- Card body: dark liquid glass, accent wash, drifting stardust.
-        r.sdf.shadow(x, y + 14 * s, w, h, 30 * s, 34 * s, 0x77000000);
-        r.blur.liquidGlass(r, x, y, w, h, 30 * s, 0xFF090814, 0, .66f, .4f);
-        r.sdf.gradientRoundedRect(x, y, w, h, 30 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .22f), 0x18000000,
-                0x2A000000, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .08f));
-        try (var clip = r.clips.push(x, y, w, h)) {
-            for (int i = 0; i < 34; i++) {
-                float seedX = (i * 0.618034f) % 1f, seedY = (i * 0.414214f + .2f) % 1f;
-                float speed = .012f + (i % 5) * .004f;
-                float py = y + h * (1 - ((seedY + orbitTime * speed) % 1f));
-                float px = x + w * seedX + (float) Math.sin(orbitTime * .6f + i) * 6 * s;
-                float tw = (float) Math.sin(orbitTime * (1.5f + i % 3) + i * 1.7f) * .5f + .5f;
-                r.sdf.circle(px, py, (.7f + (i % 3) * .45f) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .6f), .10f + .35f * tw));
-            }
-            // Rail panel tint.
-            r.sdf.gradientRoundedRect(x, y, orbitRailW() + 8 * s, h, 30 * s, 0x1AFFFFFF, 0x0CFFFFFF, 0x00FFFFFF, 0x08FFFFFF);
-        }
-        float divX = x + orbitRailW() + 8 * s, divH = (h - 48 * s) / 2;
-        r.sdf.gradientRoundedRect(divX, y + 24 * s, 1 * s, divH, .5f * s, 0x00FFFFFF, 0x30FFFFFF, 0x30FFFFFF, 0x00FFFFFF);
-        r.sdf.gradientRoundedRect(divX, y + 24 * s + divH, 1 * s, divH, .5f * s, 0x30FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x30FFFFFF);
-        // Rim light that slowly travels around the card.
-        float phase = motion ? orbitTime * .6f : 0;
-        int[] rim = new int[4];
-        for (int k = 0; k < 4; k++) {
-            float v = (float) Math.sin(phase + k * Math.PI / 2) * .5f + .5f;
-            rim[k] = dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, v), .35f + .55f * v);
-        }
-        r.sdf.gradientBorder(x, y, w, h, 30 * s, 1.2f * s, rim[0], rim[1], rim[2], rim[3]);
-
-        drawOrbitRail(r, mx, my);
-
-        // ---- Header: title, subtitle, search field.
-        int view = orbitViewCategory();
+        // ---- Header: back, title, active filter, previous and next category.
         TextRenderer bold = semibold(r);
-        float cx0 = orbitContentX(), cw = orbitContentW();
-        float[] search = orbitSearchRect();
-        boolean inDetail = orbitDetail != null;
-        String title = inDetail ? orbitDetail.name() : (view >= 0 ? ORBIT_NAMES[view].charAt(0)
-                + ORBIT_NAMES[view].substring(1).toLowerCase(Locale.ROOT) : "");
-        float since = inDetail ? orbitDetailTime : orbitOpenTime;
-        float titleIn = motion ? easeOutCubic(since / .5f) : 1;
-        float titleSize = 24 * s;
-        String shown = fit(bold, title, titleSize, search[0] - cx0 - 40 * s);
-        float titleY = y + 34 * s;
-        try (var titleFade = r.pushOpacity(titleIn)) {
-            float tx = cx0 + (1 - titleIn) * 18 * s;
-            drawLabel(bold, shown, tx, titleY + 1.5f * s, titleSize, 0x66000000);
-            drawLabel(bold, shown, tx, titleY, titleSize, 0xFFFFFFFF);
-            String sub;
-            if (inDetail) sub = orbitDetail.isEnabled() ? "Enabled  \u00b7  tune it below" : "Disabled  \u00b7  tune it below";
-            else if (orbitConfigView()) sub = "Save, load and share your setups";
-            else if (orbitFriendsView()) sub = orbitFriends().size() + " saved friends";
-            else {
-                List<Module> modules = orbitModules();
-                int on = 0;
-                for (Module module : modules) if (module.isEnabled()) on++;
-                sub = modules.size() + " modules  \u00b7  " + on + " enabled";
-            }
-            drawLabel(r.text, fit(r.text, sub, 9.5f * s, search[0] - cx0 - 30 * s), tx, titleY + 22 * s,
-                    9.5f * s, 0xFFB5B8CC);
-            float dotX = tx + bold.measure(shown, titleSize).width() + 12 * s;
-            float grow = motion ? easeOutCubic((since - .15f) / .5f) : 1;
-            if (grow > .01f) {
-                r.sdf.shadow(dotX - 3 * s, titleY - 3 * s, 6 * s, 6 * s, 3 * s, 7 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .8f * grow));
-                r.sdf.circle(dotX, titleY, 3.2f * s * grow, dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .4f));
-            }
+        for (int i = 0; i < 3; i++) {
+            float[] b = orbitHeaderButton(i);
+            float hover = uiAnim("orbit-header-" + i, inside(mx, my, b[0], b[1], b[2], b[3]) ? 1 : 0, 16);
+            orbitBevel(r, b[0], b[1], b[2], b[3], 8 * s, s, hover, 0);
+            float bx = b[0] + b[2] / 2, by = b[1] + b[3] / 2, tip = (i == 2 ? 2.5f : -2.5f) * s;
+            r.sdf.roundLine(bx - tip, by - 5 * s, bx + tip, by, 1.7f * s, 0xFFFFFFFF);
+            r.sdf.roundLine(bx + tip, by, bx - tip, by + 5 * s, 1.7f * s, 0xFFFFFFFF);
         }
-
-        boolean searchHot = inside(mx, my, search[0], search[1], search[2], search[3]);
-        float searchTarget = searchHot || searching ? 1 : 0;
-        orbitSearchHover = motion ? FrameClock.approach(orbitSearchHover, searchTarget, 14, deltaTime) : searchTarget;
-        if (!inDetail && !orbitConfigView()) {
-            float sx = search[0], sy = search[1], sw = search[2], sh = search[3];
-            if (orbitSearchHover > .01f) r.sdf.shadow(sx, sy, sw, sh, sh / 2, 12 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .35f * orbitSearchHover));
-            r.sdf.gradientRoundedRect(sx, sy, sw, sh, sh / 2,
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x1AFFFFFF, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .30f), orbitSearchHover), 0x10FFFFFF, 0x10FFFFFF,
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x22FFFFFF, 0x33FFFFFF, orbitSearchHover));
-            r.sdf.border(sx, sy, sw, sh, sh / 2, .9f * s, dev.saturnclient.renderer.ObservatoryPalette.mix(0x40FFFFFF, 0xCCFFFFFF, orbitSearchHover));
-            float gx = sx + 17 * s, gy = sy + sh / 2 - 1 * s;
-            r.sdf.border(gx - 5 * s, gy - 5 * s, 10 * s, 10 * s, 5 * s, 1.4f * s, 0xDDFFFFFF);
-            r.sdf.roundLine(gx + 3.6f * s, gy + 3.6f * s, gx + 7 * s, gy + 7 * s, 1.5f * s, 0xDDFFFFFF);
-            String text = searching ? query + (System.nanoTime() / 500_000_000L % 2 == 0 ? "|" : "")
-                    : (query.isEmpty() ? "Search modules" : query);
-            String key = "CTRL F";
-            float kw = bold.measure(key, 7 * s).width() + 10 * s;
-            drawLabel(r.text, fit(r.text, text, 9.5f * s, sw - kw - 52 * s), sx + 32 * s, sy + sh / 2, 9.5f * s,
-                    searching || !query.isEmpty() ? 0xFFFFFFFF : 0xFFA9ACC2);
-            r.sdf.roundedRect(sx + sw - kw - 8 * s, sy + sh / 2 - 8 * s, kw, 16 * s, 5 * s, 0x22FFFFFF);
-            drawLabel(bold, key, sx + sw - kw - 3 * s, sy + sh / 2, 7 * s, 0xFFD0D2E2);
-        }
-
-        // ---- Body: grid / friends / configs, crossfading into the settings panel.
-        float listAlpha = 1 - orbitDetailBlend;
-        if (listAlpha > .005f) {
-            try (var fade = r.pushOpacity(listAlpha)) {
-                if (orbitConfigView()) {
-                    float bodyY = orbitBodyY(), bodyH = orbitBodyH();
-                    configPanel.shape(bodyY, bodyH, 9 * s);
-                    try (var clip = r.clips.push(cx0, bodyY, cw, bodyH)) {
-                        configPanel.render(r, cx0, bodyY, cw, bodyH, mx, my, 0xFFFFFFFF);
-                    }
-                } else if (orbitFriendsView()) {
-                    drawOrbitFriends(r, mx, my);
-                } else {
-                    drawOrbitList(r, inDetail ? -9999 : mx, my, -orbitDetailBlend * 40 * s);
-                }
-            }
-        }
-        if (orbitDetailBlend > .005f && selectedModule() != null) {
-            drawOrbitDetail(r, graphics, mx, my, orbitDetailBlend);
-        }
-
-        // ---- Footer hints.
-        float hintY = y + h - 21 * s, hx = cx0;
-        if (orbitFriendsView()) {
-            hx += keyHint(r, "ESC", "Back", hx, hintY, s) + 16 * s;
-            keyHint(r, "MMB", "Add a player in game", hx, hintY, s);
-        } else if (inDetail) {
-            hx += keyHint(r, "ESC", "Back to modules", hx, hintY, s) + 16 * s;
-            keyHint(r, "SCROLL", "More settings", hx, hintY, s);
-        } else {
-            hx += keyHint(r, "LMB", "Toggle", hx, hintY, s) + 16 * s;
-            hx += keyHint(r, "RMB", "Settings", hx, hintY, s) + 16 * s;
-            hx += keyHint(r, "CTRL F", "Search", hx, hintY, s) + 16 * s;
-            keyHint(r, "ESC", "Back", hx, hintY, s);
-        }
-    }
-
-    /** Left rail: back button, every category with live counts, and a sliding accent pill. */
-    private void drawOrbitRail(Renderer2D r, float mx, float my) {
-        float s = orbitScale();
-        float x = orbitCardX(), y = orbitCardY();
-        int accent = owner.accentColor() | 0xFF000000;
-        boolean motion = !owner.reduceMotion();
-        TextRenderer bold = semibold(r);
-
-        float[] back = orbitBackRect();
-        boolean backHot = inside(mx, my, back[0], back[1], back[2], back[3]);
-        float backHover = uiAnim("orbit-back", backHot ? 1 : 0, 16);
-        if (backHover > .01f) r.sdf.shadow(back[0], back[1], back[2], back[3], 10 * s, 10 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .45f * backHover));
-        r.sdf.gradientRoundedRect(back[0], back[1], back[2], back[3], 10 * s,
-                dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(0xFFFFFFFF, accent, backHover), .16f + .34f * backHover),
-                0x14FFFFFF, 0x14FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .22f + .2f * backHover));
-        r.sdf.border(back[0], back[1], back[2], back[3], 10 * s, .8f * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .3f + .5f * backHover));
-        float nudge = -2.5f * s * backHover, bcx = back[0] + back[2] / 2, bcy = back[1] + back[3] / 2;
-        r.sdf.roundLine(bcx + 3 * s + nudge, bcy - 5 * s, bcx - 2.5f * s + nudge, bcy, 1.7f * s, 0xFFFFFFFF);
-        r.sdf.roundLine(bcx - 2.5f * s + nudge, bcy, bcx + 3 * s + nudge, bcy + 5 * s, 1.7f * s, 0xFFFFFFFF);
-        drawLabel(bold, "Saturn", back[0] + back[2] + 10 * s, bcy - 6 * s, 13 * s, 0xFFFFFFFF);
-        drawLabel(r.text, orbitDetail != null ? "BACK TO LIST" : "BACK TO ORBIT", back[0] + back[2] + 10 * s,
-                bcy + 8 * s, 7.5f * s, 0xFF9EA1B8);
-        drawLabel(bold, "CATEGORIES", x + 22 * s, y + 72 * s, 7.5f * s, 0xFF8E91A8);
-
-        int active = orbitViewCategory();
-        if (active >= 0) {
-            float[] pr = orbitRailRect(active);
-            float target = pr[1];
-            orbitRailPill = orbitRailPill < 0 || !motion ? target : FrameClock.approach(orbitRailPill, target, 13, deltaTime);
-            float stretch = Math.min(14 * s, Math.abs(target - orbitRailPill) * .35f);
-            float py = orbitRailPill - stretch / 2, ph = pr[3] + stretch;
-            r.sdf.shadow(pr[0], py, pr[2], ph, 12 * s, 14 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .45f));
-            r.sdf.gradientRoundedRect(pr[0], py, pr[2], ph, 12 * s,
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .18f), dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .82f),
-                    dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .7f), .85f), dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), .9f));
-            r.sdf.gradientBorder(pr[0], py, pr[2], ph, 12 * s, 1 * s, 0xDDFFFFFF, 0x55FFFFFF, 0x22FFFFFF, 0x88FFFFFF);
-        }
-        for (int i = 0; i < ORBIT_NAMES.length; i++) {
-            float[] rr = orbitRailRect(i);
-            boolean hot = inside(mx, my, rr[0], rr[1], rr[2], rr[3]);
-            orbitRailHover[i] = motion ? FrameClock.approach(orbitRailHover[i], hot ? 1 : 0, 15, deltaTime) : (hot ? 1 : 0);
-            float hv = orbitRailHover[i];
-            boolean isActive = i == active;
-            float enter = motion ? easeOutCubic((orbitOpenTime * 1.2f + .15f - i * .05f) / .4f) : 1;
-            try (var fade = r.pushOpacity(Math.max(enter, isActive ? 1 : 0))) {
-                float shift = (1 - enter) * -16 * s + hv * 3 * s;
-                if (!isActive && hv > .01f) {
-                    r.sdf.roundedRect(rr[0], rr[1], rr[2], rr[3], 12 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .08f * hv));
-                }
-                Identifier icon = i == 2 ? ORBIT_FRIENDS_ICON : CATEGORIES[RAIL_CATEGORY[ORBIT_RAIL[i]]].icon();
-                float iconSize = 16 * s;
-                r.textures.icon(icon, rr[0] + 14 * s + shift, rr[1] + rr[3] / 2 - iconSize / 2, iconSize,
-                        isActive ? 0xFFFFFFFF : dev.saturnclient.renderer.ObservatoryPalette.mix(0xFFA6A9BE, 0xFFFFFFFF, hv));
-                String name = ORBIT_NAMES[i].charAt(0) + ORBIT_NAMES[i].substring(1).toLowerCase(Locale.ROOT);
-                drawLabel(bold, name, rr[0] + 40 * s + shift, rr[1] + rr[3] / 2, 10.5f * s,
-                        isActive ? 0xFFFFFFFF : dev.saturnclient.renderer.ObservatoryPalette.mix(0xFFC3C6D8, 0xFFFFFFFF, hv));
-                int[] counts = orbitCategoryCounts(i);
-                if (counts[1] > 0) {
-                    String badge = counts[0] > 0 ? counts[0] + "/" + counts[1] : String.valueOf(counts[1]);
-                    float bw = bold.measure(badge, 7.5f * s).width() + 12 * s, bh = 16 * s;
-                    float bx = rr[0] + rr[2] - bw - 8 * s, by = rr[1] + rr[3] / 2 - bh / 2;
-                    boolean lit = counts[0] > 0;
-                    r.sdf.roundedRect(bx, by, bw, bh, bh / 2, isActive ? 0x33FFFFFF
-                            : lit ? dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .28f) : 0x14FFFFFF);
-                    if (lit && !isActive) r.sdf.border(bx, by, bw, bh, bh / 2, .7f * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .7f));
-                    drawLabel(bold, badge, bx + 6 * s, rr[1] + rr[3] / 2, 7.5f * s,
-                            isActive || lit ? 0xFFFFFFFF : 0xFF9EA1B8);
-                }
-            }
-        }
-        // Footer of the rail: total active modules with a heartbeat dot.
+        float[] chip = orbitActiveChip();
         int total = 0;
         for (Module module : manager.modules()) if (module.isEnabled()) total++;
-        float fy = y + orbitCardH() - 30 * s;
-        float beat = motion ? (float) Math.sin(orbitTime * 3) * .5f + .5f : 1;
-        r.sdf.shadow(x + 19 * s, fy - 3 * s, 6 * s, 6 * s, 3 * s, 6 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(total > 0 ? accent : 0xFF808080, .4f + .5f * beat));
-        r.sdf.circle(x + 22 * s, fy, 3 * s, total > 0 ? dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .4f) : 0xFF8A8A8A);
-        drawLabel(bold, total + " active", x + 32 * s, fy - 5 * s, 9.5f * s, 0xFFFFFFFF);
-        drawLabel(r.text, "of " + manager.modules().size() + " modules", x + 32 * s, fy + 7 * s, 7.5f * s, 0xFF9EA1B8);
-    }
+        float chipHover = uiAnim("orbit-active", inside(mx, my, chip[0], chip[1], chip[2], chip[3]) ? 1 : 0, 16);
+        orbitBevel(r, chip[0], chip[1], chip[2], chip[3], chip[3] / 2, s, chipHover, activeOnly ? 1 : 0);
+        r.sdf.circle(chip[0] + 13 * s, chip[1] + chip[3] / 2, 3 * s, total > 0 ? ObservatoryPalette.mix(accent, 0xFFFFFFFF, .25f) : 0xFF8A8A8A);
+        drawLabel(bold, total + " active", chip[0] + 22 * s, chip[1] + chip[3] / 2, 10 * s, 0xFFFFFFFF);
 
-    /** Enabled and total counts for an orbit category (friends: saved friends). */
-    private int[] orbitCategoryCounts(int i) {
-        int rail = ORBIT_RAIL[i];
-        if (RAIL_CATEGORY[rail] < 0) return new int[]{0, SaturnClient.FRIENDS.list().size()};
-        Category category = CATEGORIES[RAIL_CATEGORY[rail]];
-        int on = 0, all = 0;
-        for (Module module : manager.modules()) {
-            if (module.category() != category) continue;
-            all++;
-            if (module.isEnabled()) on++;
+        int view = orbitViewCategory();
+        boolean results = searchActive() && !orbitPageView() && !orbitFriendsView();
+        String title = results ? "Search results" : activeOnly ? "Active modules" : view >= 0 ? ORBIT_NAMES[view] : "";
+        int hotGroup = orbitGroupAt(mx, my);
+        String sub;
+        if (orbitConfigView()) sub = "Save, load and share your setups";
+        else if (orbitKeybindsView()) sub = keybindsPage.subtitle();
+        else if (orbitFriendsView()) {
+            int count = orbitFriends().size();
+            sub = count + (count == 1 ? " saved friend" : " saved friends");
+        } else if (hotGroup >= 0) {
+            sub = hotGroup == 0 ? "Show every combat module" : "Show " + CombatGroup.values()[hotGroup - 1].title + " modules";
+        } else {
+            int count = orbitModules().size();
+            sub = count + (count == 1 ? " module" : " modules");
+            if (orbitGroupsShown() && combatGroup != null) sub = combatGroup.title + "  \u00b7  " + sub;
         }
-        return new int[]{on, all};
+        float tx = orbitContentX() + 38 * s, tw = chip[0] - tx - 8 * s;
+        if (orbitPageView()) {
+            TextRenderer heavy = PageStyle.heavy(r);
+            heavy.draw(title, tx, heavy.topInBox(y + 14 * s, 26 * s, 25 * s), 25 * s, 0xFFFFFFFF);
+            drawLabel(r.text, fit(r.text, sub, 11 * s, tw), tx, y + 54 * s, 11 * s, 0xFFC0C2D0);
+        } else {
+            drawLabel(bold, fit(bold, title, 19 * s, tw), tx, y + 28 * s, 19 * s, 0xFFFFFFFF);
+            drawLabel(r.text, fit(r.text, sub, 10.5f * s, tw), tx, y + 47 * s, 10.5f * s, 0xFFC0C2D0);
+        }
+
+        if (!orbitPageView()) drawOrbitSearch(r, mx, my, s, accent);
+        if (orbitGroupsShown()) drawOrbitGroups(r, hotGroup, s);
+        if (orbitCodesShown()) drawOrbitCode(r, mx, my, s, accent);
+
+        if (orbitConfigView()) {
+            float bodyY = orbitBodyY(), bodyH = orbitBodyH();
+            configPanel.shape(bodyY, bodyH, 9 * s);
+            try (var clip = r.clips.push(orbitContentX(), bodyY, orbitContentW(), bodyH)) {
+                configPanel.render(r, orbitContentX(), bodyY, orbitContentW(), bodyH, mx, my, 0xFFFFFFFF);
+            }
+        } else if (orbitKeybindsView()) {
+            float bodyY = orbitBodyY(), bodyH = orbitBodyH();
+            keybindsPage.render(r, orbitContentX(), bodyY, orbitContentW(), bodyH, mx, my, deltaTime, owner.reduceMotion());
+        } else if (orbitFriendsView()) {
+            drawOrbitFriends(r, mx, my);
+        } else {
+            drawOrbitList(r, mx, my);
+        }
+        if (orbitDetailBlend > .005f && selectedModule() != null) drawOrbitDetail(r, graphics, mx, my, orbitDetailBlend);
+
+        // ---- Footer hints.
+        float hintY = y + h - 19 * s, hx = orbitContentX(), gap = 11 * s;
+        if (binding != null) {
+            hx += keyHint(r, "ANY KEY", "Set bind", hx, hintY, s) + gap;
+            keyHint(r, "ESC", "Clear bind", hx, hintY, s);
+        } else if (orbitConfigView()) {
+            keyHint(r, "ESC", "Back", hx, hintY, s);
+        } else if (orbitKeybindsView()) {
+            hx += keyHint(r, "LMB", "Show a key", hx, hintY, s) + gap;
+            hx += keyHint(r, "SCROLL", "Browse", hx, hintY, s) + gap;
+            keyHint(r, "ESC", "Back", hx, hintY, s);
+        } else if (orbitFriendsView()) {
+            hx += keyHint(r, "ESC", "Back", hx, hintY, s) + gap;
+            keyHint(r, "MMB", "Add a player in game", hx, hintY, s);
+        } else if (orbitCursor >= 0) {
+            hx += keyHint(r, "ARROWS", "Move", hx, hintY, s) + gap;
+            hx += keyHint(r, "ENTER", "Toggle", hx, hintY, s) + gap;
+            keyHint(r, "TAB", "Settings", hx, hintY, s);
+        } else {
+            hx += keyHint(r, "LMB", "Toggle", hx, hintY, s) + gap;
+            hx += keyHint(r, "RMB", "Settings", hx, hintY, s) + gap;
+            hx += keyHint(r, "MMB", "Bind", hx, hintY, s) + gap;
+            keyHint(r, "ESC", orbitDetail == null && searchActive() ? "Clear" : "Back", hx, hintY, s);
+        }
     }
 
-    private void drawOrbitList(Renderer2D r, float mx, float my, float offsetX) {
-        float s = orbitScale();
-        float bodyX = orbitContentX(), bodyY = orbitBodyY();
-        float bodyW = orbitContentW(), bodyH = orbitBodyH();
-        int accent = owner.accentColor() | 0xFF000000;
-        boolean motion = !owner.reduceMotion();
-        List<Module> modules = orbitModules();
-        int cols = orbitCols();
+    private void drawOrbitSearch(Renderer2D r, float mx, float my, float s, int accent) {
+        float[] b = orbitSearchRect();
+        float focus = uiAnim("orbit-search", searching ? 1 : inside(mx, my, b[0], b[1], b[2], b[3]) ? .5f : 0, 14);
+        if (focus > .01f) r.sdf.shadow(b[0], b[1], b[2], b[3], 9 * s, 9 * s, ObservatoryPalette.alpha(accent, .4f * focus));
+        r.sdf.roundedRect(b[0], b[1], b[2], b[3], 9 * s, 0x66000000);
+        r.sdf.gradientBorder(b[0], b[1], b[2], b[3], 9 * s, 1.2f * s, 0x66FFFFFF, ObservatoryPalette.mix(0xCCFFFFFF, 0xFFFFFFFF, focus),
+                0xCCFFFFFF, 0x66FFFFFF);
+        float cy = b[1] + b[3] / 2, gx = b[0] + 16 * s;
+        r.sdf.border(gx - 5 * s, cy - 6 * s, 10 * s, 10 * s, 5 * s, 1.4f * s, 0xDDFFFFFF);
+        r.sdf.roundLine(gx + 3.6f * s, cy + 2.6f * s, gx + 7 * s, cy + 6 * s, 1.5f * s, 0xDDFFFFFF);
+        String text = searching ? query + (System.nanoTime() / 500_000_000L % 2 == 0 ? "|" : "")
+                : query.isEmpty() ? (orbitFriendsView() ? "Search or add a friend" : "Search all modules...") : query;
+        TextRenderer bold = semibold(r);
+        String key = query.isEmpty() ? "CTRL F" : "CLEAR";
+        float kw = bold.measure(key, 8 * s).width() + 10 * s;
+        drawLabel(r.text, fit(r.text, text, 11.5f * s, b[2] - kw - 52 * s), b[0] + 31 * s, cy, 11.5f * s,
+                searching || !query.isEmpty() ? 0xFFFFFFFF : 0xFFB4B6C4);
+        r.sdf.roundedRect(b[0] + b[2] - kw - 8 * s, cy - 8 * s, kw, 16 * s, 5 * s, 0x2EFFFFFF);
+        drawLabel(bold, key, b[0] + b[2] - kw - 3 * s, cy, 8 * s, 0xFFE0E2EC);
+    }
 
+    /** Picture buttons for the weapon groups; the first one is a plain grid that shows everything. */
+    private void drawOrbitGroups(Renderer2D r, int hot, float s) {
+        for (int i = 0; i <= CombatGroup.values().length; i++) {
+            CombatGroup group = i == 0 ? null : CombatGroup.values()[i - 1];
+            float[] g = orbitGroupRect(i);
+            float hover = uiAnim("orbit-group-" + i, hot == i ? 1 : 0, 16);
+            float lit = uiAnim("orbit-group-on-" + i, combatGroup == group ? 1 : 0, 12);
+            orbitBevel(r, g[0], g[1], g[2], g[3], 10 * s, s, hover, lit);
+            float cx = g[0] + g[2] / 2, cy = g[1] + g[3] / 2 - hover * 1.5f * s;
+            if (group == null) {
+                for (int k = 0; k < 4; k++) {
+                    r.sdf.roundedRect(cx + (k % 2 == 0 ? -10 : 2) * s, cy + (k < 2 ? -10 : 2) * s, 8 * s, 8 * s, 2 * s, 0xFFFFFFFF);
+                }
+            } else {
+                float size = (32 + 3 * hover) * s;
+                r.textures.pixelArt(group.picture, cx - size / 2, cy - size / 2, size, 0xFFFFFFFF);
+            }
+        }
+    }
+
+    private void drawOrbitList(Renderer2D r, float mx, float my) {
+        float s = orbitScale();
+        float bodyX = orbitContentX(), bodyY = orbitBodyY(), bodyW = orbitContentW(), bodyH = orbitBodyH();
+        int accent = owner.accentColor() | 0xFF000000;
+        List<Module> modules = orbitModules();
         orbitTarget = Math.clamp(orbitTarget, 0, maxOrbitScroll());
-        orbitScroll = motion ? FrameClock.approach(orbitScroll, orbitTarget, 18, deltaTime) : orbitTarget;
+        orbitScroll = owner.reduceMotion() ? orbitTarget : FrameClock.approach(orbitScroll, orbitTarget, 18, deltaTime);
         if (Math.abs(orbitScroll - orbitTarget) < 0.05f) orbitScroll = orbitTarget;
         float stride = (ORBIT_CELL_H + ORBIT_CELL_GAP) * s;
-        int firstRow = (int) (orbitScroll / stride);
-        int hotCell = orbitDetail == null ? orbitCellAt(mx, my) : -1;
+        int first = (int) (orbitScroll / stride);
+        if (orbitCursor >= modules.size()) orbitCursor = modules.size() - 1;
+        int hot = orbitCursor >= 0 ? orbitCursor : orbitCellAt(mx, my);
 
-        try (var clip = r.clips.push(bodyX - 14 * s, bodyY, bodyW + 28 * s, bodyH)) {
+        try (var clip = r.clips.push(bodyX - 6 * s, bodyY, bodyW + 12 * s, bodyH)) {
             if (modules.isEmpty()) {
-                float cx = bodyX + bodyW / 2, cy = bodyY + bodyH * .40f;
-                float bob = motion ? (float) Math.sin(orbitTime * 2) * 4 * s : 0;
-                r.sdf.shadow(cx - 30 * s, cy - 30 * s + bob, 60 * s, 60 * s, 30 * s, 20 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .4f));
-                r.sdf.gradientRoundedRect(cx - 28 * s, cy - 28 * s + bob, 56 * s, 56 * s, 28 * s,
-                        dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), accent, dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .7f), dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .5f));
-                r.sdf.border(cx - 8 * s, cy - 10 * s + bob, 14 * s, 14 * s, 7 * s, 2 * s, 0xFFFFFFFF);
-                r.sdf.roundLine(cx + 4 * s, cy + 2 * s + bob, cx + 10 * s, cy + 8 * s + bob, 2.2f * s, 0xFFFFFFFF);
-                orbitText(r, query.isBlank() ? "Nothing here yet" : "No modules match \"" + query + "\"",
-                        cx, cy + 50 * s, 13 * s, 0xFFFFFFFF);
-                orbitText(r, "Try another word or clear the search", cx, cy + 70 * s, 9 * s, 0xFF9EA1B8);
+                float cx = bodyX + bodyW / 2, cy = bodyY + bodyH * .4f;
+                orbitText(r, fit(r.text, searchActive() ? "No modules match \"" + query + "\""
+                        : activeOnly ? "Nothing is switched on" : "Nothing here yet", 14 * s, bodyW), cx, cy, 14 * s, 0xFFFFFFFF);
+                if (searchActive()) orbitText(r, "Try another word or clear the search", cx, cy + 22 * s, 10.5f * s, 0xFFB4B6C4);
             }
             for (int i = 0; i < modules.size(); i++) {
                 float[] c = orbitCellRect(i);
-                if (c[1] + c[3] < bodyY - 4 * s) continue;
+                if (c[1] + c[3] < bodyY) continue;
                 if (c[1] > bodyY + bodyH) break;
-                drawOrbitCell(r, modules.get(i), i, c, mx, my, i == hotCell, offsetX,
-                        Math.max(0, i / cols - firstRow) * cols + i % cols, accent);
+                drawOrbitCell(r, modules.get(i), i, c, mx, my, i == hot, Math.max(0, i - first), accent);
             }
         }
-        float content = (float) Math.ceil(modules.size() / (double) cols) * stride + 10 * s;
+        float content = modules.size() * stride + 8 * s;
         if (content > bodyH) {
             float thumb = Math.max(30 * s, bodyH * bodyH / content);
             float pos = bodyY + (bodyH - thumb) * Math.clamp(orbitScroll / (content - bodyH), 0, 1);
-            float sx = bodyX + bodyW + 9 * s;
-            r.sdf.roundedRect(sx, bodyY, 3 * s, bodyH, 1.5f * s, 0x12FFFFFF);
-            r.sdf.shadow(sx, pos, 3 * s, thumb, 1.5f * s, 6 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .6f));
-            r.sdf.gradientRoundedRect(sx, pos, 3 * s, thumb, 1.5f * s,
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f), accent, accent, dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f));
+            r.sdf.roundedRect(bodyX + bodyW + 7 * s, bodyY, 3 * s, bodyH, 1.5f * s, 0x1FFFFFFF);
+            r.sdf.roundedRect(bodyX + bodyW + 7 * s, pos, 3 * s, thumb, 1.5f * s, 0xD9FFFFFF);
         }
     }
 
-    /** One module card: tilts toward the cursor, glows when on, ripples when toggled. */
-    private void drawOrbitCell(Renderer2D r, Module module, int i, float[] c, float mx, float my, boolean hot,
-                               float offsetX, int stagger, int accent) {
+    /** Sideways offset of a padlock that was just clicked. */
+    private float lockShake(Module module) {
+        float shake = uiAnim(module.bindMode(), 0, 5);
+        return owner.reduceMotion() ? 0 : (float) Math.sin(shake * 26) * shake * 5 * orbitScale();
+    }
+
+    /** Switches a module, or rattles its padlock while it is still locked. */
+    private void toggleModule(Module module) {
+        if (module.locked()) {
+            uiAnims.put(module.bindMode(), new float[]{1});
+            sound(SaturnSounds.REJECT);
+            return;
+        }
+        module.toggle();
+        sound(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+    }
+
+    /** One module row: name, one line of description, bind, settings button and switch. */
+    private void drawOrbitCell(Renderer2D r, Module module, int i, float[] c, float mx, float my, boolean hot, int stagger, int accent) {
         float s = orbitScale();
         boolean motion = !owner.reduceMotion();
+        float hover = hot ? 1 : 0, pop = 0;
         if (i < orbitRowHover.length) {
-            orbitRowHover[i] = motion ? FrameClock.approach(orbitRowHover[i], hot ? 1 : 0, 13, deltaTime) : (hot ? 1 : 0);
+            hover = orbitRowHover[i] = motion ? FrameClock.approach(orbitRowHover[i], hover, 16, deltaTime) : hover;
+            pop = orbitRowPop[i] = motion ? FrameClock.approach(orbitRowPop[i], 0, 3.2f, deltaTime) : 0;
         }
-        float hover = i < orbitRowHover.length ? orbitRowHover[i] : 0;
-        float pop = 0;
-        if (i < orbitRowPop.length) {
-            orbitRowPop[i] = FrameClock.approach(orbitRowPop[i], 0, 3.2f, deltaTime);
-            pop = orbitRowPop[i];
-        }
-        boolean enabled = module.isEnabled();
-        float on = uiAnim(module, enabled ? 1 : 0, 10);
-
-        // Staggered pop-in (slight overshoot), then edge fade inside the scroll viewport.
-        float enter = motion ? Math.clamp((orbitOpenTime - .08f - stagger * .035f) / .5f, 0, 1) : 1;
-        float easeIn = easeOutCubic(enter);
-        float bodyY = orbitBodyY(), bodyH = orbitBodyH();
-        float edge = Math.min(Math.clamp((c[1] + c[3] - bodyY) / (26 * s), 0, 1),
-                Math.clamp((bodyY + bodyH - c[1]) / (26 * s), 0, 1));
-        float alpha = easeIn * (.2f + .8f * edge);
-        if (alpha <= .01f) return;
-
-        float lift = hover * 3 * s + (motion ? (float) Math.sin(pop * Math.PI) * 3 * s : 0);
-        float back = enter - 1;
-        float scaleIn = .9f + .1f * (1 + 2.2f * back * back * back + 1.2f * back * back);
-        float cw = c[2] * scaleIn, ch = c[3] * scaleIn;
-        float x = c[0] + (c[2] - cw) / 2 + offsetX, y = c[1] + (c[3] - ch) / 2 - lift + (1 - easeIn) * 18 * s;
-        // Cursor-relative tilt for a little 3D parallax.
-        float tiltX = hot ? Math.clamp((mx - (x + cw / 2)) / (cw / 2), -1, 1) * hover : 0;
-        float tiltY = hot ? Math.clamp((my - (y + ch / 2)) / (ch / 2), -1, 1) * hover : 0;
-        float radius = 16 * s;
-
-        try (var fade = r.pushOpacity(alpha)) {
-            r.sdf.shadow(x - tiltX * 4 * s, y + 8 * s - tiltY * 3 * s + lift * .6f, cw, ch, radius, (14 + 10 * hover) * s,
-                    dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFF000000, .38f + .15f * hover));
-            if (on > .01f || hover > .01f) {
-                r.sdf.shadow(x, y, cw, ch, radius, (16 + 8 * hover) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .28f * on + .18f * hover));
-            }
-            int base = dev.saturnclient.renderer.ObservatoryPalette.mix(0x14FFFFFF, 0x26FFFFFF, hover);
-            r.sdf.gradientRoundedRect(x, y, cw, ch, radius, base, 0x08FFFFFF, 0x06FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.mix(0x0EFFFFFF, 0x1CFFFFFF, hover));
-            if (on > .01f) {
-                r.sdf.gradientRoundedRect(x, y, cw, ch, radius,
-                        dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .1f), .50f * on), dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .28f * on),
-                        dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .6f), .14f * on), dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .30f * on));
-            }
-            try (var cellClip = r.clips.push(x + 1 * s, y + 1 * s, cw - 2 * s, ch - 2 * s)) {
-                // Spotlight that follows the cursor across the glass.
-                if (hover > .01f && hot) {
-                    float spot = 70 * s;
-                    r.sdf.shadow(mx - spot / 2, my - spot / 2, spot, spot, spot / 2, 34 * s,
-                            dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .16f * hover));
-                }
-                // Living shimmer across enabled cards.
-                if (on > .5f && motion) {
-                    float cycle = (orbitTime * .45f + i * .17f) % 2.2f;
-                    if (cycle < 1) {
-                        float band = cw * .28f, bx = x - band + (cw + band) * cycle;
-                        int peak = dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .13f * on);
-                        r.sdf.gradientRoundedRect(bx, y, band / 2, ch, 0, 0x00FFFFFF, 0x00FFFFFF, peak, peak);
-                        r.sdf.gradientRoundedRect(bx + band / 2, y, band / 2, ch, 0, peak, peak, 0x00FFFFFF, 0x00FFFFFF);
-                    }
-                }
-                // Toggle ripple from the click point.
-                if (pop > .01f) {
-                    float grow = (1 - pop) * Math.max(cw, ch) * 1.2f;
-                    float rx = i < orbitRippleX.length && orbitRippleX[i] != 0 ? orbitRippleX[i] : x + cw - 30 * s;
-                    float ry = i < orbitRippleY.length && orbitRippleY[i] != 0 ? orbitRippleY[i] : y + 26 * s;
-                    r.sdf.circle(rx, ry, grow, dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, enabled ? .35f : .8f), .22f * pop));
+        float on = uiAnim(module, module.isEnabled() ? 1 : 0, 12);
+        float enter = motion ? easeOutCubic((orbitOpenTime - .05f - stagger * .022f) / .35f) : 1;
+        if (enter <= .01f) return;
+        float x = c[0] + (1 - enter) * 24 * s, y = c[1], w = c[2], h = c[3], cy = y + h / 2;
+        try (var fade = r.pushOpacity(enter)) {
+            orbitBevel(r, x, y, w, h, 11 * s, s, hover, .45f * on);
+            if (pop > .01f) {
+                try (var clip = r.clips.push(x + s, y + s, w - 2 * s, h - 2 * s)) {
+                    float rx = orbitRippleX[i] != 0 ? orbitRippleX[i] : x + w - 30 * s, ry = orbitRippleY[i] != 0 ? orbitRippleY[i] : cy;
+                    r.sdf.circle(rx, ry, (1 - pop) * w, ObservatoryPalette.alpha(0xFFFFFFFF, .16f * pop));
                 }
             }
-            // Top glass highlight and a rim that flows around enabled cards.
-            r.sdf.gradientRoundedRect(x + 8 * s, y + 1 * s, cw - 16 * s, 1.2f * s, .6f * s,
-                    0x00FFFFFF, 0x00FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .35f + .3f * hover), dev.saturnclient.renderer.ObservatoryPalette.alpha(0xFFFFFFFF, .35f + .3f * hover));
-            float phase = motion ? orbitTime * 1.3f + i : 0;
-            int[] rim = new int[4];
-            for (int k = 0; k < 4; k++) {
-                float v = (float) Math.sin(phase + k * Math.PI / 2) * .5f + .5f;
-                int idle = k == 0 ? dev.saturnclient.renderer.ObservatoryPalette.mix(0x40FFFFFF, 0xAAFFFFFF, hover) : k == 3 ? dev.saturnclient.renderer.ObservatoryPalette.mix(0x26FFFFFF, 0x66FFFFFF, hover) : 0x12FFFFFF;
-                rim[k] = dev.saturnclient.renderer.ObservatoryPalette.mix(idle, dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, v), .45f + .5f * v), on);
-            }
-            r.sdf.gradientBorder(x, y, cw, ch, radius, (1 + .4f * on) * s, rim[0], rim[1], rim[2], rim[3]);
+            if (module == orbitDetail) r.sdf.roundedRect(x + 4 * s, y + 12 * s, 3 * s, h - 24 * s, 1.5f * s, 0xFFFFFFFF);
 
-            float px = tiltX * 2.5f * s, py = tiltY * 2 * s;
-            // Monogram tile with a halo when the module is on.
-            float tile = 40 * s, tx = x + 16 * s + px, ty = y + 16 * s + py;
-            if (on > .01f) {
-                float beat = motion ? (float) Math.sin(orbitTime * 2.4f + i) * .5f + .5f : .5f;
-                r.sdf.shadow(tx, ty, tile, tile, 12 * s, (8 + 6 * beat) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, (.45f + .25f * beat) * on));
-            }
-            r.sdf.gradientRoundedRect(tx, ty, tile, tile, 12 * s,
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x2AFFFFFF, dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), on),
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x12FFFFFF, accent, on),
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x0CFFFFFF, dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .7f), on),
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x20FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f), on));
-            r.sdf.gradientBorder(tx, ty, tile, tile, 12 * s, .9f * s,
-                    dev.saturnclient.renderer.ObservatoryPalette.mix(0x55FFFFFF, 0xEEFFFFFF, on), 0x18FFFFFF, 0x18FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.mix(0x30FFFFFF, 0x99FFFFFF, on));
             TextRenderer bold = semibold(r);
-            String mono = module.name().isEmpty() ? "?" : module.name().substring(0, 1).toUpperCase(Locale.ROOT);
-            float monoSize = 17 * s;
-            float monoX = tx + tile / 2 - bold.measure(mono, monoSize).width() / 2;
-            drawLabel(bold, mono, monoX + .5f * s, ty + tile / 2 + 1.2f * s, monoSize, 0x44000000);
-            drawLabel(bold, mono, monoX, ty + tile / 2, monoSize, 0xFFFFFFFF);
+            boolean listening = binding == module.bind();
+            String bind = listening ? "Press a key" : module.bind().displayValue();
+            float[] gear = orbitGearRect(new float[]{x, y, w, h});
+            float textX = x + 14 * s, right = gear[0] - 6 * s;
+            if (listening || !bind.equalsIgnoreCase("None")) {
+                bind = fit(bold, bind, 9 * s, 90 * s);
+                float chipW = bold.measure(bind, 9 * s).width() + 14 * s, chipH = 18 * s;
+                right -= chipW;
+                r.sdf.roundedRect(right, cy - chipH / 2, chipW, chipH, 6 * s, listening ? ObservatoryPalette.alpha(accent, .8f) : 0x59000000);
+                r.sdf.border(right, cy - chipH / 2, chipW, chipH, 6 * s, .8f * s, listening ? 0xEEFFFFFF : 0x66FFFFFF);
+                drawLabel(bold, bind, right + 7 * s, cy, 9 * s, 0xFFFFFFFF);
+                right -= 6 * s;
+            }
+            float textW = right - textX;
+            drawLabel(bold, fit(bold, module.name(), 13.5f * s, textW), textX, y + 19 * s, 13.5f * s, 0xFFFFFFFF);
+            BotUnlock lock = module.locked() ? BotUnlock.of(module) : null;
+            if (lock != null) {
+                BotTutorial.drawLock(r, lock, x, y, w, h, s, hover, lockShake(module), accent);
+                return;
+            }
+            String info = searchActive() || activeOnly ? module.category().title() + "  \u00b7  " + module.description() : module.description();
+            drawLabel(r.text, orbitInfoLine(r.text, module, info, 9.5f * s, textW), textX, y + 37 * s, 9.5f * s,
+                    ObservatoryPalette.mix(0xFFB4B6C4, 0xFFECEDF4, Math.max(on, hover)));
 
-            // Name and two lines of description.
-            float textX = tx + tile + 14 * s;
-            float textW = x + cw - 62 * s - textX;
-            drawLabel(bold, fit(bold, module.name(), 13 * s, textW), textX, y + 28 * s + py, 13 * s, 0xFFFFFFFF);
-            float descSize = 8.5f * s;
-            float descTop = y + 40 * s + py;
-            float lines = r.text.lineHeight(descSize) * 2 + 1 * s;
-            try (var descClip = r.clips.push(textX, descTop, x + cw - 16 * s - textX, lines)) {
-                r.text.drawWrapped(module.description(), textX, descTop, descSize, x + cw - 20 * s - textX,
-                        dev.saturnclient.renderer.ObservatoryPalette.mix(0xFFA9ACC0, 0xFFE4E6F2, Math.max(on, hover)));
-            }
-
-            int settingCount = Math.max(0, module.settings().size() - 2);
-            if (settingCount > 0) {
-                float sy = y + ch - 20 * s + py;
-                for (int d = 0; d < 3; d++) {
-                    r.sdf.roundedRect(textX + d * 4 * s, sy - (2 + d) * s, 2.4f * s, (4 + 2 * d) * s, 1.2f * s,
-                            dev.saturnclient.renderer.ObservatoryPalette.mix(0x66FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .4f), on));
-                }
-                drawLabel(r.text, settingCount + (settingCount == 1 ? " setting" : " settings"), textX + 16 * s, sy,
-                        7.5f * s, dev.saturnclient.renderer.ObservatoryPalette.mix(0xFF8E91A8, 0xFFD8DAEA, Math.max(on, hover)));
-            }
-            // Switch, bind chip and settings button.
-            drawOrbitSwitch(r, x + cw - 16 * s + px, y + 28 * s + py, on, s);
-            float[] gear = orbitGearRect(new float[]{x, y, cw, ch});
-            boolean gearHot = inside(mx, my, gear[0], gear[1], gear[2], gear[3]);
-            String bind = module.bind().displayValue();
-            if (!bind.equalsIgnoreCase("None")) {
-                float chipSize = 7.5f * s;
-                float chipW = bold.measure(bind, chipSize).width() + 14 * s, chipH = 18 * s;
-                float chipX = gear[0] - 6 * s - chipW, chipY = gear[1] + gear[3] / 2 - chipH / 2;
-                r.sdf.roundedRect(chipX, chipY + 1.2f * s, chipW, chipH, 6 * s, 0x33000000);
-                r.sdf.gradientRoundedRect(chipX, chipY, chipW, chipH, 6 * s, 0x2EFFFFFF, 0x14FFFFFF, 0x14FFFFFF, 0x2EFFFFFF);
-                r.sdf.border(chipX, chipY, chipW, chipH, 6 * s, .7f * s, 0x50FFFFFF);
-                drawLabel(bold, bind, chipX + 7 * s, chipY + chipH / 2, chipSize, 0xFFF0F1F8);
-            }
-            if (hover > .02f) {
-                try (var gearFade = r.pushOpacity(hover)) {
-                    if (gearHot) r.sdf.shadow(gear[0], gear[1], gear[2], gear[3], 7 * s, 8 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .6f));
-                    r.sdf.roundedRect(gear[0], gear[1], gear[2], gear[3], 7 * s,
-                            gearHot ? dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .6f) : 0x22FFFFFF);
-                    r.sdf.border(gear[0], gear[1], gear[2], gear[3], 7 * s, .7f * s, gearHot ? 0xCCFFFFFF : 0x40FFFFFF);
-                    float gcx = gear[0] + gear[2] / 2, gcy = gear[1] + gear[3] / 2;
-                    for (int d = -1; d <= 1; d++) r.sdf.circle(gcx + d * 5 * s, gcy, 1.5f * s, 0xFFFFFFFF);
+            float show = module == orbitDetail ? 1 : hover;
+            if (show > .02f) {
+                boolean gearHot = inside(mx, my, gear[0], gear[1], gear[2], gear[3]);
+                try (var gearFade = r.pushOpacity(show)) {
+                    r.sdf.roundedRect(gear[0], gear[1], gear[2], gear[3], 7 * s, gearHot ? ObservatoryPalette.alpha(accent, .8f) : 0x40FFFFFF);
+                    for (int d = -1; d <= 1; d++) r.sdf.circle(gear[0] + gear[2] / 2 + d * 5 * s, cy, 1.5f * s, 0xFFFFFFFF);
                 }
             }
+            drawOrbitSwitch(r, x + w - 12 * s, cy, on, s * 1.1f);
         }
+    }
+
+    /** Single line cut with "..."; cached so long descriptions are not measured every frame. */
+    private String orbitInfoLine(TextRenderer text, Object owner, String value, float size, float width) {
+        ClampedText cached = clampedTexts.get(owner);
+        if (cached == null || !cached.source().equals(value) || Math.abs(cached.width() - width) > .01f || cached.size() != size) {
+            cached = new ClampedText(value, width, size, fit(text, value, size, width));
+            clampedTexts.put(owner, cached);
+        }
+        return cached.text();
+    }
+
+    /** Text cut to a number of wrapped lines with a trailing "..."; cached per owner. */
+    private String clampLines(TextRenderer text, Object owner, String value, float size, float width, int lines) {
+        ClampedText cached = clampedTexts.get(owner);
+        if (cached != null && cached.source().equals(value) && cached.width() == width && cached.size() == size) {
+            return cached.text();
+        }
+        float limit = text.lineHeight(size) * (lines + .5f);
+        String result = value;
+        if (text.measureWrapped(value, size, width).height() > limit) {
+            int low = 0, high = value.length();
+            while (low < high) {
+                int middle = (low + high + 1) / 2;
+                String candidate = value.substring(0, middle).stripTrailing() + "...";
+                if (text.measureWrapped(candidate, size, width).height() <= limit) low = middle;
+                else high = middle - 1;
+            }
+            result = value.substring(0, low).stripTrailing() + "...";
+        }
+        clampedTexts.put(owner, new ClampedText(value, width, size, result));
+        return result;
+    }
+
+    /** Remove button of friend row {@code i}: x, y, w, h. */
+    private float[] orbitFriendRemoveRect(int i) {
+        float s = orbitScale();
+        return new float[]{orbitContentX() + orbitContentW() - 84 * s, orbitBodyY() + i * 60 * s - orbitScroll + 15 * s,
+                68 * s, 24 * s};
+    }
+
+    /** The searched text when it is a valid player name that is not saved yet, otherwise null. */
+    private String friendToAdd() {
+        String name = query.strip();
+        if (!orbitFriendsView() || !name.matches("[A-Za-z0-9_]{1,16}")) return null;
+        for (String friend : SaturnClient.FRIENDS.list()) if (friend.equalsIgnoreCase(name)) return null;
+        return name;
     }
 
     private void drawOrbitFriends(Renderer2D r, float mx, float my) {
@@ -1444,8 +1764,9 @@ public final class OgModernScreen extends Screen {
                 boolean noneSaved = SaturnClient.FRIENDS.list().isEmpty();
                 drawLabel(r.text, noneSaved ? "No friends added yet" : "No matching friends",
                         bodyX + 10 * s, bodyY + 26 * s, 12 * s, 0xFFB0B0B0);
-                drawLabel(r.text, noneSaved
-                                ? "Use the Friends module or middle-click a player."
+                String candidate = friendToAdd();
+                drawLabel(r.text, candidate != null ? "Press Enter to add " + candidate + "."
+                                : noneSaved ? "Type a name in the search box, or middle-click a player in game."
                                 : "Try a different search.",
                         bodyX + 10 * s, bodyY + 46 * s, 8.5f * s, 0xFF8A8A8A);
             }
@@ -1480,6 +1801,14 @@ public final class OgModernScreen extends Screen {
                         bodyX + 44 * s, rowY + rowH * 0.68f, 8.5f * s,
                         isOnline ? 0xFF8FE3A8 : 0xFF9A9A9A);
 
+                if (hot) {
+                    float[] remove = orbitFriendRemoveRect(i);
+                    boolean removeHot = inside(mx, my, remove[0], remove[1], remove[2], remove[3]);
+                    r.sdf.roundedRect(remove[0], remove[1], remove[2], remove[3], 7 * s, removeHot ? 0xCCE45858 : 0x33E45858);
+                    r.sdf.border(remove[0], remove[1], remove[2], remove[3], 7 * s, .8f * s, removeHot ? 0xEEFFFFFF : 0x99E45858);
+                    orbitText(r, "Remove", remove[0] + remove[2] / 2, remove[1] + remove[3] / 2, 9 * s, 0xFFFFFFFF);
+                    continue;
+                }
                 String state = isOnline ? "ONLINE" : "OFFLINE";
                 float stateW = r.text.measure(state, 9 * s).width();
                 drawLabel(r.text, state, bodyX + bodyW - 16 * s - stateW,
@@ -1519,12 +1848,9 @@ public final class OgModernScreen extends Screen {
     }
 
     private void drawOrbitDetail(Renderer2D r, GuiGraphicsExtractor graphics, float mx, float my, float blend) {
-        drawOrbitHero(r, mx, my, blend);
-        float s = orbitDetailScale();
+        float s = orbitDetailScale(), in = easeOutCubic(blend);
         float px = orbitPanelX(), py = orbitPanelY();
-        float dmx = (mx - px) / s + DETAIL_X;
-        float dmy = (my - py) / s + DETAIL_Y;
-        float in = easeOutCubic(blend);
+        float dmx = (mx - px) / s + DETAIL_X, dmy = (my - py) / s + DETAIL_Y;
         graphics.pose().pushMatrix();
         try {
             graphics.pose().translate(px + (1 - in) * 60 * s, py);
@@ -1538,76 +1864,38 @@ public final class OgModernScreen extends Screen {
         }
     }
 
-    /** Left-hand module card in the settings view: big glowing monogram, info and a large toggle. */
-    private void drawOrbitHero(Renderer2D r, float mx, float my, float blend) {
-        Module module = selectedModule();
-        if (module == null) return;
-        float s = orbitScale();
-        float[] hr = orbitHeroRect();
-        if (hr[2] < 120 * s) return;
-        int accent = owner.accentColor() | 0xFF000000;
-        boolean motion = !owner.reduceMotion();
-        float in = easeOutCubic(blend);
-        float x = hr[0] - (1 - in) * 50 * s, y = hr[1], w = hr[2], h = hr[3];
-        float on = uiAnim(module, module.isEnabled() ? 1 : 0, 10);
+    private static final float DETAIL_HEAD = 66;
+    private static final float DETAIL_FOOT = 62;
+
+    /** Height of the settings panel in its own coordinates. */
+    private float detailH() { return orbitHome ? orbitCardH() / orbitDetailScale() : DETAIL_H; }
+
+    /** Header controls of the settings panel, in its own coordinates. */
+    private static final float[] DETAIL_CLOSE = {DETAIL_X + DETAIL_W - 38, DETAIL_Y + 18, 24, 24};
+    private static final float[] DETAIL_TOGGLE = {DETAIL_X + DETAIL_W - 88, DETAIL_Y + 18, 42, 24};
+
+    private void drawOrbitDetailFrame(Renderer2D r, Module module, float mx, float my) {
+        orbitGlass(r, DETAIL_X, DETAIL_Y, DETAIL_W, detailH(), 14, .8f);
         TextRenderer bold = semibold(r);
-        try (var fade = r.pushOpacity(in)) {
-            r.sdf.shadow(x, y + 8 * s, w, h, 20 * s, 20 * s, 0x55000000);
-            r.sdf.gradientRoundedRect(x, y, w, h, 20 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .20f + .18f * on), 0x10FFFFFF,
-                    0x08FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .08f + .1f * on));
-            r.sdf.gradientBorder(x, y, w, h, 20 * s, 1 * s, 0x99FFFFFF, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .4f), 0x14FFFFFF, 0x44FFFFFF);
+        float textW = DETAIL_TOGGLE[0] - DETAIL_LEFT - 8;
+        drawLabel(bold, fit(bold, module.name(), 16, textW), DETAIL_LEFT - 6, DETAIL_Y + 24, 16, 0xFFFFFFFF);
+        int count = Math.max(0, module.settings().size() - 2);
+        drawLabel(r.text, count + (count == 1 ? " setting" : " settings") + "  \u00b7  " + (module.locked() ? "Locked" : module.isEnabled() ? "Enabled" : "Disabled")
+                + "  \u00b7  " + module.category().title(), DETAIL_LEFT - 6, DETAIL_Y + 43, 9, 0xFFC0C2D0);
+        if (module.locked()) StarArt.padlock(r, DETAIL_TOGGLE[0] + 21 + lockShake(module) / orbitDetailScale(), DETAIL_TOGGLE[1] + 12, 20, 0, StarArt.GOLD, 1);
+        else drawOrbitSwitch(r, DETAIL_TOGGLE[0] + 37, DETAIL_TOGGLE[1] + 12, uiAnim(module, module.isEnabled() ? 1 : 0, 12), 1);
+        float hover = uiAnim("detail-close", inside(mx, my, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3]) ? 1 : 0, 16);
+        orbitBevel(r, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3], 7, .8f, hover, 0);
+        float cx = DETAIL_CLOSE[0] + 12, cy = DETAIL_CLOSE[1] + 12;
+        r.sdf.roundLine(cx - 3.5f, cy - 3.5f, cx + 3.5f, cy + 3.5f, 1.4f, 0xFFFFFFFF);
+        r.sdf.roundLine(cx + 3.5f, cy - 3.5f, cx - 3.5f, cy + 3.5f, 1.4f, 0xFFFFFFFF);
 
-            // Name, category and description.
-            float cx = x + w / 2, ty = y + 40 * s;
-            float nameSize = 18 * s;
-            String name = fit(bold, module.name(), nameSize, w - 30 * s);
-            drawLabel(bold, name, cx - bold.measure(name, nameSize).width() / 2, ty, nameSize, 0xFFFFFFFF);
-            String cat = module.category().name();
-            float catW = bold.measure(cat, 7.5f * s).width() + 16 * s;
-            r.sdf.roundedRect(cx - catW / 2, ty + 14 * s, catW, 16 * s, 8 * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .3f));
-            r.sdf.border(cx - catW / 2, ty + 14 * s, catW, 16 * s, 8 * s, .7f * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .8f));
-            drawLabel(bold, cat, cx - catW / 2 + 8 * s, ty + 22 * s, 7.5f * s, 0xFFFFFFFF);
-            float descTop = ty + 42 * s;
-            float descBottom = y + h - 140 * s;
-            if (descBottom > descTop + 10 * s) {
-                try (var clip = r.clips.push(x + 20 * s, descTop, w - 40 * s, descBottom - descTop)) {
-                    r.text.drawWrapped(module.description(), x + 22 * s, descTop, 9 * s, w - 44 * s, 0xFFC9CBDC);
-                }
-            }
-
-            // Stats row.
-            int settingCount = Math.max(0, module.settings().size() - 2);
-            String[][] stats = {{"SETTINGS", String.valueOf(settingCount)}, {"KEYBIND", module.bind().displayValue()}};
-            float sy = y + h - 122 * s, sw = (w - 44 * s - 10 * s) / 2;
-            for (int k = 0; k < 2; k++) {
-                float sx = x + 22 * s + k * (sw + 10 * s);
-                r.sdf.roundedRect(sx, sy, sw, 44 * s, 10 * s, 0x16FFFFFF);
-                r.sdf.border(sx, sy, sw, 44 * s, 10 * s, .7f * s, 0x2AFFFFFF);
-                drawLabel(r.text, stats[k][0], sx + 12 * s, sy + 14 * s, 7 * s, 0xFF9EA1B8);
-                drawLabel(bold, fit(bold, stats[k][1], 12 * s, sw - 24 * s), sx + 12 * s, sy + 30 * s, 12 * s, 0xFFFFFFFF);
-            }
-
-            // Big toggle.
-            float[] t = orbitHeroToggleRect();
-            t[0] -= (1 - in) * 50 * s;
-            boolean hot = inside(mx, my, t[0], t[1], t[2], t[3]);
-            float hv = uiAnim("hero-toggle", hot ? 1 : 0, 14);
-            r.sdf.shadow(t[0], t[1], t[2], t[3], t[3] / 2, (12 + 8 * hv) * s, dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .25f + .35f * on + .15f * hv));
-            r.sdf.roundedRect(t[0], t[1], t[2], t[3], t[3] / 2, 0x30000000);
-            r.sdf.gradientRoundedRect(t[0], t[1], t[2], t[3], t[3] / 2,
-                    dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .25f), .25f + .75f * on), dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .2f + .8f * on),
-                    dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .75f), .2f + .8f * on), dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .4f), .25f + .75f * on));
-            r.sdf.gradientBorder(t[0], t[1], t[2], t[3], t[3] / 2, 1 * s, dev.saturnclient.renderer.ObservatoryPalette.mix(0x66FFFFFF, 0xEEFFFFFF, Math.max(on, hv)),
-                    0x22FFFFFF, 0x22FFFFFF, 0x77FFFFFF);
-            if (orbitPop > .01f) {
-                float grow = (1 - orbitPop) * 30 * s;
-                r.sdf.border(t[0] - grow, t[1] - grow, t[2] + grow * 2, t[3] + grow * 2, t[3] / 2 + grow, 1.5f * s,
-                        dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .8f * orbitPop));
-            }
-            String label = module.isEnabled() ? "ENABLED" : "ENABLE MODULE";
-            float lw = bold.measure(label, 10.5f * s).width();
-            drawLabel(bold, label, t[0] + t[2] / 2 - lw / 2, t[1] + t[3] / 2, 10.5f * s, 0xFFFFFFFF);
-        }
+        // What the module does, plus the one shortcut that is easy to miss.
+        float footY = DETAIL_Y + detailH() - DETAIL_FOOT + 8;
+        r.fill(DETAIL_LEFT - 8, footY, DETAIL_CONTENT_W + 16, 1, 0x40FFFFFF, false);
+        r.text.drawWrapped(clampLines(r.text, module.bind(), module.description(), 9, DETAIL_CONTENT_W + 8, 2),
+                DETAIL_LEFT - 4, footY + 7, 9, DETAIL_CONTENT_W + 8, 0xFFD4D6E0);
+        drawLabel(r.text, "Right-click a setting to reset it", DETAIL_LEFT - 4, footY + 41, 8, 0xFFA4A6B6);
     }
 
     private void rotateOrbit(int direction) {
@@ -1616,6 +1904,10 @@ public final class OgModernScreen extends Screen {
 
     private void enterOrbitCategory(int index) {
         if (index < 0 || index >= ORBIT_RAIL.length) return;
+        endInput();
+        clearSearch();
+        combatGroup = null;
+        activeOnly = false;
         orbitSelected=index;
         orbitCategory=index;
         orbitFadingCategory=-1;
@@ -1624,13 +1916,15 @@ public final class OgModernScreen extends Screen {
         orbitScroll=orbitTarget=0;
         java.util.Arrays.fill(orbitRowHover, 0);
         java.util.Arrays.fill(orbitRowPop, 0);
-        orbitPop=1;
         orbitOpenTime=0;
+        keybindsPage.open();
         selectRail(ORBIT_RAIL[index]);
+        if (categoryAtRail(railIndex) == Category.BOTS && !StarBank.tutorialSeen()) BotTutorial.start();
     }
 
     private void leaveOrbitCategory() {
         if (orbitCategory < 0) return;
+        endInput();
         orbitFadingCategory = orbitCategory;
         orbitCategory = -1;
         orbitClosing = true;
@@ -1829,25 +2123,43 @@ public final class OgModernScreen extends Screen {
 
     private void drawDetail(Renderer2D renderer, float mx, float my) {
         int accent = owner.accentColor() | 0xFF000000;
+        Module module = selectedModule();
         if (orbitHome) {
-            renderer.sdf.gradientRoundedRect(DETAIL_X, DETAIL_Y, DETAIL_W, DETAIL_H, 14,
-                    0x14FFFFFF, 0x0AFFFFFF, 0x0AFFFFFF, 0x14FFFFFF);
-            renderer.sdf.gradientBorder(DETAIL_X, DETAIL_Y, DETAIL_W, DETAIL_H, 14, 1,
-                    0x40FFFFFF, 0x10FFFFFF, 0x10FFFFFF, 0x26FFFFFF);
+            if (module == null) return;
+            drawOrbitDetailFrame(renderer, module, mx, my);
         } else {
             renderer.sdf.roundedRect(DETAIL_X, DETAIL_Y, DETAIL_W, DETAIL_H, 9, DEEP);
-            renderer.sdf.border(DETAIL_X, DETAIL_Y, DETAIL_W, DETAIL_H, 9, 1,
-                    SaturnStyle.alpha(0xFFFFFFFF, 0x24));
-        }
-        drawLabel(renderer.text, "SELECTED MODULE", DETAIL_LEFT, 160, TAG_FONT,
-                dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f));
-
-        Module module = selectedModule();
-        if (module == null) {
-            drawLabel(renderer.text, "NO SELECTION", DETAIL_LEFT, 188, 20, CREAM);
-            return;
+            renderer.sdf.border(DETAIL_X, DETAIL_Y, DETAIL_W, DETAIL_H, 9, 1, SaturnStyle.alpha(0xFFFFFFFF, 0x24));
+            drawLabel(renderer.text, "SELECTED MODULE", DETAIL_LEFT, 160, TAG_FONT,
+                    ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f));
+            if (module == null) {
+                drawLabel(renderer.text, "NO SELECTION", DETAIL_LEFT, 188, 20, CREAM);
+                return;
+            }
+            drawDetailHeader(renderer, module);
         }
 
+        // Slightly wider than the rows, so hover bars, changed dots and slider knobs are not cut off.
+        try (var clip = renderer.clips.push(DETAIL_LEFT - 14, settingsTop(),
+                DETAIL_CONTENT_W + 24, settingsBottom() - settingsTop())) {
+            for (Placement placement : placements(module)) {
+                drawSetting(renderer, module, placement, mx, my);
+            }
+            if (module.settings().stream().noneMatch(Setting::isVisible)) {
+                drawLabel(renderer.text, "No additional settings", DETAIL_LEFT,
+                        settingsTop() + 18, SETTING_FONT, FAINT);
+            }
+        }
+        drawScrollbar(renderer, DETAIL_RIGHT + 13, settingsTop(),
+                settingsBottom() - settingsTop(), settingsHeight(module), settingsScroll);
+
+        String status = friendsOnly
+                ? "FRIENDS: " + SaturnClient.FRIENDS.list().size() + " SAVED"
+                : "MODULES: " + visibleModules().size() + " / " + manager.modules().size();
+        if (!orbitHome) drawLabel(renderer.text, status, DETAIL_LEFT, 558, TAG_FONT, 0xFFFFFFFF);
+    }
+
+    private void drawDetailHeader(Renderer2D renderer, Module module) {
         TextRenderer heading = renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
         drawLabel(heading, fit(heading, module.name().toUpperCase(Locale.ROOT), 20, DETAIL_CONTENT_W),
                 DETAIL_LEFT, 188, 20, CREAM);
@@ -1860,24 +2172,6 @@ public final class OgModernScreen extends Screen {
         drawSwitch(renderer, DETAIL_RIGHT, 240, module.isEnabled(), module);
         renderer.fill(DETAIL_LEFT, 260, DETAIL_CONTENT_W, 1,
                 SaturnStyle.alpha(0xFFFFFFFF, 0x24), false);
-
-        try (var clip = renderer.clips.push(DETAIL_LEFT, SETTINGS_TOP,
-                DETAIL_CONTENT_W, SETTINGS_BOTTOM - SETTINGS_TOP)) {
-            for (Placement placement : placements(module)) {
-                drawSetting(renderer, module, placement, mx, my);
-            }
-            if (module.settings().stream().noneMatch(Setting::isVisible)) {
-                drawLabel(renderer.text, "No additional settings", DETAIL_LEFT,
-                        SETTINGS_TOP + 18, SETTING_FONT, FAINT);
-            }
-        }
-        drawScrollbar(renderer, DETAIL_RIGHT + 8, SETTINGS_TOP,
-                SETTINGS_BOTTOM - SETTINGS_TOP, settingsHeight(module), settingsScroll);
-
-        String status = friendsOnly
-                ? "FRIENDS: " + SaturnClient.FRIENDS.list().size() + " SAVED"
-                : "MODULES: " + visibleModules().size() + " / " + manager.modules().size();
-        if (!orbitHome) drawLabel(renderer.text, status, DETAIL_LEFT, 558, TAG_FONT, 0xFFFFFFFF);
     }
 
     /** Glassy control well; {@code lit} tints it with the accent (open dropdown, listening bind, action). */
@@ -1929,13 +2223,13 @@ public final class OgModernScreen extends Screen {
     private List<Placement> placements(Module module) {
         List<Placement> result = new ArrayList<>();
         if (module == null) return result;
-        float y = SETTINGS_TOP;
+        float y = settingsTop();
         for (Setting<?> setting : module.settings()) {
             if (!setting.isVisible()) continue;
             float height = SETTING_ROW_H;
             if (setting == expanded) {
                 if (setting instanceof ChoiceSetting choice) {
-                    height += Math.min(choice.choices().size(), 8) * CHOICE_ROW_H + 4;
+                    height += choiceVisibleRows(choice) * CHOICE_ROW_H + 4;
                 } else if (setting instanceof ColorSetting) {
                     height += COLOR_EXTRA_H;
                 }
@@ -1955,7 +2249,10 @@ public final class OgModernScreen extends Screen {
         float[] rowState = settingRowAnims.computeIfAbsent(setting, k -> new float[1]);
         rowState[0] = owner.reduceMotion() ? (hot ? 1 : 0) : FrameClock.approach(rowState[0], hot ? 1 : 0, 16, deltaTime);
         float rowHot = rowState[0];
-        if (rowHot > .01f || setting == expanded) {
+        if (orbitHome) {
+            orbitBevel(renderer, DETAIL_LEFT - 9, y + 2, DETAIL_CONTENT_W + 18, SETTING_ROW_H - 4, 8, .8f,
+                    rowHot, setting == expanded ? .5f : 0);
+        } else if (rowHot > .01f || setting == expanded) {
             int accent = owner.accentColor() | 0xFF000000;
             float k = Math.max(rowHot, setting == expanded ? .6f : 0);
             renderer.sdf.gradientRoundedRect(DETAIL_LEFT - 6, y + 2, DETAIL_CONTENT_W + 12,
@@ -1964,28 +2261,33 @@ public final class OgModernScreen extends Screen {
             renderer.sdf.roundedRect(DETAIL_LEFT - 6, y + 10, 2, SETTING_ROW_H - 20, 1,
                     dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .35f), k));
         }
-        renderer.fill(DETAIL_LEFT, y + SETTING_ROW_H - 1, DETAIL_CONTENT_W, 1,
+        if (!orbitHome) renderer.fill(DETAIL_LEFT, y + SETTING_ROW_H - 1, DETAIL_CONTENT_W, 1,
                 SaturnStyle.alpha(0xFFFFFFFF, 0x14), false);
 
-        String name = setting.name();
+        String name = setting.label();
+        if (canReset(setting) && !setting.isDefault()) {
+            // Accent dot in the margin marks a value that differs from its default.
+            renderer.sdf.circle(DETAIL_LEFT - 4.5f, centerY, 1.8f,
+                    dev.saturnclient.renderer.ObservatoryPalette.mix(owner.accentColor() | 0xFF000000, 0xFFFFFFFF, .35f));
+        }
         if (setting instanceof BooleanSetting) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
-                    DETAIL_CONTENT_W - 44), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+                    DETAIL_CONTENT_W - 44), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             drawSwitch(renderer, DETAIL_RIGHT, centerY, ((BooleanSetting) setting).get(), setting);
         } else if (setting instanceof ChoiceSetting choice) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
-                    DETAIL_CONTENT_W - 160), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+                    DETAIL_CONTENT_W - 160), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             float boxLeft = DETAIL_RIGHT - 150;
             controlBox(renderer, boxLeft, y + 8, 150, 26, setting == expanded);
-            drawLabel(renderer.text, fit(renderer.text, choice.selectedChoice(), SETTING_FONT, 128),
+            drawLabel(renderer.text, fit(renderer.text, SettingLabels.choice(choice.selectedChoice()), SETTING_FONT, 128),
                     boxLeft + 10, centerY, SETTING_FONT, CREAM);
             drawChevron(renderer, DETAIL_RIGHT - 16, centerY, setting == expanded ? -1 : 1);
             if (setting == expanded) {
-                drawChoices(renderer, choice, y + SETTING_ROW_H);
+                drawChoices(renderer, choice, y + SETTING_ROW_H, mx, my);
             }
         } else if (setting instanceof ColorSetting color) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
-                    DETAIL_CONTENT_W - 120), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+                    DETAIL_CONTENT_W - 120), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             String hex = color.displayValue();
             drawLabel(renderer.text, hex, DETAIL_RIGHT - 76, centerY, SETTING_FONT, CREAM);
             renderer.sdf.roundedRect(DETAIL_RIGHT - 16, centerY - 9, 16, 18, 4,
@@ -1994,10 +2296,10 @@ public final class OgModernScreen extends Screen {
                 drawColorEditor(renderer, color, y + SETTING_ROW_H);
             }
         } else if (setting instanceof IntSetting number || setting instanceof SliderSetting) {
-            drawNumberSetting(renderer, setting, y, centerY);
+            drawNumberSetting(renderer, setting, y, centerY - 5);
         } else if (setting instanceof BindSetting bind) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
-                    DETAIL_CONTENT_W - 150), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+                    DETAIL_CONTENT_W - 150), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             controlBox(renderer, DETAIL_RIGHT - 140, y + 8, 140, 26, setting == binding);
             String value = setting == binding ? "Press input..." : bind.displayValue();
             drawLabel(renderer.text, fit(renderer.text, value, SETTING_FONT, 124),
@@ -2005,22 +2307,22 @@ public final class OgModernScreen extends Screen {
                     setting == binding ? 0xFFFFFFFF : CREAM);
         } else if (setting instanceof StringSetting text) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
-                    DETAIL_CONTENT_W - 150), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+                    DETAIL_CONTENT_W - 150), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             boolean editing = setting == editingText;
             controlBox(renderer, DETAIL_RIGHT - 140, y + 8, 140, 26, editing);
             if (editing) {
                 sliderInputLeft = DETAIL_RIGHT - 140;
                 sliderInputRight = DETAIL_RIGHT;
                 sliderInputCenterY = centerY;
-                String value = fit(renderer.text, sliderText, SETTING_FONT, 124);
-                drawLabel(renderer.text, value, DETAIL_RIGHT - 130, centerY, SETTING_FONT, 0xFFFFFFFF);
-                if (!value.isEmpty() || sliderCaret == 0) {
-                    String before = sliderText.substring(0, Math.clamp(sliderCaret, 0, sliderText.length()));
-                    float caret = DETAIL_RIGHT - 130 + renderer.text.measure(
-                            fit(renderer.text, before, SETTING_FONT, 124), SETTING_FONT).width();
+                int start = textWindowStart();
+                float textX = DETAIL_RIGHT - 130;
+                try (var clip = renderer.clips.push(textX - 1, y + 8, 122, 26)) {
+                    drawLabel(renderer.text, sliderText.substring(start), textX, centerY, SETTING_FONT, 0xFFFFFFFF);
+                    float caret = textX + renderer.text.measure(
+                            sliderText.substring(start, Math.max(start, sliderCaret)), SETTING_FONT).width();
                     float idle = (System.nanoTime() - sliderEditedAt) * 1e-9f;
                     if (idle < 0.5f || idle % 1f < 0.5f) {
-                        renderer.fill(Math.min(caret, DETAIL_RIGHT - 12), centerY - 8, 1, 16, 0xFFFFFFFF, false);
+                        renderer.fill(caret, centerY - 8, 1, 16, 0xFFFFFFFF, false);
                     }
                 }
             } else {
@@ -2035,7 +2337,7 @@ public final class OgModernScreen extends Screen {
             drawLabel(renderer.text, "RUN", DETAIL_RIGHT - 38, centerY, SETTING_FONT, 0xFFFFFFFF);
         } else {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
-                    DETAIL_CONTENT_W * 0.55f), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+                    DETAIL_CONTENT_W * 0.55f), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             drawLabel(renderer.text, fit(renderer.text, setting.displayValue(), SETTING_FONT,
                     DETAIL_CONTENT_W * 0.4f), DETAIL_RIGHT
                     - renderer.text.measure(fit(renderer.text, setting.displayValue(), SETTING_FONT,
@@ -2055,8 +2357,10 @@ public final class OgModernScreen extends Screen {
             sliderInputCenterY = centerY;
         }
 
-        drawLabel(renderer.text, fit(renderer.text, setting.name(), SETTING_FONT,
-                DETAIL_CONTENT_W - valueWidth - 12), DETAIL_LEFT, centerY, SETTING_FONT, MUTED);
+        drawLabel(renderer.text, fit(renderer.text, setting.label(), SETTING_FONT,
+                DETAIL_CONTENT_W - valueWidth - 12), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
+        if (orbitHome) renderer.sdf.roundedRect(bounds[0] - 5, centerY - 7, bounds[2] - bounds[0] + 10, 14, 5,
+                editing ? ObservatoryPalette.alpha(owner.accentColor() | 0xFF000000, .6f) : 0x2EFFFFFF);
         drawLabel(renderer.text, value, bounds[0], centerY, SETTING_FONT, 0xFFFFFFFF);
         if (!suffix.isEmpty()) {
             drawLabel(renderer.text, suffix, bounds[1], centerY, SETTING_FONT, FAINT);
@@ -2070,7 +2374,7 @@ public final class OgModernScreen extends Screen {
             }
         }
 
-        float trackY = y + 32;
+        float trackY = y + 31;
         float trackW = DETAIL_CONTENT_W;
         SliderSetting slider = setting instanceof SliderSetting valueSlider ? valueSlider : null;
         float fraction = slider == null ? 0 : Math.clamp(slider.fraction(), 0, 1);
@@ -2117,27 +2421,42 @@ public final class OgModernScreen extends Screen {
     }
 
     private void drawChevron(Renderer2D renderer, float centerX, float centerY, int direction) {
-        float tip = direction > 0 ? 4 : -4;
-        renderer.sdf.roundLine(centerX - 3, centerY - 2, centerX + tip, centerY + 1, 1.4f, CREAM);
-        renderer.sdf.roundLine(centerX + tip, centerY + 1, centerX + 3, centerY - 2, 1.4f, CREAM);
+        float dip = direction > 0 ? 2 : -2;
+        renderer.sdf.roundLine(centerX - 4, centerY - dip, centerX, centerY + dip, 1.4f, CREAM);
+        renderer.sdf.roundLine(centerX, centerY + dip, centerX + 4, centerY - dip, 1.4f, CREAM);
     }
 
-    private void drawChoices(Renderer2D renderer, ChoiceSetting choice, float top) {
+    private void drawChoices(Renderer2D renderer, ChoiceSetting choice, float top, float mx, float my) {
+        int count = choice.choices().size();
+        int shown = choiceVisibleRows(choice);
+        choiceScrollTarget = Math.clamp(choiceScrollTarget, 0, maxChoiceScroll(choice));
+        choiceScroll = owner.reduceMotion() ? choiceScrollTarget
+                : FrameClock.approach(choiceScroll, choiceScrollTarget, 22, deltaTime);
         int selected = Math.max(0, choice.choices().indexOf(choice.selectedChoice()));
-        int shown = Math.min(choice.choices().size(), 8);
-        for (int i = 0; i < shown; i++) {
-            float y = top + 2 + i * CHOICE_ROW_H;
-            if (y + CHOICE_ROW_H < SETTINGS_TOP || y > SETTINGS_BOTTOM) continue;
-            boolean active = i == selected;
-            renderer.sdf.roundedRect(DETAIL_LEFT, y, DETAIL_CONTENT_W, CHOICE_ROW_H - 2, 4,
-                    active ? SaturnStyle.alpha(0xFFFFFFFF, 0x2E) : CONTROL);
-            if (active) {
-                renderer.fill(DETAIL_LEFT, y + 3, 2, CHOICE_ROW_H - 8, 0xFFFFFFFF, false);
+        float boxTop = top + 2;
+        float boxH = shown * CHOICE_ROW_H;
+        try (var clip = renderer.clips.push(DETAIL_LEFT, boxTop, DETAIL_CONTENT_W, boxH)) {
+            // One row of margin on each side keeps partially scrolled rows filling the box.
+            int first = Math.max(0, (int) Math.floor(choiceScroll / CHOICE_ROW_H) - 1);
+            int last = Math.min(count, first + shown + 3);
+            for (int i = first; i < last; i++) {
+                float y = boxTop + i * CHOICE_ROW_H - choiceScroll;
+                boolean active = i == selected;
+                boolean hot = inside(mx, my, DETAIL_LEFT, Math.max(y, boxTop), DETAIL_CONTENT_W,
+                        Math.min(y + CHOICE_ROW_H, boxTop + boxH) - Math.max(y, boxTop));
+                renderer.sdf.roundedRect(DETAIL_LEFT, y, DETAIL_CONTENT_W, CHOICE_ROW_H - 2, 4,
+                        active ? SaturnStyle.alpha(0xFFFFFFFF, 0x2E) : CONTROL);
+                if (hot) renderer.sdf.roundedRect(DETAIL_LEFT, y, DETAIL_CONTENT_W, CHOICE_ROW_H - 2, 4,
+                        dev.saturnclient.renderer.ObservatoryPalette.alpha(owner.accentColor() | 0xFF000000, .35f));
+                if (active) {
+                    renderer.fill(DETAIL_LEFT, y + 3, 2, CHOICE_ROW_H - 8, 0xFFFFFFFF, false);
+                }
+                drawLabel(renderer.text, fit(renderer.text, SettingLabels.choice(choice.choices().get(i)), SETTING_FONT,
+                        DETAIL_CONTENT_W - 24), DETAIL_LEFT + 12, y + (CHOICE_ROW_H - 2) / 2,
+                        SETTING_FONT, active ? 0xFFFFFFFF : CREAM);
             }
-            drawLabel(renderer.text, fit(renderer.text, choice.choices().get(i), SETTING_FONT,
-                    DETAIL_CONTENT_W - 24), DETAIL_LEFT + 12, y + (CHOICE_ROW_H - 2) / 2,
-                    SETTING_FONT, active ? 0xFFFFFFFF : CREAM);
         }
+        drawScrollbar(renderer, DETAIL_RIGHT - 4, boxTop, boxH, count * CHOICE_ROW_H, choiceScroll);
     }
 
     private void drawColorEditor(Renderer2D renderer, ColorSetting color, float top) {
@@ -2229,7 +2548,7 @@ public final class OgModernScreen extends Screen {
     }
 
     private void selectRail(int index) {
-        UiSounds.play(SaturnSounds.TAB);
+        sound(SaturnSounds.TAB);
         stopEditingSlider(false);
         stopEditingText(false);
         releaseDrags();
@@ -2256,8 +2575,115 @@ public final class OgModernScreen extends Screen {
         selected = module;
     }
 
+    private void sound(net.minecraft.sounds.SoundEvent event) {
+        sounded = true;
+        UiSounds.play(event);
+    }
+
+    /** Ticks when the cursor moves onto another control; scrolling a list under a still cursor stays quiet. */
+    private void hoverSound(float mx, float my) {
+        if (dragging != null || AllBotsShow.playing() || BotTutorial.playing()) return;
+        Object target = hoverTarget(mx, my);
+        long now = System.nanoTime();
+        if (target != null && !target.equals(hoverTarget) && now - hoverSoundAt > 35_000_000L) {
+            hoverSoundAt = now;
+            UiSounds.play(SaturnSounds.HOVER);
+        }
+        hoverTarget = target;
+    }
+
+    /** The control under the cursor in the same order clicks are handled, or null over empty space. */
+    private Object hoverTarget(float mx, float my) {
+        if (closing || orbitClosing) return null;
+        if (orbitCategory >= 0) {
+            for (int i = 0; i < 3; i++) {
+                float[] b = orbitHeaderButton(i);
+                if (inside(mx, my, b[0], b[1], b[2], b[3])) return "header" + i;
+            }
+            float[] chip = orbitActiveChip();
+            if (inside(mx, my, chip[0], chip[1], chip[2], chip[3])) return "active";
+            int group = orbitGroupAt(mx, my);
+            if (group >= 0) return "group" + group;
+            if (orbitDetail != null && inside(mx, my, orbitPanelX(), orbitPanelY(),
+                    ORBIT_DETAIL_W * orbitScale(), orbitCardH())) {
+                float s = orbitDetailScale();
+                return settingTarget((mx - orbitPanelX()) / s + DETAIL_X, (my - orbitPanelY()) / s + DETAIL_Y);
+            }
+            if (orbitConfigView()) {
+                String config = configPanel.targetAt(mx, my);
+                if (config != null) return config;
+            } else if (orbitKeybindsView()) {
+                String key = keybindsPage.targetAt(mx, my);
+                if (key != null) return key;
+            } else {
+                float[] search = orbitSearchRect();
+                if (inside(mx, my, search[0], search[1], search[2], search[3])) return "search";
+                float[] code = orbitCodeRect();
+                if (orbitCodesShown() && inside(mx, my, code[0], code[1], code[2], code[3])) return "code";
+                if (orbitFriendsView()) {
+                    if (inside(mx, my, orbitContentX(), orbitBodyY(), orbitContentW(), orbitBodyH())) {
+                        for (int i = 0; i < orbitFriends().size(); i++) {
+                            float[] b = orbitFriendRemoveRect(i);
+                            if (inside(mx, my, b[0], b[1], b[2], b[3])) return "friend" + i;
+                        }
+                    }
+                } else {
+                    int cell = orbitCellAt(mx, my);
+                    if (cell >= 0) {
+                        float[] gear = orbitGearRect(orbitCellRect(cell));
+                        return inside(mx, my, gear[0], gear[1], gear[2], gear[3]) ? "gear" + cell : orbitModules().get(cell);
+                    }
+                }
+            }
+            if (overPanels(mx, my)) return null;
+        }
+        int theme = orbitThemeAt(mx, my);
+        if (theme >= 0) return "theme" + theme;
+        int tile = orbitTileAt(mx, my);
+        if (tile >= 0) return "category" + tile;
+        int nav = orbitNavAt(mx, my);
+        if (nav >= 0) return "nav" + nav;
+        return orbitCategory < 0 && my > height * .92f ? "search" : null;
+    }
+
+    /** Control of the settings panel at a point in the panel's own coordinates. */
+    private Object settingTarget(float x, float y) {
+        if (inside(x, y, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3])) return "close";
+        if (inside(x, y, DETAIL_TOGGLE[0], DETAIL_TOGGLE[1], DETAIL_TOGGLE[2], DETAIL_TOGGLE[3])) return "toggle";
+        if (!inside(x, y, DETAIL_LEFT - 4, settingsTop(), DETAIL_CONTENT_W + 8, settingsBottom() - settingsTop())) return null;
+        for (Placement placement : placements(orbitDetail)) {
+            Setting<?> setting = placement.setting();
+            if (inside(x, y, DETAIL_LEFT - 4, placement.y, DETAIL_CONTENT_W + 8, SETTING_ROW_H)) return setting;
+            if (setting != expanded) continue;
+            if (setting instanceof ChoiceSetting choice && inside(x, y, DETAIL_LEFT, placement.y + SETTING_ROW_H,
+                    DETAIL_CONTENT_W, choiceVisibleRows(choice) * CHOICE_ROW_H + 4)) {
+                return "choice" + (int) Math.floor((y - placement.y - SETTING_ROW_H - 2 + choiceScroll) / CHOICE_ROW_H);
+            }
+            if (setting instanceof ColorSetting && inColorControl(x, y, placement.y)) return "color";
+        }
+        return null;
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (AllBotsShow.playing()) {
+            AllBotsShow.skip();
+            return true;
+        }
+        if (BotTutorial.playing()) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) BotTutorial.click((float) event.x(), (float) event.y());
+            return true;
+        }
+        Object target = orbitHome && event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                ? hoverTarget((float) event.x(), (float) event.y()) : null;
+        sounded = false;
+        boolean handled = handleClick(event, doubleClick);
+        // Controls without a sound of their own get the plain click.
+        if (target != null && !sounded) sound(SaturnSounds.CLICK);
+        return handled;
+    }
+
+    private boolean handleClick(MouseButtonEvent event, boolean doubleClick) {
         if (closing) return true;
         float x = localX(event.x());
         float y = localY(event.y());
@@ -2267,60 +2693,92 @@ public final class OgModernScreen extends Screen {
             float mx=(float)event.x(),my=(float)event.y(),size=orbitSize();
             boolean left = button == InputConstants.MOUSE_BUTTON_LEFT;
             boolean right = button == InputConstants.MOUSE_BUTTON_RIGHT;
+            orbitCursor = -1;
+            if (finishInputWithClick(mx, my, button)) return true;
             if (orbitCategory >= 0) {
-                float[] back = orbitBackRect();
-                if (left && inside(mx, my, back[0], back[1], back[2], back[3])) {
-                    if (orbitDetail != null) orbitDetail = null;
-                    else leaveOrbitCategory();
-                    return true;
-                }
-                int rail = orbitRailAt(mx, my);
-                if (left && rail >= 0) {
-                    if (rail != orbitCategory) enterOrbitCategory(rail);
-                    else orbitDetail = null;
-                    return true;
-                }
-                if (orbitDetail != null) {
-                    if (left) {
-                        float[] toggle = orbitHeroToggleRect();
-                        if (inside(mx, my, toggle[0], toggle[1], toggle[2], toggle[3])) {
-                            orbitDetail.toggle();
-                            UiSounds.play(orbitDetail.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
-                            orbitPop = 1;
-                            return true;
-                        }
-                        float s = orbitDetailScale();
-                        float dmx = (mx - orbitPanelX()) / s + DETAIL_X;
-                        float dmy = (my - orbitPanelY()) / s + DETAIL_Y;
-                        if (inside(dmx, dmy, DETAIL_RIGHT - 40, 228, 40, 24)) {
-                            orbitDetail.toggle();
-                            UiSounds.play(orbitDetail.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
-                            return true;
-                        }
-                        if (inside(dmx, dmy, DETAIL_LEFT - 6, SETTINGS_TOP - 8,
-                                DETAIL_CONTENT_W + 12, SETTINGS_BOTTOM - SETTINGS_TOP + 16)
-                                && clickSetting(orbitDetail, dmx, dmy)) {
-                            return true;
-                        }
+                if (left && clickOrbitCode(mx, my)) return true;
+                if (left) {
+                    for (int i = 0; i < 3; i++) {
+                        float[] b = orbitHeaderButton(i);
+                        if (!inside(mx, my, b[0], b[1], b[2], b[3])) continue;
+                        if (i == 0) leaveOrbitCategory();
+                        else enterOrbitCategory(Math.floorMod(orbitCategory + (i == 1 ? -1 : 1), ORBIT_NAMES.length));
+                        return true;
                     }
+                    float[] chip = orbitActiveChip();
+                    if (inside(mx, my, chip[0], chip[1], chip[2], chip[3])) {
+                        boolean show = !activeOnly;
+                        // Friends and configs have no module list to filter.
+                        if (orbitFriendsView() || orbitPageView()) enterOrbitCategory(0);
+                        clearSearch();
+                        activeOnly = show;
+                        sound(SaturnSounds.TAB);
+                        return true;
+                    }
+                    int group = orbitGroupAt(mx, my);
+                    if (group >= 0) {
+                        CombatGroup picked = group == 0 ? null : CombatGroup.values()[group - 1];
+                        combatGroup = picked == combatGroup ? null : picked;
+                        orbitScroll = orbitTarget = 0;
+                        orbitOpenTime = 0;
+                        searching = false;
+                        sound(SaturnSounds.TAB);
+                        return true;
+                    }
+                }
+                if (orbitDetail != null && inside(mx, my, orbitPanelX(), orbitPanelY(),
+                        ORBIT_DETAIL_W * orbitScale(), orbitCardH())) {
+                    float s = orbitDetailScale();
+                    float dmx = (mx - orbitPanelX()) / s + DETAIL_X;
+                    float dmy = (my - orbitPanelY()) / s + DETAIL_Y;
+                    searching = false;
+                    if (right) {
+                        resetSettingAt(orbitDetail, dmx, dmy);
+                    } else if (left && inside(dmx, dmy, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3])) {
+                        closeOrbitDetail();
+                    } else if (left && inside(dmx, dmy, DETAIL_TOGGLE[0], DETAIL_TOGGLE[1], DETAIL_TOGGLE[2], DETAIL_TOGGLE[3])) {
+                        toggleModule(orbitDetail);
+                    } else if (left) {
+                        clickSetting(orbitDetail, dmx, dmy);
+                    }
+                    return true;
                 } else if (orbitConfigView()) {
                     configPanel.mouseClicked(mx, my, button);
                     return true;
+                } else if (orbitKeybindsView() && overPanels(mx, my)) {
+                    if (left) keybindsPage.click(mx, my);
+                    return true;
+                } else if (!orbitKeybindsView() && left && clickOrbitSearch(mx, my)) {
+                    return true;
                 } else if (orbitFriendsView()) {
-                    if (inside(mx, my, orbitContentX(), orbitBodyY(), orbitContentW(), orbitBodyH())) return true;
-                } else if (left || right) {
+                    if (inside(mx, my, orbitContentX(), orbitBodyY(), orbitContentW(), orbitBodyH())) {
+                        List<String> friends = orbitFriends();
+                        for (int i = 0; left && i < friends.size(); i++) {
+                            float[] remove = orbitFriendRemoveRect(i);
+                            if (inside(mx, my, remove[0], remove[1], remove[2], remove[3])) {
+                                SaturnClient.FRIENDS.removeName(friends.get(i));
+                                sound(SaturnSounds.TOGGLE_OFF);
+                                break;
+                            }
+                        }
+                        return true;
+                    }
+                } else if (left || right || button == InputConstants.MOUSE_BUTTON_MIDDLE) {
                     int cell = orbitCellAt(mx, my);
                     List<Module> modules = orbitModules();
                     if (cell >= 0 && cell < modules.size()) {
                         Module module = modules.get(cell);
                         float[] gear = orbitGearRect(orbitCellRect(cell));
-                        if (right || inside(mx, my, gear[0], gear[1], gear[2], gear[3])) {
-                            selectModule(module);
-                            orbitDetail = module;
-                            settingsScroll = settingsTarget = 0;
+                        if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
+                            searching = false;
+                            binding = module.bind();
+                            capturedBindKey = -1;
+                            sound(SaturnSounds.CLICK);
+                        } else if (right || inside(mx, my, gear[0], gear[1], gear[2], gear[3])) {
+                            if (module == orbitDetail) closeOrbitDetail();
+                            else openOrbitDetail(module);
                         } else {
-                            module.toggle();
-                            UiSounds.play(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+                            toggleModule(module);
                             if (cell < orbitRowPop.length) {
                                 orbitRowPop[cell] = 1;
                                 orbitRippleX[cell] = mx;
@@ -2329,24 +2787,18 @@ public final class OgModernScreen extends Screen {
                         }
                         return true;
                     }
-                    float[] search = orbitSearchRect();
-                    if (left && inside(mx, my, search[0], search[1], search[2], search[3])) {
-                        searching = true;
-                        return true;
-                    }
                 }
+                // Empty space on the panels must not reach the planet behind them.
+                if (overPanels(mx, my)) return true;
+                if (left && clickOrbitTheme(mx, my)) return true;
                 if (orbitRingFade > 0.2f) {
                     int tile = orbitTileAt(mx, my);
                     if (left && tile >= 0) {
                         enterOrbitCategory(tile); return true;
                     }
                 }
-                if (left && my>height*.89f) searching=true;
-                else if (left && my<height*.19f && mx>width*.68f) {
-                    if(mx<width*.75f) owner.openHudEditor();
-                    else if(mx<width*.82f) enterOrbitCategory(4);
-                    else enterOrbitCategory(orbitSelected);
-                }
+                int nav = orbitNavAt(mx, my);
+                if (left && nav >= 0) clickOrbitNav(nav);
                 return true;
             }
             if (!left) return true;
@@ -2354,12 +2806,10 @@ public final class OgModernScreen extends Screen {
             if (tile >= 0) {
                 enterOrbitCategory(tile); return true;
             }
-            if(my>height*.89f) { enterOrbitCategory(orbitSelected); searching=true; }
-            else if(my<height*.19f && mx>width*.68f) {
-                if(mx<width*.75f) owner.openHudEditor();
-                else if(mx<width*.82f) enterOrbitCategory(4);
-                else enterOrbitCategory(orbitSelected);
-            }
+            if (clickOrbitTheme(mx, my)) return true;
+            int nav = orbitNavAt(mx, my);
+            if (nav >= 0) clickOrbitNav(nav);
+            else if (my > height * .92f) startOrbitSearch();
             return true;
         }
 
@@ -2382,8 +2832,8 @@ public final class OgModernScreen extends Screen {
             stopEditingText(true);
         }
         if (binding != null) {
-            // 0-based mouse event -> 1-based bind encoding (1 = LMB).
-            binding.bindMouse(button + 1);
+            // Minecraft 26.3 mouse buttons already start at 1, like the bind encoding.
+            binding.bindMouse(button);
             binding = null;
             capturedBindKey = -1;
             return true;
@@ -2437,8 +2887,7 @@ public final class OgModernScreen extends Screen {
             Module module = modules.get(row);
             selectModule(module);
             if (left) {
-                module.toggle();
-                UiSounds.play(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+                toggleModule(module);
             }
             return true;
         }
@@ -2450,23 +2899,105 @@ public final class OgModernScreen extends Screen {
         return false;
     }
 
+    /** Opens a searchable list if needed and puts the cursor in its search field. */
+    private void startOrbitSearch() {
+        // The wide pages have no search field, so search from the first module category instead.
+        if (orbitCategory < 0 || orbitPageView()) {
+            Category category = categoryAtRail(ORBIT_RAIL[orbitSelected]);
+            enterOrbitCategory(category == Category.CONFIG || category == Category.KEYBINDS ? 0 : orbitSelected);
+        }
+        searching = true;
+        orbitCursor = -1;
+    }
+
+    private boolean clickOrbitTheme(float mx, float my) {
+        int picked = orbitThemeAt(mx, my);
+        ModeSetting setting = themeSetting();
+        if (picked < 0 || setting == null) return false;
+        if (Theme.values()[picked] != owner.theme()) {
+            float[] dot = orbitThemeDot(picked);
+            rippleX = dot[0];
+            rippleY = dot[1];
+            rippleTime = 0;
+        }
+        setting.selectChoice(Theme.values()[picked].title);
+        sound(SaturnSounds.CLICK);
+        return true;
+    }
+
+    private boolean clickOrbitSearch(float mx, float my) {
+        float[] search = orbitSearchRect();
+        if (!inside(mx, my, search[0], search[1], search[2], search[3])) {
+            searching = false;
+            return false;
+        }
+        boolean clear = !query.isEmpty() && mx > search[0] + search[2] - 48 * orbitScale();
+        if (clear) clearSearch();
+        searching = true;
+        return true;
+    }
+
+    /**
+     * Ends an active bind or typed value with this click. Returns true when the click was used up:
+     * by the bind, or by moving the caret inside the open field.
+     */
+    private boolean finishInputWithClick(float mx, float my, int button) {
+        float s = orbitDetailScale();
+        float x = (mx - orbitPanelX()) / s + DETAIL_X;
+        float y = (my - orbitPanelY()) / s + DETAIL_Y;
+        if (binding != null) {
+            BindSetting target = binding;
+            binding = null;
+            capturedBindKey = -1;
+            // On the Keybinds page a drawn key can be clicked instead of pressed.
+            int drawn = orbitCategory >= 0 && orbitKeybindsView() && button == InputConstants.MOUSE_BUTTON_LEFT ? keybindsPage.keyAt(mx, my) : -1;
+            if (drawn != -1) {
+                target.bind(drawn);
+                sound(SaturnSounds.KEY_LATCH);
+                return true;
+            }
+            // Left click only binds on the field itself; anywhere else it cancels.
+            boolean onField = false;
+            for (Placement placement : placements(orbitDetail)) {
+                onField |= placement.setting() == target
+                        && inside(x, y, DETAIL_RIGHT - 140, placement.y + 8, 140, 26);
+            }
+            if (button != InputConstants.MOUSE_BUTTON_LEFT || onField) {
+                target.bindMouse(button);
+                sound(SaturnSounds.KEY_LATCH);
+            }
+            return true;
+        }
+        if (editingSlider == null && editingText == null) return false;
+        if (inside(x, y, sliderInputLeft - 4, sliderInputCenterY - 10,
+                sliderInputRight - sliderInputLeft + 8, 20)) {
+            sliderCaret = editingText != null ? textCaretAt(x) : caretAt(sliderText, x - sliderInputLeft);
+            sliderEditedAt = System.nanoTime();
+            return true;
+        }
+        stopEditingSlider(true);
+        stopEditingText(true);
+        return false;
+    }
+
     private boolean clickSetting(Module module, float x, float y) {
-        if (!inside(x, y, DETAIL_LEFT - 4, SETTINGS_TOP,
-                DETAIL_CONTENT_W + 8, SETTINGS_BOTTOM - SETTINGS_TOP)) return false;
+        if (!inside(x, y, DETAIL_LEFT - 4, settingsTop(),
+                DETAIL_CONTENT_W + 8, settingsBottom() - settingsTop())) return false;
         for (Placement placement : placements(module)) {
             Setting<?> setting = placement.setting();
             float rowY = placement.y;
-            if (rowY >= SETTINGS_TOP - 0.01f && rowY + SETTING_ROW_H <= SETTINGS_BOTTOM + 0.01f
-                    && inside(x, y, DETAIL_LEFT - 4, rowY, DETAIL_CONTENT_W + 8, SETTING_ROW_H)) {
+            // The viewport was checked above, so rows cut off by its edge stay clickable.
+            if (inside(x, y, DETAIL_LEFT - 4, rowY, DETAIL_CONTENT_W + 8, SETTING_ROW_H)) {
                 clickSettingRow(setting, rowY, x, y);
+                if (setting == expanded) revealExpanded(module);
                 return true;
             }
             if (setting == expanded) {
                 if (setting instanceof ChoiceSetting choice
                         && inside(x, y, DETAIL_LEFT, rowY + SETTING_ROW_H,
-                        DETAIL_CONTENT_W, Math.min(choice.choices().size(), 8) * CHOICE_ROW_H + 4)) {
-                    int index = (int) ((y - rowY - SETTING_ROW_H - 2) / CHOICE_ROW_H);
-                    if (index >= 0 && index < Math.min(choice.choices().size(), 8)) {
+                        DETAIL_CONTENT_W, choiceVisibleRows(choice) * CHOICE_ROW_H + 4)) {
+                    int index = (int) Math.floor((y - rowY - SETTING_ROW_H - 2 + choiceScroll) / CHOICE_ROW_H);
+                    if (index >= 0 && index < choice.choices().size()) {
                         choice.selectChoice(choice.choices().get(index));
                         expanded = null;
                     }
@@ -2487,8 +3018,18 @@ public final class OgModernScreen extends Screen {
     }
 
     private void clickSettingRow(Setting<?> setting, float rowY, float x, float y) {
-        if (setting instanceof ChoiceSetting) {
-            expanded = expanded == setting ? null : setting;
+        if (setting instanceof ChoiceSetting choice) {
+            if (expanded == setting) {
+                expanded = null;
+                return;
+            }
+            expanded = setting;
+            // Open with the selected choice centered so long lists (themes) start in view.
+            int selected = Math.max(0, choice.choices().indexOf(choice.selectedChoice()));
+            int shown = choiceVisibleRows(choice);
+            float reveal = (selected - shown / 2f + .5f) * CHOICE_ROW_H;
+            choiceScrollTarget = Math.clamp(reveal, 0, maxChoiceScroll(choice));
+            choiceScroll = choiceScrollTarget;
             return;
         }
         if (setting instanceof ColorSetting) {
@@ -2519,7 +3060,7 @@ public final class OgModernScreen extends Screen {
         }
         setting.cycle();
         if (setting instanceof BooleanSetting booleanSetting) {
-            UiSounds.play(booleanSetting.get() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
+            sound(booleanSetting.get() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
         }
     }
 
@@ -2540,7 +3081,7 @@ public final class OgModernScreen extends Screen {
     }
 
     private void startEditingSlider(IntSetting slider, float clickX, float rowY) {
-        UiSounds.play(SaturnSounds.SLIDER);
+        sound(SaturnSounds.SLIDER);
         editingSlider = slider;
         sliderText = slider.typedValue();
         float[] bounds = numberBounds(slider);
@@ -2565,14 +3106,15 @@ public final class OgModernScreen extends Screen {
     }
 
     private void startEditingText(StringSetting setting, float clickX) {
-        UiSounds.play(SaturnSounds.SLIDER);
+        sound(SaturnSounds.SLIDER);
         editingText = setting;
         sliderText = setting.get();
         float[] bounds = {DETAIL_RIGHT - 140, DETAIL_RIGHT - 16, DETAIL_RIGHT};
         sliderInputLeft = bounds[0];
         sliderInputRight = bounds[2];
         sliderInputCenterY = 0;
-        sliderCaret = caretAt(sliderText, clickX - sliderInputLeft);
+        sliderCaret = sliderText.length();
+        sliderCaret = textCaretAt(clickX);
         sliderEditedAt = System.nanoTime();
     }
 
@@ -2584,6 +3126,59 @@ public final class OgModernScreen extends Screen {
         editingText = null;
         sliderText = "";
         sliderCaret = 0;
+    }
+
+    /** First character shown in the text box, so the caret stays visible in long values. */
+    private int textWindowStart() {
+        int start = 0;
+        while (start < sliderCaret
+                && measureText.measure(sliderText.substring(start, sliderCaret), SETTING_FONT).width() > 118) start++;
+        return start;
+    }
+
+    private int textCaretAt(float x) {
+        int start = textWindowStart();
+        return start + caretAt(sliderText.substring(start), x - (DETAIL_RIGHT - 130));
+    }
+
+    private static boolean canReset(Setting<?> setting) {
+        return !(setting instanceof ActionSetting) && !(setting instanceof BindSetting);
+    }
+
+    private void resetSetting(Setting<?> setting) {
+        if (setting instanceof BindSetting bind) {
+            // The menu's own key goes back to Right Shift: clearing it would lock the player out.
+            bind.bind(bind == owner.bind() ? InputConstants.KEY_RSHIFT : -1);
+        } else if (canReset(setting)) {
+            setting.reset();
+        } else {
+            return;
+        }
+        sound(SaturnSounds.SLIDER);
+    }
+
+    /** Right-click on a settings row puts its default back. */
+    private boolean resetSettingAt(Module module, float x, float y) {
+        if (!inside(x, y, DETAIL_LEFT - 4, settingsTop(),
+                DETAIL_CONTENT_W + 8, settingsBottom() - settingsTop())) return false;
+        for (Placement placement : placements(module)) {
+            if (inside(x, y, DETAIL_LEFT - 4, placement.y, DETAIL_CONTENT_W + 8, SETTING_ROW_H)) {
+                resetSetting(placement.setting());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Scrolls just enough to show an editor that opened below the visible area. */
+    private void revealExpanded(Module module) {
+        for (Placement placement : placements(module)) {
+            if (placement.setting() != expanded) continue;
+            float top = placement.y + settingsScroll - settingsTop();
+            float bottom = top + placement.height - (settingsBottom() - settingsTop());
+            settingsTarget = Math.clamp(Math.min(top, Math.max(settingsTarget, bottom)), 0, maxSettingsScroll());
+            return;
+        }
     }
 
     private int caretAt(String text, float x) {
@@ -2646,16 +3241,29 @@ public final class OgModernScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-        if (closing) return true;
+        if (closing || AllBotsShow.playing() || BotTutorial.playing()) return true;
         if (orbitHome) {
             if (orbitClosing) return true;
+            orbitCursor = -1;
             if (orbitCategory >= 0) {
                 float s = orbitScale();
-                if (orbitDetail != null) {
+                if (orbitDetail != null && mouseX >= orbitPanelX()) {
+                    // Wheel inside an expanded dropdown scrolls the dropdown, not the list.
+                    float dmx = ((float) mouseX - orbitPanelX()) / orbitDetailScale() + DETAIL_X;
+                    float dmy = ((float) mouseY - orbitPanelY()) / orbitDetailScale() + DETAIL_Y;
+                    float[] drop = choiceDropdownRect(orbitDetail);
+                    if (drop != null && expanded instanceof ChoiceSetting choice
+                            && inside(dmx, dmy, drop[0], drop[1], drop[2], drop[3])) {
+                        choiceScrollTarget = Math.clamp(choiceScrollTarget - (float) vertical * CHOICE_ROW_H,
+                                0, maxChoiceScroll(choice));
+                        return true;
+                    }
                     settingsTarget = Math.clamp(settingsTarget - (float) vertical * SETTING_ROW_H,
                             0, maxSettingsScroll());
                 } else if (orbitConfigView()) {
                     configPanel.mouseScrolled((float) mouseX, (float) mouseY, vertical);
+                } else if (orbitKeybindsView()) {
+                    keybindsPage.scroll(vertical);
                 } else {
                     orbitTarget = Math.clamp(orbitTarget - (float) vertical * 60 * s * 2,
                             0, maxOrbitScroll());
@@ -2677,8 +3285,15 @@ public final class OgModernScreen extends Screen {
             return true;
         }
         Module module = selectedModule();
-        if (module != null && inside(x, y, DETAIL_LEFT, SETTINGS_TOP,
-                DETAIL_CONTENT_W, SETTINGS_BOTTOM - SETTINGS_TOP)) {
+        float[] drop = choiceDropdownRect(module);
+        if (drop != null && expanded instanceof ChoiceSetting choice
+                && inside(x, y, drop[0], drop[1], drop[2], drop[3])) {
+            choiceScrollTarget = Math.clamp(choiceScrollTarget - (float) vertical * CHOICE_ROW_H,
+                    0, maxChoiceScroll(choice));
+            return true;
+        }
+        if (module != null && inside(x, y, DETAIL_LEFT, settingsTop(),
+                DETAIL_CONTENT_W, settingsBottom() - settingsTop())) {
             settingsTarget = Math.clamp(settingsTarget - (float) vertical * SETTING_ROW_H,
                     0, maxSettingsScroll());
             return true;
@@ -2688,7 +3303,7 @@ public final class OgModernScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
-        if (closing || binding != null || capturedBindKey != -1) return true;
+        if (closing || AllBotsShow.playing() || BotTutorial.playing() || binding != null || capturedBindKey != -1) return true;
         int codepoint = event.codepoint();
         if (editingText != null) {
             if (codepoint >= 32 && codepoint < 127 && sliderText.length() < 64) {
@@ -2710,9 +3325,18 @@ public final class OgModernScreen extends Screen {
             return true;
         }
         if (configPanel.focused()) return configPanel.charTyped(event);
+        if (codeFocused) {
+            if (codepoint > 32 && codepoint < 127) addCode(String.valueOf((char) codepoint));
+            return true;
+        }
         if (searching) {
+            if (swallowSearchKey) {
+                swallowSearchKey = false;
+                if (codepoint == 'f' || codepoint == 'F') return true;
+            }
             if (query.length() < 42 && codepoint >= 32 && codepoint < 127) {
                 query += (char) codepoint;
+                orbitCursor = -1;
                 orbitTarget = orbitScroll = 0;
                 listScroll = listTarget = 0;
                 settingsScroll = settingsTarget = 0;
@@ -2727,15 +3351,52 @@ public final class OgModernScreen extends Screen {
     public boolean keyPressed(KeyEvent event) {
         if (closing) return true;
         int key = event.key();
+        if (AllBotsShow.playing()) {
+            AllBotsShow.skip();
+            return true;
+        }
+        if (BotTutorial.playing()) {
+            if (key == InputConstants.KEY_ESCAPE) BotTutorial.stop();
+            return true;
+        }
+        if (codeFocused) {
+            if (key == InputConstants.KEY_ESCAPE) {
+                codeText = "";
+                blurCode();
+            } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                enterCode();
+            } else if (key == InputConstants.KEY_BACKSPACE && !codeText.isEmpty()) {
+                codeText = event.hasControlDown() ? "" : codeText.substring(0, codeText.length() - 1);
+            } else if (key == InputConstants.KEY_V && event.hasControlDown()) {
+                pasteCode();
+            }
+            return true;
+        }
         if (searching) {
-            if (key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_RETURN
-                    || key == InputConstants.KEY_NUMPADENTER) {
-                searching = false;
-                query = "";
-                orbitTarget = orbitScroll = 0;
+            if (key == InputConstants.KEY_ESCAPE) {
+                clearSearch();
                 selected = firstVisible();
+            } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+                String friend = friendToAdd();
+                if (friend != null) {
+                    if (SaturnClient.FRIENDS.addName(friend)) sound(SaturnSounds.TOGGLE_ON);
+                    clearSearch();
+                } else if (orbitCursor >= 0) {
+                    toggleOrbitCursor();
+                } else {
+                    // Keep the results and move on to browsing them.
+                    searching = false;
+                    moveOrbitCursor(1);
+                }
+            } else if (key == InputConstants.KEY_DOWN) {
+                moveOrbitCursor(1);
+            } else if (key == InputConstants.KEY_UP) {
+                moveOrbitCursor(-1);
+            } else if (key == InputConstants.KEY_TAB && orbitCursorModule() != null) {
+                openOrbitDetail(orbitCursorModule());
             } else if (key == InputConstants.KEY_BACKSPACE && !query.isEmpty()) {
-                query = query.substring(0, query.length() - 1);
+                query = event.hasControlDown() ? "" : query.substring(0, query.length() - 1);
+                orbitCursor = -1;
                 orbitTarget = orbitScroll = 0;
                 listScroll = listTarget = 0;
                 selected = firstVisible();
@@ -2769,7 +3430,6 @@ public final class OgModernScreen extends Screen {
         if (editingSlider != null) {
             if (key == InputConstants.KEY_ESCAPE) {
                 stopEditingSlider(false);
-        stopEditingText(false);
             } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 stopEditingSlider(true);
             } else if (key == InputConstants.KEY_BACKSPACE && sliderCaret > 0) {
@@ -2792,10 +3452,10 @@ public final class OgModernScreen extends Screen {
         }
         if (binding != null) {
             capturedBindKey = key;
-            boolean escape = key == InputConstants.KEY_ESCAPE;
-            if (!escape || binding != owner.bind()) {
-                binding.bind(escape || key == InputConstants.KEY_BACKSPACE ? -1 : key);
-            }
+            sound(SaturnSounds.KEY_LATCH);
+            boolean clear = key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_BACKSPACE;
+            // The menu's own key can be changed but not removed.
+            if (!clear || binding != owner.bind()) binding.bind(clear ? -1 : key);
             binding = null;
             return true;
         }
@@ -2821,19 +3481,30 @@ public final class OgModernScreen extends Screen {
         if (orbitHome) {
             if (orbitClosing) return true;
             if(key==InputConstants.KEY_ESCAPE) {
-                if (orbitDetail != null) orbitDetail = null;
+                if (orbitDetail != null) closeOrbitDetail();
+                else if (orbitCategory >= 0 && searchActive()) clearSearch();
+                else if (orbitCategory >= 0 && activeOnly) activeOnly = false;
+                else if (orbitKeybindsView() && keybindsPage.showAll()) sound(SaturnSounds.CLICK);
                 else if (orbitCategory >= 0) leaveOrbitCategory();
                 else closeMenu();
             }
             else if(key==InputConstants.KEY_F) {
-                if (orbitCategory < 0) enterOrbitCategory(orbitSelected);
-                searching = true;
+                startOrbitSearch();
+                swallowSearchKey = !event.hasControlDown();
             }
             else if(key==InputConstants.KEY_H) owner.openHudEditor();
             else if (orbitCategory < 0 && (key==InputConstants.KEY_RIGHT || key==InputConstants.KEY_D)) rotateOrbit(1);
             else if (orbitCategory < 0 && (key==InputConstants.KEY_LEFT || key==InputConstants.KEY_A)) rotateOrbit(-1);
             else if (orbitCategory < 0 && (key==InputConstants.KEY_RETURN || key==InputConstants.KEY_SPACE))
                 enterOrbitCategory(orbitSelected);
+            else if (orbitCategory >= 0) {
+                if (key == InputConstants.KEY_DOWN) moveOrbitCursor(1);
+                else if (key == InputConstants.KEY_UP) moveOrbitCursor(-1);
+                else if (key == InputConstants.KEY_RIGHT) enterOrbitCategory((orbitCategory + 1) % ORBIT_NAMES.length);
+                else if (key == InputConstants.KEY_LEFT) enterOrbitCategory(Math.floorMod(orbitCategory - 1, ORBIT_NAMES.length));
+                else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) toggleOrbitCursor();
+                else if (key == InputConstants.KEY_TAB && orbitCursorModule() != null) openOrbitDetail(orbitCursorModule());
+            }
             return true;
         }
         switch (key) {
@@ -2843,13 +3514,41 @@ public final class OgModernScreen extends Screen {
             case InputConstants.KEY_UP -> stepSelection(-1);
             case InputConstants.KEY_DOWN -> stepSelection(1);
             case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
-                if (selected != null) selected.toggle();
+                if (selected != null) toggleModule(selected);
             }
             default -> {
                 return super.keyPressed(event);
             }
         }
         return true;
+    }
+
+    private Module orbitCursorModule() {
+        if (orbitPageView() || orbitFriendsView()) return null;
+        List<Module> modules = orbitModules();
+        return orbitCursor >= 0 && orbitCursor < modules.size() ? modules.get(orbitCursor) : null;
+    }
+
+    /** Moves the keyboard highlight and scrolls the list just enough to keep it in view. */
+    private void moveOrbitCursor(int direction) {
+        if (orbitPageView() || orbitFriendsView()) return;
+        int count = orbitModules().size();
+        if (count == 0) return;
+        orbitCursor = orbitCursor < 0 ? 0 : Math.clamp(orbitCursor + direction, 0, count - 1);
+        float s = orbitScale();
+        float top = orbitCursor * (ORBIT_CELL_H + ORBIT_CELL_GAP) * s;
+        float bottom = top + (ORBIT_CELL_H + ORBIT_CELL_GAP) * s + 10 * s - orbitBodyH();
+        orbitTarget = Math.clamp(Math.min(top, Math.max(orbitTarget, bottom)), 0, maxOrbitScroll());
+    }
+
+    private void toggleOrbitCursor() {
+        Module module = orbitCursorModule();
+        if (module == null) return;
+        toggleModule(module);
+        if (orbitCursor < orbitRowPop.length) {
+            orbitRowPop[orbitCursor] = 1;
+            orbitRippleX[orbitCursor] = orbitRippleY[orbitCursor] = 0;
+        }
     }
 
     private void stepSelection(int direction) {
@@ -2868,6 +3567,7 @@ public final class OgModernScreen extends Screen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
+        if (event.key() == InputConstants.KEY_F) swallowSearchKey = false;
         if (event.key() == capturedBindKey) {
             capturedBindKey = -1;
             return true;
@@ -2893,7 +3593,7 @@ public final class OgModernScreen extends Screen {
         stopEditingText(false);
         configPanel.unfocus();
         if (owner != null) owner.setEnabled(false);
-        UiSounds.play(SaturnSounds.PANEL_CLOSE);
+        sound(SaturnSounds.PANEL_CLOSE);
     }
 
     private void closeMenu() {
@@ -2910,6 +3610,10 @@ public final class OgModernScreen extends Screen {
 
     @Override
     public void removed() {
+        BotTutorial.stop();
+        AllBotsShow.stop();
+        blurCode();
+        codeText = "";
         releaseDrags();
         binding = null;
         capturedBindKey = -1;
@@ -2932,7 +3636,7 @@ public final class OgModernScreen extends Screen {
     }
 
     public boolean isTyping() {
-        return searching || binding != null || capturedBindKey != -1 || editingSlider != null
+        return searching || codeFocused || binding != null || capturedBindKey != -1 || editingSlider != null
                 || editingText != null || configPanel.focused();
     }
 

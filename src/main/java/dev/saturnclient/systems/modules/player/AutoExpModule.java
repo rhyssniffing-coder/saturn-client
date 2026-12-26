@@ -42,7 +42,7 @@ public final class AutoExpModule extends Module {
     private int finishedAt = -1;
 
     public AutoExpModule() {
-        super("AutoExp", "Throws experience bottles to repair armor while keeping the intended slot ready.", Category.PLAYER);
+        super("Auto EXP", "Throws experience bottles to repair your armor, then goes back to your item.", Category.PLAYER);
     }
 
     @Override

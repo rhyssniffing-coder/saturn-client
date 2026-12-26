@@ -6,7 +6,7 @@ import dev.saturnclient.systems.modules.Module;
 
 public final class PostProcessingModule extends Module {
     public PostProcessingModule() {
-        super("PostProcessing", "Blur and fade effects on HUD and GUI", Category.RENDER);
+        super("Post Processing", "Adds blur and fades to the HUD and menus. Turning it off also hides Anime Sky, Fog and Ambience.", Category.CLIENT);
         setEnabled(true);
     }
 

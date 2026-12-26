@@ -65,17 +65,21 @@ public final class MenuBackdrop {
         ObservatoryPalette target = ObservatoryPalette.named(module.skyTheme(), module.customColorA(), module.customColorB(), module.customColorC());
         ObservatoryMenuRenderer.setPalette(target);
         try (Renderer2D renderer = new Renderer2D(graphics, TextRenderer.Font.INTER_MEDIUM)) {
-            renderer.gradient(0, 0, width, height * 0.56f,
-                    ObservatoryPalette.mix(target.skyTop, target.nebulaC, 0.14f), target.skyMid,
-                    ObservatoryPalette.mix(target.skyMid, target.nebulaA, 0.10f), target.skyTop, false);
-            renderer.gradient(0, height * 0.56f, width, height * 0.44f, target.skyMid, target.skyLow,
-                    ObservatoryPalette.mix(target.skyLow, target.nebulaA, 0.12f),
-                    ObservatoryPalette.mix(target.skyMid, target.nebulaA, 0.10f), false);
             float t = module.lowMotion() ? 0 : elapsed;
             float halfW = width / 2 / Math.max(1, height);
-            SceneShaders.quad(renderer, Pipelines.NEBULA, 0, 0, width, height, -halfW, -0.5f, halfW, 0.5f,
-                    ObservatoryPalette.alpha(target.nebulaA, Math.clamp(module.starDensity() / 100f, 0, 1)),
-                    target.nebulaB, target.nebulaC, t, false);
+            long look = java.util.Arrays.hashCode(new int[] {target.skyTop, target.skyMid, target.skyLow, target.nebulaA,
+                    target.nebulaB, target.nebulaC, Math.round(module.starDensity())}) * 8L + 7;
+            BackdropCache.SKY.draw(renderer, width, height, look, module.lowMotion(), () -> {
+                renderer.gradient(0, 0, width, height * 0.56f,
+                        ObservatoryPalette.mix(target.skyTop, target.nebulaC, 0.14f), target.skyMid,
+                        ObservatoryPalette.mix(target.skyMid, target.nebulaA, 0.10f), target.skyTop, false);
+                renderer.gradient(0, height * 0.56f, width, height * 0.44f, target.skyMid, target.skyLow,
+                        ObservatoryPalette.mix(target.skyLow, target.nebulaA, 0.12f),
+                        ObservatoryPalette.mix(target.skyMid, target.nebulaA, 0.10f), false);
+                SceneShaders.quad(renderer, Pipelines.NEBULA, 0, 0, width, height, -halfW, -0.5f, halfW, 0.5f,
+                        ObservatoryPalette.alpha(target.nebulaA, Math.clamp(module.starDensity() / 100f, 0, 1)),
+                        target.nebulaB, target.nebulaC, t, false);
+            });
             renderer.sdf.shadow(width * 0.5f - width * 0.35f, height * 0.82f, width * 0.7f, height * 0.2f, 0, Math.min(width, height) * 0.18f,
                     ObservatoryPalette.alpha(target.accent, 0.18f));
             float su = Math.min(width / 960f, height / 540f);

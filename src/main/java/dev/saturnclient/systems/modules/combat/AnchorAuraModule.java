@@ -106,7 +106,7 @@ public final class AnchorAuraModule extends Module {
     }
 
     public AnchorAuraModule() {
-        super("AnchorAura", "Places and detonates respawn anchors near enemies when the charge is ready.", Category.COMBAT);
+        super("Anchor Aura", "Places and detonates respawn anchors near enemies when the charge is ready.", Category.COMBAT);
     }
 
     public BlockPos detonating() {
@@ -197,7 +197,7 @@ public final class AnchorAuraModule extends Module {
                 && (item == Items.GLOWSTONE || player.getOffhandItem().is(Items.GLOWSTONE))) return null;
         float self = AnchorDamage.healthDamage(client, player, anchor, null);
         if (self > maxSelfDamage.get()
-                || antiSuicide.get() && self >= player.getHealth() + player.getAbsorptionAmount() - 1) {
+                || antiSuicide.get() && self >= player.getHealth() - 1) {
             blacklist(anchor);
             return null;
         }

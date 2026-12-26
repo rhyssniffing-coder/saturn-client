@@ -1,5 +1,7 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.PercentSetting;
@@ -23,6 +25,8 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public final class AutoJumpResetModule extends Module {
     private static final double ATTACKER_RANGE = 6.0;
+    /** Far enough back that the cooldown has passed, without overflowing the subtraction. */
+    private static final int NEVER = -1000;
 
     private final BooleanSetting onlyWhileLooking = addSetting(new BooleanSetting("Only While Looking At Target", false));
     private final BooleanSetting onlyFromPlayers = addSetting(new BooleanSetting("Only From Players", true));
@@ -35,7 +39,7 @@ public final class AutoJumpResetModule extends Module {
     private final IntSetting cooldown = addSetting(new IntSetting("Cooldown (ticks)", 10, 0, 40));
 
     private int ticks;
-    private int lastJumpTick = Integer.MIN_VALUE;
+    private int lastJumpTick = NEVER;
     private int pendingJump;
     private int previousHurtTime;
 
@@ -55,13 +59,15 @@ public final class AutoJumpResetModule extends Module {
 
     private void reset() {
         ticks = 0;
-        lastJumpTick = Integer.MIN_VALUE;
+        lastJumpTick = NEVER;
         pendingJump = 0;
         previousHurtTime = 0;
     }
 
-    @Override
-    public void tick(Minecraft client) {
+    /** Runs before you move: once the knockback has carried you off the ground it's too late to jump. */
+    @EventHandler(priority = 110)
+    private void onPreTick(PreTickEvent event) {
+        Minecraft client = event.client();
         LocalPlayer player = client.player;
         if (player == null || client.level == null) {
             reset();

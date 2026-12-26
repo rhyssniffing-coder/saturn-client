@@ -5,10 +5,11 @@ import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PacketSentEvent;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
-import dev.saturnclient.renderer.ThemeColors;
+import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -21,19 +22,24 @@ import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 
 
 public final class KeystrokesModule extends Module implements PlacedHudElement {
-    private static final float GAP = 2;
-    private static final float KEY_SIZE = 36;
-    private static final float KEY_RADIUS = 5;
-    private static final float SPACE_HEIGHT = 20;
-    private static final float WIDTH = KEY_SIZE * 3 + GAP * 2;
-    private static final float HEIGHT = KEY_SIZE * 3 + SPACE_HEIGHT + GAP * 3;
-    private static final float FONT_SIZE = 13;
-    private static final float SMALL_FONT_SIZE = 11;
-    private static final float DOT_SIZE = 6;
+    private static final float GAP = 3;
+    private static final float KEY_SIZE = 30;
+    private static final float LEAN = HudStyle.lean(KEY_SIZE);
+    private static final float KEY_RADIUS = HudStyle.RADIUS;
+    private static final float SPACE_HEIGHT = 12;
+    private static final float KEYS_WIDTH = KEY_SIZE * 3 + GAP * 2;
+    private static final float HEIGHT = KEY_SIZE * 2 + SPACE_HEIGHT + GAP * 2;
+    private static final float BLOCK_LEAN = HudStyle.lean(HEIGHT);
+    private static final float MOUSE_WIDTH = 46;
+    private static final float MOUSE_GAP = 6;
+    private static final float WIDTH = KEYS_WIDTH + BLOCK_LEAN + MOUSE_GAP + MOUSE_WIDTH;
+    private static final float FONT_SIZE = 17;
+    private static final float DOT_SIZE = 5;
     private static final float MOUSE_RANGE = 12;
     private static final int TRAIL_SAMPLES = 256;
     private static final float TRAIL_LIFETIME = 0.28f;
@@ -148,16 +154,14 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
             HudPopAnimation.pop(pose, reveal, x, y, WIDTH, HEIGHT, placement.touchedEdges());
             try (var renderer = new Renderer2D(graphics)) {
                 renderer.opacity(reveal);
+                // Leaning WASD block with a computer mouse beside it.
                 float step = KEY_SIZE + GAP;
-                drawKey(renderer, "W", x + step, y, KEY_SIZE, KEY_SIZE, FONT_SIZE, FORWARD);
-                drawKey(renderer, "A", x, y + step, KEY_SIZE, KEY_SIZE, FONT_SIZE, LEFT);
-                drawKey(renderer, "S", x + step, y + step, KEY_SIZE, KEY_SIZE, FONT_SIZE, BACKWARD);
-                drawKey(renderer, "D", x + step * 2, y + step, KEY_SIZE, KEY_SIZE, FONT_SIZE, RIGHT);
-                float buttonY = y + step * 2;
-                drawKey(renderer, "LMB", x, buttonY, KEY_SIZE, KEY_SIZE, SMALL_FONT_SIZE, ATTACK);
-                drawMouse(renderer, x + step, buttonY);
-                drawKey(renderer, "RMB", x + step * 2, buttonY, KEY_SIZE, KEY_SIZE, SMALL_FONT_SIZE, USE);
-                drawKey(renderer, "SPACE", x, buttonY + step, WIDTH, SPACE_HEIGHT, SMALL_FONT_SIZE, JUMP);
+                drawKey(renderer, "W", x, y, 1, 0, KEY_SIZE, KEY_SIZE, FORWARD);
+                drawKey(renderer, "A", x, y, 0, step, KEY_SIZE, KEY_SIZE, LEFT);
+                drawKey(renderer, "S", x, y, 1, step, KEY_SIZE, KEY_SIZE, BACKWARD);
+                drawKey(renderer, "D", x, y, 2, step, KEY_SIZE, KEY_SIZE, RIGHT);
+                drawKey(renderer, "", x, y, 0, step * 2, KEYS_WIDTH, SPACE_HEIGHT, JUMP);
+                drawMouse(renderer, x + WIDTH - MOUSE_WIDTH, y);
             }
         } finally {
             pose.popMatrix();
@@ -168,11 +172,18 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
         keys[key].update(pressed ? 1 : 0, 34, 1, delta);
     }
 
-    private void drawKey(Renderer2D renderer, String label, float x, float y, float width, float height, float size, int key) {
+    private void drawKey(Renderer2D renderer, String label, float x, float y, int column, float down, float width, float height, int key) {
         float amount = Math.clamp(keys[key].value(), 0, 1);
-        renderer.blur.hudGlass(renderer, x, y, width, height, KEY_RADIUS, ThemeColors.hudPanel());
-        renderer.sdf.roundedRect(x, y, width, height, KEY_RADIUS, SaturnStyle.alpha(SaturnStyle.accent(), amount));
-        renderer.text.centeredInBox(label, x, y, width, height, size, SaturnStyle.text());
+        float left = x + column * (KEY_SIZE + GAP) + BLOCK_LEAN - HudStyle.lean(down + height);
+        float top = y + down;
+        int accent = SaturnStyle.accent();
+        HudStyle.solid(renderer, left, top, width + HudStyle.lean(height), height, HudStyle.dark());
+        // A pressed key fills up from its lower edge, which is always lit.
+        float filled = 2 + (height - 2) * amount;
+        HudStyle.slab(renderer, left, top + height - filled, width + HudStyle.lean(filled), filled,
+                ARGB.srgbLerp(amount, HudStyle.accent(), accent));
+        renderer.text.withFont(TextRenderer.Font.HITMARKER).centeredInBox(label, left, top, width + HudStyle.lean(height), height, FONT_SIZE,
+                ARGB.srgbLerp(amount, SaturnStyle.text(), HudStyle.on(accent)));
     }
 
     private void updateTrail(float delta) {
@@ -186,10 +197,28 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
     }
 
     private void drawMouse(Renderer2D renderer, float x, float y) {
-        renderer.blur.hudGlass(renderer, x, y, KEY_SIZE, KEY_SIZE, KEY_RADIUS, ThemeColors.hudPanel());
-        float center = KEY_SIZE / 2;
-        float range = center - DOT_SIZE / 2 - 3;
-        int color = SaturnStyle.ring();
+        float radius = MOUSE_WIDTH / 2;
+        float split = 30;
+        renderer.sdf.roundedRect(x + 1.5f, y + 1.5f, MOUSE_WIDTH, HEIGHT, radius, 0x58000000);
+        renderer.sdf.roundedRect(x, y, MOUSE_WIDTH, HEIGHT, radius, HudStyle.dark());
+        int accent = SaturnStyle.accent();
+        float attack = Math.clamp(keys[ATTACK].value(), 0, 1);
+        float use = Math.clamp(keys[USE].value(), 0, 1);
+        float middle = x + radius;
+        if (attack > 0.01f) renderer.sdf.clippedRoundedRect(x, y, MOUSE_WIDTH, HEIGHT, radius, SaturnStyle.alpha(accent, attack),
+                x - 1, y - 1, middle - 1, y + split);
+        if (use > 0.01f) renderer.sdf.clippedRoundedRect(x, y, MOUSE_WIDTH, HEIGHT, radius, SaturnStyle.alpha(accent, use),
+                middle + 1, y - 1, x + MOUSE_WIDTH + 1, y + split);
+        renderer.fill(middle - 0.75f, y, 1.5f, split, HudStyle.accent(), false);
+        renderer.fill(x, y + split, MOUSE_WIDTH, 1.5f, HudStyle.accent(), false);
+        var heavy = renderer.text.withFont(TextRenderer.Font.HITMARKER);
+        heavy.centeredInBox("L", x + 3, y + 5, radius - 3, split - 5, 11, ARGB.srgbLerp(attack, SaturnStyle.text(), HudStyle.on(accent)));
+        heavy.centeredInBox("R", middle, y + 5, radius - 3, split - 5, 11, ARGB.srgbLerp(use, SaturnStyle.text(), HudStyle.on(accent)));
+        // The dot in the palm of the mouse follows how you aim.
+        float centerX = middle;
+        float centerY = y + split + (HEIGHT - split) / 2 - 1;
+        float range = 13;
+        int color = HudStyle.accent();
         float length = 0;
         for (int i = 1; i < trailCount; i++) {
             int a = Math.floorMod(trailHead - trailCount + i - 1, TRAIL_SAMPLES);
@@ -215,14 +244,14 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
                 if (life > 0) {
                     float fade = FrameClock.smoothStep(life);
                     float size = DOT_SIZE * (0.45f + 0.55f * fade);
-                    drawDot(renderer, x + center + Mth.lerp(f, ax, bx), y + center + Mth.lerp(f, ay, by), size,
+                    drawDot(renderer, centerX + Mth.lerp(f, ax, bx), centerY + Mth.lerp(f, ay, by), size,
                             SaturnStyle.alpha(color, Math.clamp(fade * TRAIL_STRENGTH * (step / TRAIL_STEP), 0, 1)));
                 }
                 t += step;
             }
             carry = t - segment;
         }
-        drawDot(renderer, x + center + mouseX * range, y + center + mouseY * range, DOT_SIZE, color);
+        drawDot(renderer, centerX + mouseX * range, centerY + mouseY * range, DOT_SIZE, color);
     }
 
     private static void drawDot(Renderer2D renderer, float x, float y, float size, int color) {

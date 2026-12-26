@@ -24,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -46,7 +47,7 @@ public final class StunWebModule extends Module {
     private int hitTick = -1;
 
     public StunWebModule() {
-        super("Stun Web", "Places cobweb under targets after hit.", Category.COMBAT);
+        super("Stun Web", "Places a cobweb in the feet of the player you just hit.", Category.COMBAT);
         this.interaction = new BlockInteractionController<>(this, this::isEnabled, this::addSetting, false) {
             @Override protected Target findTarget(Minecraft c) { return StunWebModule.this.findTarget(c); }
             @Override protected boolean validTarget(Minecraft c, Target t) { return StunWebModule.this.valid(t, c); }
@@ -64,7 +65,7 @@ public final class StunWebModule extends Module {
     public boolean allowManualUse(Minecraft c) { return interaction.allowManualUse(c); }
     public void afterTickBoundary() { interaction.afterTickBoundary(); }
 
-    /** Positions: foot, head, ground, North, South, West, East (sorted by distance) */
+    /** Positions: foot, head, ground, North, South, West, East (closest to the target first) */
     private Target findTarget(Minecraft client) {
         Player p = currentTarget;
         if (!validCandidate(p, client)) return null;
@@ -77,7 +78,11 @@ public final class StunWebModule extends Module {
                 base.relative(Direction.NORTH), base.relative(Direction.SOUTH),
                 base.relative(Direction.WEST), base.relative(Direction.EAST)};
 
-        Vec3 origin = client.player.position();
+        // One web on the spot is enough; do not carry on filling the blocks around them.
+        if (client.level.getBlockState(base).is(Blocks.COBWEB)
+                || client.level.getBlockState(p.blockPosition()).is(Blocks.COBWEB)) return null;
+
+        Vec3 origin = pred.add(0, 0.5, 0);
         for (int i = 0; i < pos.length-1; i++) {
             for (int j = i+1; j < pos.length; j++) {
                 if (Vec3.atCenterOf(pos[i]).distanceToSqr(origin) > Vec3.atCenterOf(pos[j]).distanceToSqr(origin)) {
@@ -106,7 +111,6 @@ public final class StunWebModule extends Module {
     private boolean valid(Target target, Minecraft client) {
         Player p = target.player();
         if (!validCandidate(p, client)) return false;
-        if (p.isBlocking() && !predict.get()) return false;
         if (ticks - hitTick > HIT_WINDOW && p.hurtTime <= 0) return false;
         if (!client.level.getBlockState(target.position()).canBeReplaced()) return false;
         double reach = client.player.blockInteractionRange();
@@ -137,7 +141,7 @@ public final class StunWebModule extends Module {
                     RotationUtils.lookAt(client.player.getEyePosition(), aim),
                     client.player.blockInteractionRange(), ClipContext.Fluid.NONE);
 
-            if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(sup)
+            if (hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(sup)
                     && hit.getDirection() == d.getOpposite()
                     && hit.getBlockPos().relative(hit.getDirection()).equals(pos)) {
                 return new Target(pos.immutable(), hit, hit.getLocation(), Items.COBWEB, player);

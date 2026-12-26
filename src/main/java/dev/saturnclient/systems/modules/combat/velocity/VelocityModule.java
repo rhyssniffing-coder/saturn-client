@@ -33,7 +33,7 @@ public final class VelocityModule extends Module {
     private LocalPlayer owner;
 
     public VelocityModule() {
-        super("Velocity", "Input-timing framing for knockback (jump reset); custom and Minemen motion edits are explicit opt-ins that make no bypass claims.", Category.COMBAT);
+        super("Velocity", "Reduces the knockback you take. Jump Reset times a jump; Conservative, Custom and Minemen change the motion itself.", Category.COMBAT);
         for (var setting : normal.settings()) {
             addSetting(setting);
         }

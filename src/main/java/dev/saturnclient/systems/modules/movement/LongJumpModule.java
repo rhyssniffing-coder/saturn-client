@@ -30,11 +30,13 @@ public final class LongJumpModule extends Module {
     });
     private final BooleanSetting requireForward = addSetting(new BooleanSetting("Require forward", true));
 
+    /** Ground speed of a sprint, so a jump from standstill still goes somewhere. */
+    private static final double MIN_LAUNCH = 0.28;
     private int groundTicks;
     private boolean launched;
 
     public LongJumpModule() {
-        super("LongJump", "Beta, local only: charges a jump by tick timing and adds a modest launch velocity.",
+        super("Long Jump", "Multiplies your forward speed when you jump after standing on the ground for the charge time.",
                 Category.MOVEMENT);
     }
 
@@ -57,6 +59,12 @@ public final class LongJumpModule extends Module {
             return;
         }
 
+        // Only a jump counts; walking off a ledge leaves you with no upward speed.
+        if (player.getDeltaMovement().y <= 0) {
+            groundTicks = 0;
+            launched = true;
+            return;
+        }
         Input input = player.input.keyPresses;
         groundTicks = 0;
         launched = true;
@@ -67,8 +75,8 @@ public final class LongJumpModule extends Module {
         double yaw = Math.toRadians(player.getYRot());
         double motionX = -Math.sin(yaw);
         double motionZ = Math.cos(yaw);
-        double strength = boost.get() / 100.0D;
         Vec3 current = player.getDeltaMovement();
+        double strength = Math.max(current.horizontalDistance(), MIN_LAUNCH) * boost.get() / 100.0D;
         player.setDeltaMovement(new Vec3(motionX * strength, Math.max(current.y, 0.35D), motionZ * strength));
     }
 

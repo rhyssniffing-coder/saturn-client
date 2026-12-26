@@ -1,6 +1,6 @@
 {
   "ui.click": { "sounds": [{ "name": "saturnclient:ui/click", "volume": 1.0 }] },
-  "ui.hover": { "sounds": [{ "name": "saturnclient:ui/hover", "volume": 0.7 }] },
+  "ui.hover": { "sounds": [{ "name": "saturnclient:ui/hover", "volume": 0.4 }] },
   "ui.toggle_on": { "sounds": [{ "name": "saturnclient:ui/toggle_on", "volume": 1.0 }] },
   "ui.toggle_off": { "sounds": [{ "name": "saturnclient:ui/toggle_off", "volume": 1.0 }] },
   "ui.slider": { "sounds": [{ "name": "saturnclient:ui/slider", "volume": 1.0 }] },

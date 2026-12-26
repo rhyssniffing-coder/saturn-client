@@ -14,15 +14,18 @@ import dev.saturnclient.utils.player.Gameplay;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
+import org.lwjgl.sdl.SDLMouse;
 
 public final class FriendsModule extends Module {
     private final BindSetting friendKey = addSetting(new FriendKeySetting());
     private final BooleanSetting notify = addSetting(new BooleanSetting("Notify", true));
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Crosshair", "Crosshair", "Nearest"));
+    private final BooleanSetting middleClick = addSetting(new BooleanSetting("Middle click", true));
     private boolean keyDown;
+    private boolean middleDown;
 
     public FriendsModule() {
-        super("Friends", "Adds or removes friends with a configurable key.", Category.PLAYER);
+        super("Friends", "Adds or removes the player you are looking at as a friend, with a key or the middle mouse button.", Category.PLAYER);
         setEnabled(true);
     }
 
@@ -31,13 +34,17 @@ public final class FriendsModule extends Module {
         boolean down = friendKey.isDown();
         boolean pressed = down && !keyDown;
         keyDown = down;
-        if (!pressed || !Gameplay.focused(client) || client.player == null || client.level == null) return;
+        boolean middle = middleClick.get()
+                && (SDLMouse.SDL_GetMouseState(null, null) & (1 << (SDLMouse.SDL_BUTTON_MIDDLE - 1))) != 0;
+        boolean clicked = middle && !middleDown;
+        middleDown = middle;
+        if (!pressed && !clicked || !Gameplay.focused(client) || client.player == null || client.level == null) return;
         ClickGuiModule gui = SaturnClient.MODULES.get(ClickGuiModule.class);
         if (gui.isBinding() || gui.isTyping()) return;
 
         Player target = client.crosshairPickEntity instanceof Player crosshair && valid(client, crosshair)
                 ? crosshair
-                : mode.get().equals("Nearest") ? nearest(client) : null;
+                : pressed && mode.get().equals("Nearest") ? nearest(client) : null;
         if (target == null) return;
 
         boolean added = SaturnClient.FRIENDS.toggle(target);
@@ -49,6 +56,7 @@ public final class FriendsModule extends Module {
     @Override
     protected void onEnable() {
         keyDown = true;
+        middleDown = true;
     }
 
     private static Player nearest(Minecraft client) {

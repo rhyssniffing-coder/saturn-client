@@ -76,7 +76,7 @@ public final class PearlGrapplerModule extends Module {
     private final Map<Integer, Track> seen = new HashMap<>();
 
     public PearlGrapplerModule() {
-        super("PearlGrappler", "Throws an ender pearl toward the closest valid player.", Category.COMBAT);
+        super("Pearl Grappler", "Throws an ender pearl toward the closest player.", Category.COMBAT);
     }
 
     @Override

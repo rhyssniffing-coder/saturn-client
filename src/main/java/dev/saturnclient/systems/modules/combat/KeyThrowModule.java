@@ -32,7 +32,7 @@ abstract class KeyThrowModule extends Module {
     private long readyAt;
 
     protected KeyThrowModule(String name, String description, Item item) {
-        super(name, description, Category.PLAYER);
+        super(name, description, Category.COMBAT);
         this.item = item;
     }
 

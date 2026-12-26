@@ -11,6 +11,7 @@ import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.combat.CombatLabState;
 import dev.saturnclient.utils.combat.ShieldBlockUtils;
+import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
 
@@ -45,7 +46,7 @@ public final class ShieldbreakerModule extends Module {
     private int stunClicksLeft;
 
     public ShieldbreakerModule() {
-        super("ShieldBreaker", "Beta axe swap on attack with ownership-checked, tick-based slot restore; Stun lands one extra hit when the victim's shield breaks. No bypass claimed.", Category.COMBAT);
+        super("Shield Breaker", "Swaps to an axe when you hit a shield, then swaps back. Stun adds one more hit when the shield breaks.", Category.COMBAT);
     }
 
     public void beforeAttack(Minecraft client, int entityId) {
@@ -62,7 +63,8 @@ public final class ShieldbreakerModule extends Module {
             return;
         }
         stunTargetId = stun.get() ? entityId : -1;
-        stunArmedUntil = ticks + 60;
+        // Long enough for the shield-break message to come back, and no longer.
+        stunArmedUntil = ticks + Targets.latencyTicks(client) + 5;
 
         validateSwap(client);
         var inventory = player.getInventory();
@@ -124,6 +126,7 @@ public final class ShieldbreakerModule extends Module {
         }
         // One click, whether it landed or the target slipped away.
         stunClicksLeft = 0;
+        stunTargetId = -1;
     }
 
     private void scheduleRestore() {
@@ -140,7 +143,7 @@ public final class ShieldbreakerModule extends Module {
         if (stun.get() && stunClicksLeft > 0 && ticks <= stunArmedUntil) {
             return;
         }
-        if (stun.get() && stunTargetId >= 0 && ticks <= stunArmedUntil - 40) {
+        if (stun.get() && stunTargetId >= 0 && ticks <= stunArmedUntil) {
             return;
         }
         restore(client);

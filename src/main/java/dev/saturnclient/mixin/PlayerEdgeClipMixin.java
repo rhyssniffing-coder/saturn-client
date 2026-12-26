@@ -17,6 +17,7 @@ public abstract class PlayerEdgeClipMixin {
     @ModifyExpressionValue(method = "maybeBackOffFromEdge",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isStayingOnGroundSurface()Z"))
     private boolean saturn$safeWalkEdgeClip(boolean original) {
-        return original || dev.saturnclient.systems.modules.movement.SafeWalkModule.edgeClipRequested();
+        return original || dev.saturnclient.systems.modules.movement.SafeWalkModule.edgeClipRequested()
+                || dev.saturnclient.systems.modules.movement.ScaffoldModule.edgeClipRequested();
     }
 }

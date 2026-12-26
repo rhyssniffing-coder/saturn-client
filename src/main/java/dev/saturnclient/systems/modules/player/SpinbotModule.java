@@ -23,7 +23,7 @@ public final class SpinbotModule extends Module {
     private float yawOffset;
 
     public SpinbotModule() {
-        super("SpinBot", "Continuously spins silent yaw while keeping melee targets and movement correction aligned.", Category.PLAYER);
+        super("Spin Bot", "Spins your character looking down, as others see it, while your own view and movement stay normal.", Category.PLAYER);
     }
 
     @Override

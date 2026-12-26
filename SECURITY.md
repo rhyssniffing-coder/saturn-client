@@ -9,8 +9,18 @@ This project is not a paid product, an account service, or a verified bypass too
 ## What the beta does not do
 
 - **No login or account gate.** The client never asks for Microsoft/Mojang credentials, session tokens, or codes.
+  Unlock codes for bots are optional and are checked on the player's own computer.
 - **No HWID.** No hardware ID, machine fingerprint, or device identifier is collected or sent.
 - **No telemetry.** There is no analytics, crash phone-home, presence relay, or remote configuration endpoint.
+- **The leaderboard is opt-in.** Opening it downloads the ranking. Only after a player presses "Join the leaderboard" does
+  the client send their account id, name, points, best streak, stars caught and number of Gamble rounds, signed with their
+  Minecraft chat key. "Leave the leaderboard" deletes them. The server code is in `cloudflare/leaderboard`.
+- **Online configs are sent only when a player creates or shares one.** Public ones carry the player's name, a title, a
+  description, tags and combat, movement and player settings. Private ones carry all module settings, keybinds and HUD places, and are given
+  only to the same account; whoever runs the server can read them. Text settings, friends, waypoints and server addresses
+  are never sent. Opening the Configs page asks for the player's own online configs, signed with their Minecraft chat
+  key. Loading a public config sends the account id, signed the same way, so that each account counts as one load. A
+  downloaded config can only set values that Saturn offers.
 - **No system-wide admin rights.** Installation is a jar in the Minecraft `mods` folder; no service, driver, or
   elevated system permission is required or requested.
 - **No auto-downloads.** The client does not fetch jars, executables, or updates from third parties. Download only

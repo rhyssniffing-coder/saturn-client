@@ -9,10 +9,9 @@ layout(location=1) flat in vec3 lightColor;   // lit surface
 layout(location=2) flat in vec3 darkColor;    // shadowed surface
 layout(location=3) flat in float sceneTime;
 layout(location=4) in vec4 vertexColor;       // rgb = accent glow, a = opacity
-layout(location=5) flat in float sceneFlag;   // 1 = lone sphere
+layout(location=5) flat in float sceneFlag;   // 1 = lone sphere, 2 = rings opened wider
 layout(location=0) out vec4 fragColor;
 
-const float FLAT = 0.27;
 const float PI = 3.14159265;
 
 float hash12(vec2 p) {
@@ -59,7 +58,8 @@ void main() {
     float t = sceneTime;
     vec3 accent = vertexColor.rgb;
     vec3 ringColor = mix(lightColor, accent, 0.22) * 0.92;
-    bool bodyOnly = sceneFlag > 0.5;
+    bool bodyOnly = sceneFlag > 0.5 && sceneFlag < 1.5;
+    float FLAT = sceneFlag > 1.5 ? 0.46 : 0.27;
     float moonRadius = 4.2 / 46.0;
     vec3 L = normalize(vec3(-0.55, 0.48, 0.68));     // x right, y up, z to viewer
     float K = sqrt(1.0 - FLAT * FLAT);

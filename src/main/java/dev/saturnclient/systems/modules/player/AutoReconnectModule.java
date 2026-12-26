@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.player;
 
+import java.util.regex.Pattern;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.settings.IntSetting;
@@ -16,12 +17,15 @@ public final class AutoReconnectModule extends Module {
     private final IntSetting delay = addSetting(new IntSetting("Delay (s)", 5, 1, 60));
     private final IntSetting attempts = addSetting(new IntSetting("Attempts", 5, 1, 50));
 
+    /** Hammering a server that banned you only makes things worse. */
+    private static final Pattern BANNED = Pattern.compile("\\b(ban|banned|blacklisted)\\b", Pattern.CASE_INSENSITIVE);
+
     private ServerData lastServer;
     private long disconnectedAt;
     private int tries;
 
     public AutoReconnectModule() {
-        super("AutoReconnect", "Rejoins the last server after a disconnect.", Category.PLAYER);
+        super("Auto Reconnect", "Rejoins the last server after a disconnect, unless you were banned.", Category.PLAYER);
     }
 
     @Override
@@ -41,6 +45,9 @@ public final class AutoReconnectModule extends Module {
         }
         if (!(client.gui.screen() instanceof DisconnectedScreen) || lastServer == null) {
             disconnectedAt = 0;
+            return;
+        }
+        if (BANNED.matcher(client.gui.screen().getNarrationMessage().getString()).find()) {
             return;
         }
         long now = System.currentTimeMillis();

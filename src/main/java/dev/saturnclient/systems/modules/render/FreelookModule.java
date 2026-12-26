@@ -14,7 +14,7 @@ public final class FreelookModule extends Module {
     private float pitch;
 
     public FreelookModule() {
-        super("Freelook", "Beta, visual only: looks around locally without changing stored gameplay rotations.", Category.RENDER);
+        super("Freelook", "Lets you look around without turning your character.", Category.RENDER);
     }
 
     @Override

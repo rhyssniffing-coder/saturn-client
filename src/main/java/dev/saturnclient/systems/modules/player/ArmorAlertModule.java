@@ -22,7 +22,7 @@ public final class ArmorAlertModule extends Module {
     private int cooldown;
 
     public ArmorAlertModule() {
-        super("ArmorAlert", "Warns when armor or your held tool is close to breaking.", Category.PLAYER);
+        super("Armor Alert", "Warns when armor or your held tool is close to breaking.", Category.PLAYER);
     }
 
     @Override

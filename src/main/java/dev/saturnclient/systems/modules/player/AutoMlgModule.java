@@ -93,7 +93,7 @@ public final class AutoMlgModule extends Module {
     }
 
     public AutoMlgModule() {
-        super("AutoMLG", "Places water or a bucket at the last moment to cancel fall damage.", Category.PLAYER);
+        super("Auto MLG", "Places water under you just before a damaging landing, then picks it back up.", Category.PLAYER);
     }
 
     @Override

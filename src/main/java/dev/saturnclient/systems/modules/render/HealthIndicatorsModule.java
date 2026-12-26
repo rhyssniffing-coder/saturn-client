@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import java.util.HashSet;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
@@ -110,7 +111,7 @@ public final class HealthIndicatorsModule extends Module {
     }
 
     public HealthIndicatorsModule() {
-        super("Health Indicators", "Shows floating health bars, hearts and numbers above entities", Category.RENDER);
+        super("Health Indicators", "Shows floating health bars, hearts and numbers above entities.", Category.RENDER);
         maxHealthPercent.visibleWhen(damagedOnly::get);
         attackTime.visibleWhen(afterAttack::get);
         reach.visibleWhen(lookingAt::get);
@@ -158,7 +159,8 @@ public final class HealthIndicatorsModule extends Module {
         }
         if (attackDirection.get() && player.hurtTime > lastHurtTime && player.getHurtDir() != 0) {
             directionAge = 0;
-            directionAngle = player.getHurtDir();
+            // The angle points from +X; turn it so a hit from the front is drawn at the top.
+            directionAngle = player.getHurtDir() + 180;
         }
         lastHurtTime = player.hurtTime;
         directionAge += 0.05f;
@@ -191,6 +193,11 @@ public final class HealthIndicatorsModule extends Module {
         var entities = new ArrayList<LivingEntity>();
         for (var entity : client.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living && shown(client, living)) entities.add(living);
+        }
+        if (trails.size() > entities.size() + 32) {
+            var present = new HashSet<UUID>();
+            for (var entity : entities) present.add(entity.getUUID());
+            trails.keySet().retainAll(present);
         }
         entities.sort(Comparator.comparingDouble((LivingEntity entity) -> entity.distanceToSqr(client.player)).reversed());
 
@@ -237,7 +244,7 @@ public final class HealthIndicatorsModule extends Module {
         if (override) return true;
         if (damagedOnly.get()) {
             float fraction = healthFraction(entity);
-            if (fraction > maxHealthPercent.get() / 100f && entity.getAbsorptionAmount() <= 0) return false;
+            if ((fraction >= 1 || fraction > maxHealthPercent.get() / 100f) && entity.getAbsorptionAmount() <= 0) return false;
         }
         if (afterAttack.get() && !attacked.containsKey(entity.getUUID())) return false;
         if (lookingAt.get() && !lookingAt(client, entity)) return false;
@@ -292,7 +299,7 @@ public final class HealthIndicatorsModule extends Module {
                     renderer.text.draw(healthText(entity), left + 4, top + 1, NUMBER_SIZE, textColor(entity), true);
                 }
                 if (bar) {
-                    float barTop = number ? top + textHeight + 3 : top;
+                    float barTop = top;
                     float radius = hardcore.get() ? 0 : BAR_RADIUS;
                     renderer.sdf.shadow(left, barTop, width, BAR_HEIGHT, radius, 5,
                             SaturnStyle.alpha(SaturnStyle.track(), 0x99));

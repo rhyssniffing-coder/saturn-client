@@ -35,7 +35,7 @@ public final class FogModule extends Module {
     private long lastFrame;
 
     public FogModule() {
-        super("Fog", "Colors distant fog with the active accent for a coordinated world palette.", Category.RENDER);
+        super("Fog", "Adds fog in your theme color. Ambience is the softer version with clouds.", Category.RENDER);
     }
 
     public boolean rendering() {

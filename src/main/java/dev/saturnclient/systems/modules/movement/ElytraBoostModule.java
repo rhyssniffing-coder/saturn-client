@@ -40,7 +40,7 @@ public final class ElytraBoostModule extends Module {
     private Rotation glided;
 
     public ElytraBoostModule() {
-        super("ElytraBoost", "Boosts elytra flight with fireworks and configurable timing.", Category.MOVEMENT);
+        super("Elytra Boost", "Boosts elytra flight with fireworks and configurable timing.", Category.MOVEMENT);
         hover.visibleWhen(this::grim);
     }
 

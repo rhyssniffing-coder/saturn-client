@@ -8,7 +8,7 @@ public final class AspectRatioModule extends Module {
     private final ModeSetting ratio = addSetting(new ModeSetting("Ratio", "16:9", "16:10", "4:3", "16:9", "5:4"));
 
     public AspectRatioModule() {
-        super("Aspect Ratio", "Overrides the viewport aspect ratio for a stretched or custom field of view.", Category.RENDER);
+        super("Aspect Ratio", "Stretches the picture to another aspect ratio, such as 4:3.", Category.RENDER);
     }
 
     public float aspectRatio(float original) {

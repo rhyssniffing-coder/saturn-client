@@ -24,7 +24,7 @@ public final class RadarModule extends Module {
     private final IntSetting range = addSetting(new IntSetting("Range", 128, 16, 512));
 
     public RadarModule() {
-        super("Radar", "Draws directional arrows toward tracked players around the screen.", Category.RENDER);
+        super("Radar", "Shows arrows around your crosshair that point to nearby players.", Category.RENDER);
     }
 
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {

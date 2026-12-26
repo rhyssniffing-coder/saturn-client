@@ -88,7 +88,7 @@ public abstract class Module {
     }
 
     public void setEnabled(boolean enabled) {
-        if (this.enabled == enabled) {
+        if (this.enabled == enabled || enabled && locked()) {
             return;
         }
         this.enabled = enabled;
@@ -102,6 +102,11 @@ public abstract class Module {
         if (this.enabled == enabled && announcesToggle()) {
             SaturnClient.MODULES.notifyToggle(this, enabled);
         }
+    }
+
+    /** True while the module still has to be unlocked in the shooting star game; it cannot be switched on until then. */
+    public boolean locked() {
+        return false;
     }
 
     protected boolean announcesToggle() {

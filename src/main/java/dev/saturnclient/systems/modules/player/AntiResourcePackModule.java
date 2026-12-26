@@ -11,7 +11,7 @@ public final class AntiResourcePackModule extends Module {
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Spoof", "Spoof", "Decline"));
 
     public AntiResourcePackModule() {
-        super("AntiResourcePack", "Declines server resource packs so client visuals stay unchanged.", Category.PLAYER);
+        super("Anti Resource Pack", "Skips server resource packs: Spoof tells the server they loaded, Decline refuses them.", Category.PLAYER);
     }
 
     public boolean skip(Connection connection, ClientboundResourcePackPushPacket packet) {

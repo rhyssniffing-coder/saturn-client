@@ -1,5 +1,8 @@
 package dev.saturnclient.systems.modules.player;
 
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
+import net.minecraft.network.chat.Component;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
 import dev.saturnclient.systems.modules.Category;
@@ -18,7 +21,18 @@ public final class ChatWaypointsModule extends Module {
             "(?i)(?<!\\d)(-?\\d{1,6})(?:\\s*[,;|]\\s*|\\s+)(?:y\\s*[:=]\\s*)?(-?\\d{1,3})(?:\\s*[,;|]\\s*|\\s+)(?:z\\s*[:=]\\s*)?(-?\\d{1,6})(?!\\d)");
 
     public ChatWaypointsModule() {
-        super("ChatWaypoints", "Detects coordinates in chat and creates a waypoint for them.", Category.PLAYER);
+        super("Chat Waypoints", "Detects coordinates in chat and creates a waypoint for them.", Category.PLAYER);
+    }
+
+    /** Chat lines only; action bar text (coordinate displays) updates constantly. */
+    private static Component message(Object packet) {
+        return switch (packet) {
+            case ClientboundSystemChatPacket system -> system.overlay() ? null : system.content();
+            case ClientboundDisguisedChatPacket disguised -> disguised.message();
+            case ClientboundPlayerChatPacket player -> player.unsignedContent()
+                    .orElseGet(() -> Component.literal(player.body().content()));
+            default -> null;
+        };
     }
 
     @EventHandler(priority = 60)
@@ -26,10 +40,11 @@ public final class ChatWaypointsModule extends Module {
         if (!isEnabled()) {
             return;
         }
-        if (!(event.packet() instanceof ClientboundSystemChatPacket message)) {
+        Component message = message(event.packet());
+        if (message == null) {
             return;
         }
-        String content = message.content().getString();
+        String content = message.getString();
         if (content.length() > 120 || content.contains("http")) {
             return;
         }

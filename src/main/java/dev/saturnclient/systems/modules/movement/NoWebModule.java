@@ -24,7 +24,7 @@ public final class NoWebModule extends Module {
     private final BooleanSetting keepFall = addSetting(new BooleanSetting("Keep Fall", false));
 
     public NoWebModule() {
-        super("NoWeb", "Removes the cobweb movement penalty while keeping its fall-damage save.", Category.MOVEMENT);
+        super("No Web", "Stops cobwebs from slowing you down, while they still save you from falls.", Category.MOVEMENT);
     }
 
     /**

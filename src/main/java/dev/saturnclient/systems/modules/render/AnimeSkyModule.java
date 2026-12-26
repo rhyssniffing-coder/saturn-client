@@ -26,7 +26,7 @@ public final class AnimeSkyModule extends Module {
     private static final float FADE_SPEED = 6;
 
     private final ModeSetting theme = addSetting(new ModeSetting("Theme", "JJK",
-            "JJK", "ATOT", "One Piece", "One peice", "Bleach", "Demon Slayer",
+            "JJK", "ATOT", "One Piece", "Bleach", "Demon Slayer",
             "MHA", "Naruto", "Solo Leveling", "Frieren", "Nebula"));
     private final IntSetting horizon = addSetting(new IntSetting("Horizon", 55, 0, 100));
     private final PercentSetting opacity = addSetting(new PercentSetting("Opacity", 85));
@@ -41,7 +41,7 @@ public final class AnimeSkyModule extends Module {
     private long lastFrame;
 
     public AnimeSkyModule() {
-        super("Anime Sky", "Applies an anime-themed sky gradient, with presets such as JJK, ATOT, One Piece and Bleach.",
+        super("Anime Sky", "Replaces the sky with an anime-style one. Pick a preset, such as JJK, One Piece or Bleach.",
                 Category.RENDER);
     }
 
@@ -102,7 +102,7 @@ public final class AnimeSkyModule extends Module {
     private static Palette palette(String name) {
         return switch (name.toLowerCase(Locale.ROOT)) {
             case "atot" -> new Palette(1, 0xFF82B9DE, 0xFFE6F0F4, 0xFF78B58E, 1);
-            case "one piece", "one peice" -> new Palette(2, 0xFF3F9BE0, 0xFFF6DCA7, 0xFFFFA044, 2);
+            case "one piece" -> new Palette(2, 0xFF3F9BE0, 0xFFF6DCA7, 0xFFFFA044, 2);
             case "bleach" -> new Palette(3, 0xFF3B225F, 0xFFD8C7F2, 0xFFE84A5F, 3);
             case "demon slayer" -> new Palette(4, 0xFF17545F, 0xFFF1B9A6, 0xFFF2695A, 4);
             case "mha" -> new Palette(5, 0xFF0F5A4B, 0xFFF2D35E, 0xFFE94560, 5);

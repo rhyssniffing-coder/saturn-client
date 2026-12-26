@@ -95,7 +95,7 @@ public final class SafeAnchorModule extends Module {
     }
 
     public SafeAnchorModule() {
-        super("SafeAnchor", "Covers placed respawn anchors with glowstone to protect them.", Category.COMBAT);
+        super("Safe Anchor", "Puts glowstone between you and a respawn anchor before it blows up, so you take less damage.", Category.COMBAT);
         interaction.setDefaultDelays(0, 0);
         minDamage.visibleWhen(() -> mode.get().equals("Smart"));
         maxDamage.visibleWhen(() -> mode.get().equals("Smart"));

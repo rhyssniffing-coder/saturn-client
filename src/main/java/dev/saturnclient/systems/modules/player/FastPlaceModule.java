@@ -41,7 +41,7 @@ public final class FastPlaceModule extends Module {
     private Trace trace;
 
     public FastPlaceModule() {
-        super("FastPlace", "Reduces block placement delay after a full-world raycast check; optional local debug trace.",
+        super("Fast Place", "Shortens the delay between placing blocks.",
                 Category.PLAYER);
     }
 
@@ -107,7 +107,9 @@ public final class FastPlaceModule extends Module {
                 var point = trace.from().lerp(trace.to(), (float) index / TRACE_POINTS);
                 var projected = project(matrix, point.subtract(camera.position()), viewportWidth, viewportHeight);
                 if (projected == null) continue;
-                graphics.fill((int) projected.x - 1, (int) projected.y - 1, 3, 3, color);
+                int x = (int) projected.x;
+                int y = (int) projected.y;
+                graphics.fill(x - 1, y - 1, x + 2, y + 2, color);
             }
             var label = String.format(Locale.ROOT, "FastPlace %s %d, %d, %d",
                     trace.valid() ? "OK" : "BLOCKED", trace.block().getX(), trace.block().getY(), trace.block().getZ());

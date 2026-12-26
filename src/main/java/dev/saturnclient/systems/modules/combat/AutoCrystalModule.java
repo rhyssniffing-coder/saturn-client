@@ -50,7 +50,7 @@ public final class AutoCrystalModule extends Module {
     private long finishDeadline = -1;
 
     public AutoCrystalModule() {
-        super("AutoCrystal", "Places and breaks end crystals around nearby valid targets.", Category.COMBAT);
+        super("Auto Crystal", "Places and breaks end crystals on the obsidian or bedrock you are aiming at.", Category.COMBAT);
     }
 
     @Override

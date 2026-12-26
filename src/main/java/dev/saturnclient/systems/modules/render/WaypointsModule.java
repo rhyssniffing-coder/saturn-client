@@ -1,5 +1,12 @@
 package dev.saturnclient.systems.modules.render;
 
+import dev.saturnclient.renderer.SaturnStyle;
+import org.joml.Vector4f;
+import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.utils.hud.HudPlacement;
+import dev.saturnclient.systems.modules.client.StreamProofModule;
+import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.OverlayRenderEvent;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.saturnclient.SaturnClient;
@@ -8,6 +15,7 @@ import dev.saturnclient.renderer.ScreenSpaceLine;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.settings.BindSetting;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.systems.config.SafeFiles;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.render.GlowSettings;
@@ -57,9 +65,11 @@ public final class WaypointsModule extends Module {
                     .withLocation(SaturnClient.id("pipeline/waypoint_edge"))
                     .withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build()).createRenderSetup());
+    private static final float LABEL_SIZE = 12;
     private static WaypointsModule instance;
 
     private final BindSetting createBind = addSetting(new BindSetting("Create bind"));
+    private final BooleanSetting labels = addSetting(new BooleanSetting("Labels", true));
     private final BooleanSetting fill = addSetting(new BooleanSetting("Fill", true));
     private final BooleanSetting glow = addSetting(new BooleanSetting("Glow", true));
     private final BooleanSetting pulse = addSetting(new BooleanSetting("Pulse", true));
@@ -74,6 +84,8 @@ public final class WaypointsModule extends Module {
     private static class Waypoint {
         String name;
         String dimension;
+        /** Server address or singleplayer world; null in files from older versions, which show everywhere. */
+        String world;
         int minX, minY, minZ, maxX, maxY, maxZ;
 
         boolean contains(int x, int y, int z) {
@@ -95,7 +107,7 @@ public final class WaypointsModule extends Module {
     }
 
     public WaypointsModule() {
-        super("Waypoints", "Marks and highlights world regions; hold the create bind to span multiple blocks.", Category.RENDER);
+        super("Waypoints", "Marks spots with a box, name and distance. Hold the create key to mark several blocks, or sneak with it to delete.", Category.RENDER);
         instance = this;
         setEnabled(true);
     }
@@ -125,7 +137,7 @@ public final class WaypointsModule extends Module {
         // Repeated chat lines (death spam, mob info) must not rewrite the file
         // or shuffle the list - only replace the waypoint when it moved.
         for (Waypoint existing : instance.waypoints) {
-            if (existing.name.equals(name) && existing.dimension.equals(dimension)
+            if (existing.name.equals(name) && instance.here(existing)
                     && existing.minX == x && existing.maxX == x
                     && existing.minY == y && existing.maxY == y
                     && existing.minZ == z && existing.maxZ == z) {
@@ -135,10 +147,11 @@ public final class WaypointsModule extends Module {
         Waypoint waypoint = new Waypoint();
         waypoint.name = name;
         waypoint.dimension = dimension;
+        waypoint.world = world();
         waypoint.minX = waypoint.maxX = x;
         waypoint.minY = waypoint.maxY = y;
         waypoint.minZ = waypoint.maxZ = z;
-        instance.waypoints.removeIf(existing -> existing.name.equals(waypoint.name));
+        instance.waypoints.removeIf(existing -> existing.name.equals(waypoint.name) && instance.here(existing));
         instance.waypoints.add(waypoint);
         instance.save();
     }
@@ -188,8 +201,9 @@ public final class WaypointsModule extends Module {
                 expanding = existing;
             } else {
                 expanding = new Waypoint();
-                expanding.name = "Waypoint " + (waypoints.size() + 1);
+                expanding.name = nextName();
                 expanding.dimension = dimension();
+                expanding.world = world();
                 expanding.minX = expanding.maxX = pos.getX();
                 expanding.minY = expanding.maxY = pos.getY();
                 expanding.minZ = expanding.maxZ = pos.getZ();
@@ -218,13 +232,65 @@ public final class WaypointsModule extends Module {
     }
 
     private Waypoint regionAt(BlockPos pos) {
-        String dimension = dimension();
         for (Waypoint waypoint : waypoints) {
-            if (waypoint.dimension.equals(dimension) && waypoint.contains(pos.getX(), pos.getY(), pos.getZ())) {
+            if (here(waypoint) && waypoint.contains(pos.getX(), pos.getY(), pos.getZ())) {
                 return waypoint;
             }
         }
         return null;
+    }
+
+    /** First free number, so deleting one never leaves two with the same name. */
+    private String nextName() {
+        int number = 1;
+        while (true) {
+            String name = "Waypoint " + number++;
+            if (waypoints.stream().noneMatch(waypoint -> here(waypoint) && name.equals(waypoint.name))) return name;
+        }
+    }
+
+    private boolean here(Waypoint waypoint) {
+        return dimension().equals(waypoint.dimension) && (waypoint.world == null || waypoint.world.equals(world()));
+    }
+
+    private static String world() {
+        var client = Minecraft.getInstance();
+        if (client.getCurrentServer() != null) return client.getCurrentServer().ip;
+        var server = client.getSingleplayerServer();
+        return server == null ? "" : "local:" + server.getWorldData().getLevelName();
+    }
+
+    @EventHandler(priority = 28)
+    private void onOverlayRender(OverlayRenderEvent event) {
+        if (!active() || !labels.get() || waypoints.isEmpty() || StreamProofModule.hideHud()) return;
+        var client = event.client();
+        var graphics = event.graphics();
+        var camera = client.gameRenderer.mainCamera();
+        var matrix = camera.getViewRotationProjectionMatrix(new Matrix4f());
+        float scale = HudPlacement.scale(client);
+        float viewportWidth = graphics.guiWidth() / scale;
+        float viewportHeight = graphics.guiHeight() / scale;
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        pose.scale(scale);
+        try (var text = new Renderer2D(graphics)) {
+            for (Waypoint waypoint : waypoints) {
+                if (!here(waypoint)) continue;
+                var anchor = new Vec3((waypoint.minX + waypoint.maxX + 1) / 2.0, waypoint.maxY + 1.6,
+                        (waypoint.minZ + waypoint.maxZ + 1) / 2.0);
+                var relative = anchor.subtract(camera.position());
+                var projected = matrix.transform(new Vector4f((float) relative.x, (float) relative.y, (float) relative.z, 1));
+                if (!projected.isFinite() || projected.w <= 0.001f) continue;
+                float x = (projected.x / projected.w + 1) * viewportWidth / 2;
+                float y = (1 - projected.y / projected.w) * viewportHeight / 2;
+                if (x < 0 || x > viewportWidth || y < 0 || y > viewportHeight) continue;
+                String label = waypoint.name + "  " + Math.round(anchor.distanceTo(client.player.position())) + "m";
+                text.text.draw(label, x - text.text.measure(label, LABEL_SIZE).width() / 2,
+                        y - text.text.lineHeight(LABEL_SIZE), LABEL_SIZE, SaturnStyle.text(), true);
+            }
+        } finally {
+            pose.popMatrix();
+        }
     }
 
     private String dimension() {
@@ -243,7 +309,6 @@ public final class WaypointsModule extends Module {
         }
         var storage = new SubmitNodeStorage();
         var origin = camera.pos;
-        String dimension = dimension();
         var projection = new Matrix4f(camera.projectionMatrix).mul(camera.viewRotationMatrix);
         var inverse = new Matrix4f(projection).invert();
         var window = Minecraft.getInstance().getWindow();
@@ -253,7 +318,7 @@ public final class WaypointsModule extends Module {
         int accent = ThemeColors.primary();
         int submitted = 0;
         for (Waypoint waypoint : waypoints) {
-            if (!waypoint.dimension.equals(dimension)) {
+            if (!here(waypoint)) {
                 continue;
             }
             boolean building = waypoint == expanding;
@@ -360,6 +425,7 @@ public final class WaypointsModule extends Module {
             }
         } catch (Exception error) {
             LOGGER.warn("Failed to load waypoints", error);
+            SafeFiles.keepUnreadable(path());
         }
     }
 
@@ -367,8 +433,7 @@ public final class WaypointsModule extends Module {
         try {
             Store store = new Store();
             store.waypoints = new ArrayList<>(waypoints);
-            Files.createDirectories(path().getParent());
-            Files.writeString(path(), GSON.toJson(store));
+            SafeFiles.write(path(), GSON.toJson(store));
         } catch (IOException error) {
             LOGGER.warn("Failed to save waypoints", error);
         }

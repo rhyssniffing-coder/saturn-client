@@ -25,6 +25,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 public final class TriggerbotModule extends Module {
     private final ModeSetting critMode = addSetting(new ModeSetting("Crit mode", "Off", "Off", "Smart", "Strict"));
     private final PercentSetting swordCooldown = addSetting(new PercentSetting("Sword cooldown", 90));
@@ -32,12 +34,15 @@ public final class TriggerbotModule extends Module {
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final dev.saturnclient.settings.BooleanSetting weaponOnly = addSetting(new dev.saturnclient.settings.BooleanSetting("Weapon Only", true));
     private final dev.saturnclient.settings.BooleanSetting spinOnHit = addSetting(new dev.saturnclient.settings.BooleanSetting("360 on hit", false));
+    private final PercentSetting spinChance = addSetting(new PercentSetting("360 chance", 100));
     private final dev.saturnclient.settings.IntSetting spinDuration = addSetting(new dev.saturnclient.settings.IntSetting("360 duration", 6, 3, 20));
     private final dev.saturnclient.settings.BooleanSetting spinSilent = addSetting(new dev.saturnclient.settings.BooleanSetting("360 silent", true));
 
     public TriggerbotModule() {
-        super("TriggerBot", "Attacks players you are looking at.", Category.COMBAT);
+        super("Trigger Bot", "Attacks players you are looking at.", Category.COMBAT);
+        spinChance.visibleWhen(spinOnHit::get);
         spinSilent.visibleWhen(spinOnHit::get);
+        spinDuration.visibleWhen(spinOnHit::get);
     }
 
     private float spinYaw;
@@ -59,8 +64,13 @@ public final class TriggerbotModule extends Module {
         attack(client, raycast.target() ? nearestTrace(client, rotation) : client.hitResult);
     }
 
+    /** Rolls the chance once per hit. */
+    private void spinAfterHit(Minecraft client) {
+        if (spinOnHit.get() && ThreadLocalRandom.current().nextInt(100) < spinChance.get()) startSpin(client);
+    }
+
     /**
-     * 360-on-hit: after each triggerbot hit, spins the character's server-side yaw a full
+     * 360-on-hit: after a triggerbot hit, spins the character's server-side yaw a full
      * circle over a few ticks. Silent rotations keep your POV unchanged — only the packets spin.
      */
     private void startSpin(Minecraft client) {
@@ -131,22 +141,15 @@ public final class TriggerbotModule extends Module {
         var stack = player.getMainHandItem();
         if (!stack.isItemEnabled(client.level.enabledFeatures()) || player.cannotAttackWithItem(stack, 0)) return;
         if (player.isUsingItem() && multiActions.attackWhileUsing(client, () -> AttackUtils.attack(client, target))) {
-            if (spinOnHit.get()) startSpin(client);
+            spinAfterHit(client);
             return;
         }
         if (player.isUsingItem() && !multiActions.holdsWhileAttacking(player)) return;
-        if (AttackUtils.attack(client, target) && spinOnHit.get()) {
-            startSpin(client);
-        }
+        if (AttackUtils.attack(client, target)) spinAfterHit(client);
     }
 
     private static boolean isWeapon(Minecraft client) {
-        var stack = client.player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
-        if (stack.isEmpty()) return false;
-        var item = stack.getItem();
-        var name = item.getDescriptionId().toLowerCase();
-        return name.contains("sword") || name.contains("axe") || name.contains("mace")
-                || name.contains("spear") || name.contains("trident");
+        return dev.saturnclient.utils.combat.MeleeWeapons.isWeapon(client.player.getMainHandItem());
     }
 
     private static EntityHitResult nearestTrace(Minecraft client, Rotation rotation) {

@@ -1,12 +1,18 @@
 package dev.saturnclient.systems.modules.render;
 
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.resources.Identifier;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import java.util.LinkedHashMap;
+import dev.saturnclient.SaturnClient;
+import com.mojang.blaze3d.platform.NativeImage;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
-import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.HudPopAnimation;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
-import dev.saturnclient.renderer.ThemeColors;
+import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.hud.PlacedHudElement;
@@ -29,24 +35,35 @@ public final class MinimapModule extends Module implements PlacedHudElement {
     private static final int UNKNOWN_COLOR = 0xFF151515;
     private static final int FOG_COLOR = 0xCC080808;
     private static final int CHUNKS_PER_TICK = 8;
-    private static final int CHUNKS_PER_FRAME = 2;
+    /** About 1 KB each, so this stays near 4 MB. */
+    private static final int MAX_CHUNKS = 4096;
+    private static final int TEXTURE_SIZE = 160;
+    private static final Identifier TEXTURE = SaturnClient.id("minimap");
+    private static final Identifier ARROW = SaturnClient.id("icons/hud/arrow.png");
+    private static final float FRAME = 9;
+    private static final float PLATE_HEIGHT = 15;
+    private static final float PLATE_WIDTH = 62;
+    private static final String[] HEADINGS = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"};
 
     private final IntSetting mapSize = addSetting(new IntSetting("Size", 96, 80, 160));
-    private final IntSetting zoom = addSetting(new IntSetting("Zoom", 1, 1, 4));
+    private final IntSetting zoom = addSetting(new IntSetting("Blocks per pixel", 1, 1, 4));
+    private final BooleanSetting round = addSetting(new BooleanSetting("Round", true));
     private final BooleanSetting northIndicator = addSetting(new BooleanSetting("North indicator", true));
     private final BooleanSetting chunkMemory = addSetting(new BooleanSetting("Chunk memory", true));
     private final BooleanSetting fogOfWar = addSetting(new BooleanSetting("Fog of war", true));
     private final HudPlacement placement = new HudPlacement(0.01f, 0.08f, false);
     private final HudPopAnimation enablePop = new HudPopAnimation();
 
-    private final Map<Long, int[]> chunkCache = new HashMap<>();
+    private final Map<Long, int[]> chunkCache = new LinkedHashMap<>(256, 0.75f, true);
+    private DynamicTexture texture;
+    private int drawnSize;
     private final Set<Long> visitedChunks = new HashSet<>();
     private final BlockPos.MutableBlockPos samplePos = new BlockPos.MutableBlockPos();
     private String levelKey = "";
     private int scanIndex;
 
     public MinimapModule() {
-        super("Minimap", "Shows a cached local minimap with north indicator, chunk memory and fog of war.", Category.RENDER);
+        super("Minimap", "Shows a small map of the terrain around you, with north marked.", Category.RENDER);
     }
 
     @Override
@@ -59,11 +76,11 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             return;
         }
 
-        if (isEnabled()) refreshCache(client, CHUNKS_PER_FRAME);
 
         float scale = placement.renderScale(client);
         float size = mapSize.get();
-        placement.update(client, size, size);
+        float height = size + PLATE_HEIGHT / 2;
+        placement.update(client, size, height);
 
         var pose = graphics.pose();
         pose.pushMatrix();
@@ -71,11 +88,14 @@ public final class MinimapModule extends Module implements PlacedHudElement {
         try (var renderer = new Renderer2D(graphics)) {
             float x = placement.x();
             float y = placement.y();
-            enablePop.apply(renderer, x, y, size, size, placement.touchedEdges());
-            renderer.blur.frostedGlass(renderer, Glass.HUD, x, y, size, size, 8, ThemeColors.hudPanel(), placement.touchedEdges());
-            drawMap(client, renderer, x, y, size);
-            drawPlayer(renderer, x + size / 2f, y + size / 2f);
-            if (northIndicator.get()) drawNorth(client, renderer, x, y, size);
+            enablePop.apply(renderer, x, y, size, height, placement.touchedEdges());
+            float radius = cornerRadius();
+            float inner = size - FRAME * 2;
+            drawFrame(renderer, x, y, size, radius);
+            drawMap(renderer, x + FRAME, y + FRAME, inner, Math.max(0, radius - FRAME));
+            drawPlayer(client, renderer, x + size / 2f, y + size / 2f);
+            if (northIndicator.get()) drawCompass(renderer, x, y, size);
+            drawHeading(client, renderer, x + size / 2f, y + size - PLATE_HEIGHT / 2);
         } finally {
             pose.popMatrix();
         }
@@ -85,6 +105,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
     public void tick(Minecraft client) {
         if (!isEnabled() || client.player == null || client.level == null || client.gui.hud.isHidden()) return;
         refreshCache(client, CHUNKS_PER_TICK);
+        paint(client);
     }
 
     /** Samples a bounded slice of the view; rendering only reads cached colours. */
@@ -113,6 +134,11 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             updateChunk(level, centerChunkX + col, centerChunkZ + row);
         }
 
+        var oldest = chunkCache.keySet().iterator();
+        while (chunkCache.size() > MAX_CHUNKS && oldest.hasNext()) {
+            visitedChunks.remove(oldest.next());
+            oldest.remove();
+        }
         if (!chunkMemory.get()) prune(centerChunkX, centerChunkZ, viewChunks);
     }
 
@@ -140,64 +166,109 @@ public final class MinimapModule extends Module implements PlacedHudElement {
         if (state.isAir()) return 0xFF101010;
         if (!state.getFluidState().isEmpty()) return 0xFF355FAF;
 
-        String id = state.getBlock().getDescriptionId();
-        if (id.contains("grass") || id.contains("leaves") || id.contains("vine") || id.contains("moss")) return 0xFF4E8A4A;
-        if (id.contains("water")) return 0xFF355FAF;
-        if (id.contains("sand") || id.contains("dirt") || id.contains("gravel")) return 0xFFBDAA74;
-        if (id.contains("stone") || id.contains("deepslate") || id.contains("ore")) return 0xFF707070;
-        if (id.contains("snow") || id.contains("ice")) return 0xFFD7E3EF;
-        if (id.contains("wood") || id.contains("log") || id.contains("plank")) return 0xFF8A6846;
-
-        int shade = Mth.clamp(80 + (y - 64) / 2, 40, 170);
-        return 0xFF000000 | (shade << 16) | ((shade + 8) << 8) | shade;
+        var color = state.getMapColor(level, samplePos);
+        if (color == MapColor.NONE) return 0xFF101010;
+        // Like a vanilla map: slopes facing north are lit, the others are shaded.
+        int north = level.hasChunk(x >> 4, z - 1 >> 4)
+                ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z - 1) - 1 : y;
+        return color.calculateARGBColor(y > north ? MapColor.Brightness.HIGH
+                : y < north ? MapColor.Brightness.LOW : MapColor.Brightness.NORMAL);
     }
 
-    private void drawMap(Minecraft client, Renderer2D renderer, float x, float y, float size) {
-        int zoomValue = zoom.get();
-        float center = size / 2f;
-        BlockPos playerPos = client.player.blockPosition();
-        int centerX = playerPos.getX();
-        int centerZ = playerPos.getZ();
-        int half = Math.round(center);
+    /** Paints the view into one texture each tick, so a frame only draws a single quad. */
+    private void paint(Minecraft client) {
+        if (texture == null) {
+            texture = new DynamicTexture(TEXTURE::toString, new NativeImage(TEXTURE_SIZE, TEXTURE_SIZE, true));
+            client.getTextureManager().register(TEXTURE, texture);
+        }
+        int size = Math.min(mapSize.get(), TEXTURE_SIZE);
+        int blocks = zoom.get();
+        var center = client.player.blockPosition();
         boolean fog = fogOfWar.get();
-
-        for (int py = 0; py < half * 2; py++) {
-            for (int px = 0; px < half * 2; px++) {
-                int worldX = centerX + Math.round((px - center) * zoomValue);
-                int worldZ = centerZ + Math.round((py - center) * zoomValue);
-                long ck = chunkKey(worldX >> 4, worldZ >> 4);
-                int color = UNKNOWN_COLOR;
-                if (fog && !visitedChunks.contains(ck)) {
-                    color = FOG_COLOR;
-                } else {
-                    int[] chunk = chunkCache.get(ck);
-                    if (chunk != null) color = chunk[(worldZ & 15) * 16 + (worldX & 15)];
+        var image = texture.getPixels();
+        long lastKey = 0;
+        int[] chunk = null;
+        boolean visited = false;
+        boolean first = true;
+        for (int py = 0; py < size; py++) {
+            int worldZ = center.getZ() + (py - size / 2) * blocks;
+            for (int px = 0; px < size; px++) {
+                int worldX = center.getX() + (px - size / 2) * blocks;
+                long key = chunkKey(worldX >> 4, worldZ >> 4);
+                if (first || key != lastKey) {
+                    first = false;
+                    lastKey = key;
+                    chunk = chunkCache.get(key);
+                    visited = visitedChunks.contains(key);
                 }
-                renderer.fill(x + px, y + py, 1, 1, color);
+                image.setPixel(px, py, fog && !visited ? FOG_COLOR
+                        : chunk == null ? UNKNOWN_COLOR : chunk[(worldZ & 15) * 16 + (worldX & 15)]);
             }
         }
-
-        // Border
-        renderer.sdf.border(x, y, size, size, 8, 1, SaturnStyle.borderSoft());
+        texture.upload();
+        drawnSize = size;
     }
 
-    private void drawPlayer(Renderer2D renderer, float x, float y) {
-        renderer.fill(x - 2, y - 2, 4, 4, 0xFFFFFFFF);
-        renderer.fill(x - 1, y - 1, 2, 2, 0xFF202020);
+    private void drawMap(Renderer2D renderer, float x, float y, float size, float radius) {
+        if (texture != null && drawnSize > 0) {
+            float edge = drawnSize / (float) TEXTURE_SIZE;
+            renderer.textures.roundedRegion(TEXTURE, x, y, size, size, radius, 0, 0, edge, edge, 0xFFFFFFFF);
+        }
     }
 
-    private void drawNorth(Minecraft client, Renderer2D renderer, float x, float y, float size) {
-        float yaw = client.gameRenderer.mainCamera().yRot();
-        double radians = Math.toRadians(yaw);
-        float center = size / 2f;
-        // Map is north-up: north indicator stays at top.
-        float northX = x + center;
-        float northY = y + 6;
-        renderer.text.draw("N", northX - renderer.text.measure("N", 12).width() / 2f, northY, 12, 0xFFFF6666, true);
-        // Facing marker on minimap edge.
-        float fx = x + center + (float) Math.sin(radians) * (center - 6);
-        float fy = y + center - (float) Math.cos(radians) * (center - 6);
-        renderer.fill(fx - 2, fy - 2, 4, 4, 0xFFFFFFFF);
+    /** A thick dark bezel with tick marks, like a dive watch. */
+    private static void drawFrame(Renderer2D renderer, float x, float y, float size, float radius) {
+        renderer.sdf.roundedRect(x + 1.5f, y + 1.5f, size, size, radius, 0x58000000);
+        renderer.sdf.roundedRect(x, y, size, size, radius, HudStyle.base());
+        renderer.sdf.border(x, y, size, size, radius, 1.2f, HudStyle.accent());
+        renderer.sdf.border(x + FRAME - 1, y + FRAME - 1, size - FRAME * 2 + 2, size - FRAME * 2 + 2, Math.max(0, radius - FRAME + 1), 1, 0x40FFFFFF);
+        if (radius < size / 2 - 1) return;
+        var pose = renderer.graphics().pose();
+        for (int i = 0; i < 36; i++) {
+            if (i % 9 == 0) continue;
+            pose.pushMatrix();
+            try {
+                pose.translate(x + size / 2, y + size / 2);
+                pose.rotate((float) Math.toRadians(i * 10));
+                boolean big = i % 3 == 0;
+                renderer.fill(-0.5f, -size / 2 + 2.5f, 1, big ? 4.5f : 2.5f, big ? HudStyle.accent() : 0x80FFFFFF, false);
+            } finally {
+                pose.popMatrix();
+            }
+        }
+    }
+
+    /** The map is north-up, so the arrow turns with the camera. */
+    private void drawPlayer(Minecraft client, Renderer2D renderer, float x, float y) {
+        var pose = renderer.graphics().pose();
+        pose.pushMatrix();
+        try {
+            pose.translate(x, y);
+            pose.rotate((float) Math.toRadians(client.gameRenderer.mainCamera().yRot() + 180));
+            renderer.textures.icon(ARROW, -6.5f, -6.5f, 13, 0xD0000000);
+            renderer.textures.icon(ARROW, -5, -5, 10, 0xFFFFFFFF);
+        } finally {
+            pose.popMatrix();
+        }
+    }
+
+    private void drawCompass(Renderer2D renderer, float x, float y, float size) {
+        var heavy = renderer.text.withFont(TextRenderer.Font.HITMARKER);
+        heavy.centeredInBox("N", x, y, size, FRAME + 0.5f, 8, HudStyle.accent());
+        heavy.centeredInBox("W", x + 0.5f, y, FRAME, size, 7, SaturnStyle.text());
+        heavy.centeredInBox("E", x + size - FRAME - 0.5f, y, FRAME, size, 7, SaturnStyle.text());
+    }
+
+    /** Which way you face, on a slab across the lower edge. */
+    private static void drawHeading(Minecraft client, Renderer2D renderer, float centerX, float top) {
+        float yaw = Math.floorMod(Math.round(client.gameRenderer.mainCamera().yRot()), 360);
+        String heading = HEADINGS[Math.round(yaw / 45) % HEADINGS.length];
+        int degrees = Math.floorMod(Math.round(yaw) + 180, 360);
+        int accent = SaturnStyle.accent();
+        float left = centerX - PLATE_WIDTH / 2;
+        HudStyle.solid(renderer, left, top, PLATE_WIDTH, PLATE_HEIGHT, accent);
+        var heavy = renderer.text.withFont(TextRenderer.Font.HITMARKER);
+        heavy.centeredInBox(heading + "  " + degrees, left, top, PLATE_WIDTH, PLATE_HEIGHT, 10.5f, HudStyle.on(accent));
     }
 
     private void prune(int centerChunkX, int centerChunkZ, int range) {
@@ -228,7 +299,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
 
     @Override
     public float cornerRadius() {
-        return 8;
+        return round.get() ? mapSize.get() / 2f : HudStyle.RADIUS;
     }
 
     @Override

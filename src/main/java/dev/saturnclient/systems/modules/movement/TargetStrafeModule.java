@@ -45,7 +45,7 @@ public final class TargetStrafeModule extends Module {
     private Player steeringTarget;
 
     public TargetStrafeModule() {
-        super("Target Strafe", "Strafes around your target while attacking.", Category.MOVEMENT);
+        super("Target Strafe", "Circles your Kill Aura target while you hold a movement key.", Category.MOVEMENT);
     }
 
     public Input remap(Minecraft client, Input input) {

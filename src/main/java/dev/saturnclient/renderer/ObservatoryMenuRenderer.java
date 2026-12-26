@@ -1,9 +1,12 @@
 package dev.saturnclient.renderer;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.gui.screens.GambleScreen;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.modules.render.CapeModule;
+import dev.saturnclient.systems.stars.StarGame;
 import dev.saturnclient.utils.network.RecentServers;
 
 import net.fabricmc.loader.api.FabricLoader;
@@ -37,10 +40,9 @@ import java.util.Random;
 import java.util.Set;
 
 /**
- * "Observatory" title screen: a living nebula sky with twinkling stars and
- * shooting stars, a ringed planet, an observatory telescope with an animated
- * lens glare, a glowing podium with the player's real 3D skin, frosted-glass
- * menu buttons and a dock of circular utility buttons.
+ * "Observatory" title screen: Saturn over the surface of one of its moons, with the
+ * player's real 3D skin, twinkling stars and shooting stars. The title, the buttons and
+ * a dock of utility buttons form one column on the left.
  *
  * <p>Every vanilla title widget keeps its real action: it is only moved under
  * the button drawn for it, so keyboard navigation, narration, Essential and
@@ -48,8 +50,8 @@ import java.util.Set;
  */
 public final class ObservatoryMenuRenderer {
     private enum Kind {
-        SINGLEPLAYER("Singleplayer"), MULTIPLAYER("Multiplayer"), LAST_PLAYED("Last Played Server"),
-        REALMS("Realms"), STACK(""), MOD_MENU("Mod Menu"), MODS("Mods"), COSMETICS("Cosmetics"),
+        SINGLEPLAYER("Singleplayer"), MULTIPLAYER("Multiplayer"), LAST_PLAYED("Last Played"),
+        REALMS("Realms"), GAMBLE("Gamble"), STACK(""), MOD_MENU("Mod Menu"), MODS("Mods"), COSMETICS("Cosmetics"),
         HUD_EDITOR("HUD Editor"), THEMES("Themes"), SETTINGS("Settings"), LANGUAGE("Language"),
         ACCESSIBILITY("Accessibility"), QUIT("Quit Game"), CREDITS("");
 
@@ -76,11 +78,6 @@ public final class ObservatoryMenuRenderer {
 
         boolean inside(double mx, double my) {
             return mx >= x && mx <= x + w && my >= y && my <= y + h;
-        }
-
-        boolean insideCircle(double mx, double my) {
-            double dx = mx - (x + w / 2), dy = my - (y + h / 2);
-            return dx * dx + dy * dy <= (w / 2 + 1) * (w / 2 + 1);
         }
 
         boolean active() {
@@ -130,7 +127,9 @@ public final class ObservatoryMenuRenderer {
     private static boolean active;
     private static boolean paletteReady;
     private static float elapsed;
-    private static float nextMeteor = 1.2f;
+    private static float nextMeteor = 6;
+    private static float frameDelta;
+    private static boolean meteorPair;
     private static float lookX, lookY;
     private static float parallaxX, parallaxY;
     private static float spinStart = -10;
@@ -147,7 +146,10 @@ public final class ObservatoryMenuRenderer {
     private static float dropX, dropY, dropW, dropH;
     private static float rowH;
     private static float dropPad;
-    private static float dockRight;
+    /** Space in front of an icon that starts a new group. */
+    private static float dockGap;
+    /** Right and top edge of the wordmark, so the corner chips can stay clear of it. */
+    private static float headerRight, headerTop;
     private static float accountX, accountY, accountW, accountH;
     private static float themePillX, themePillY, themePillW, themePillH;
 
@@ -169,6 +171,7 @@ public final class ObservatoryMenuRenderer {
 
     public static void reset() {
         deactivate();
+        StarGame.leave();
         HOVERS.clear();
         WIDGET_HOVERS.clear();
         SPLIT_HOVER.reset(0);
@@ -181,7 +184,7 @@ public final class ObservatoryMenuRenderer {
         recent = null;
         screen = null;
         elapsed = 0;
-        nextMeteor = 1.2f;
+        nextMeteor = 4 + RANDOM.nextFloat() * 4;
         spinStart = -10;
         toastTime = -10;
         CLOCK.reset();
@@ -196,6 +199,7 @@ public final class ObservatoryMenuRenderer {
         active = true;
         float delta = CLOCK.nextDelta();
         elapsed += delta;
+        frameDelta = delta;
         boolean still = module.lowMotion();
         float time = still ? 0 : elapsed;
         float width = graphics.guiWidth();
@@ -219,25 +223,34 @@ public final class ObservatoryMenuRenderer {
         parallaxY += ((parallax ? my : 0) - parallaxY) * follow;
 
         float su = Math.min(width / 960f, height / 540f);
-        float ui = uiScale(width, height);
         classify(title);
+        float ui = uiScale(width, height);
         layout(width, height, ui);
 
         try (Renderer2D renderer = new Renderer2D(graphics, TextRenderer.Font.INTER_MEDIUM)) {
-            drawSky(renderer, width, height);
-            drawNebula(renderer, width, height, time, module);
-            if (module.aurora()) drawAurora(renderer, width, height, su, time);
-            drawStars(renderer, module, width, height, time);
-            if (module.constellations()) drawConstellations(renderer, width, height, time);
-            if (module.shootingStars() && !still) drawMeteors(renderer, width, height, su, delta);
-            drawPlanet(renderer, width, height, su, time);
-            float groundY = drawHills(renderer, width, height, su);
+            long look = skyKey(module, still);
+            if (still) {
+                // Nothing moves, so the whole scene is drawn once and kept.
+                BackdropCache.SKY.draw(renderer, width, height, look, true, () -> {
+                    drawSky(renderer, width, height);
+                    drawNebula(renderer, width, height, time, module);
+                    drawScene(renderer, module, width, height, su, time);
+                });
+            } else {
+                BackdropCache.SKY.draw(renderer, width, height, look, false, () -> {
+                    drawSky(renderer, width, height);
+                    drawNebula(renderer, width, height, time, module);
+                });
+                drawScene(renderer, module, width, height, su, time);
+            }
             drawThemeFeature(renderer, module, width, height, su, time);
-            drawPodium(renderer, module, width, height, su, time, mouseX, mouseY, delta, groundY);
+            drawPlayer(renderer, module, width, height, su, time, mouseX, mouseY, delta);
             drawVignette(renderer, width, height);
+            StarGame.drawStars(renderer, PALETTE, width, height, ui, delta, still);
+            if (StarGame.menuOpacity() < 1) dropdownOpen = false;
 
             float intro = FrameClock.smoothStep(Math.clamp((elapsed - 0.08f) / 0.85f, 0, 1));
-            try (var fade = renderer.pushOpacity(intro)) {
+            try (var fade = renderer.pushOpacity(intro * StarGame.menuOpacity())) {
                 drawHeader(renderer, module, width, height, ui, intro);
                 drawStack(renderer, module, ui, mouseX, mouseY, delta, intro);
                 drawDock(renderer, module, ui, mouseX, mouseY, delta, intro);
@@ -246,9 +259,52 @@ public final class ObservatoryMenuRenderer {
                 drawDropdown(renderer, module, ui, mouseX, mouseY, delta);
                 drawToast(renderer, width, ui);
             }
+            drawStarHud(renderer, module, width, ui, intro, mouseX, mouseY, still);
             float black = 1 - FrameClock.smoothStep(Math.clamp(elapsed / 0.6f, 0, 1));
             if (black > 0.004f) renderer.fill(0, 0, width, height, ObservatoryPalette.alpha(0xFF000000, black));
         }
+    }
+
+    /** Score of the shooting star game, in the gap between the dock and the player, or under the corner chips when a theme picture fills that gap. */
+    private static void drawStarHud(Renderer2D r, CinematicMenuModule module, float width, float ui, float intro, int mouseX, int mouseY, boolean still) {
+        if (DOCK.isEmpty()) return;
+        Slot first = DOCK.getFirst(), last = DOCK.getLast();
+        boolean corner = themeImage(module.skyTheme()) != null && themePillW > 0;
+        float left = corner ? Math.min(themePillX, accountX + accountW - 150 * ui) : last.x + last.w + 22 * ui;
+        float right = corner ? accountX + accountW : (modelLeft > 0 ? modelLeft : width) - 14 * ui;
+        float top = corner ? themePillY + themePillH + 8 * ui : first.y - 5 * ui;
+        try (var fade = r.pushOpacity(intro)) {
+            StarGame.drawHud(r, PALETTE, left, right, top, first.h + 10 * ui, corner, mouseX, mouseY, still);
+        }
+    }
+
+    /** True over anything the menu itself reacts to. */
+    private static boolean overButton(double mx, double my) {
+        for (Slot slot : STACK) if (slot.inside(mx, my)) return true;
+        for (Slot slot : DOCK) if (slot.inside(mx, my)) return true;
+        return dropdownOpen && mx >= dropX && mx <= dropX + dropW && my >= dropY && my <= dropY + dropH
+                || credits != null && credits.inside(mx, my)
+                || mx >= themePillX && mx <= themePillX + themePillW && my >= themePillY && my <= themePillY + themePillH
+                || mx >= accountX && mx <= accountX + accountW && my >= accountY && my <= accountY + accountH;
+    }
+
+    /** Everything between the clouds and the player. */
+    private static void drawScene(Renderer2D r, CinematicMenuModule module, float width, float height, float su, float time) {
+        if (module.aurora()) drawAurora(r, width, height, su, time);
+        drawStars(r, module, width, height, time);
+        if (module.constellations()) drawConstellations(r, width, height, time);
+        if (module.shootingStars() && !module.lowMotion() && !StarGame.on()) drawMeteors(r, width, height, su, frameDelta);
+        drawPlanet(r, width, height, time);
+        drawSurface(r, width, height);
+    }
+
+    /** Changes whenever the remembered sky would look different. */
+    private static long skyKey(CinematicMenuModule module, boolean still) {
+        ObservatoryPalette p = PALETTE;
+        long key = java.util.Arrays.hashCode(new int[] {p.skyTop, p.skyMid, p.skyLow, p.nebulaA, p.nebulaB, p.nebulaC,
+                p.accent, p.planetLight, p.planetDark, p.ring, Math.round(parallaxX * 20000), Math.round(parallaxY * 20000),
+                Math.round(module.starDensity())});
+        return key * 8 + (still ? 1 : 0) + (module.aurora() ? 2 : 0) + (module.constellations() ? 4 : 0);
     }
 
     /** 0..1 progress of an entrance that starts {@code start}s after the menu opened. */
@@ -264,7 +320,8 @@ public final class ObservatoryMenuRenderer {
 
     private static float uiScale(float width, float height) {
         float scale = Math.clamp(Math.min(width / 700f, height / 400f), 0.85f, 1.3f);
-        return Math.max(0.6f, Math.min(scale, (height - 16) / 252f));
+        // More buttons need a taller column, so a low window draws everything a little smaller.
+        return Math.max(0.5f, Math.min(scale, (height - 16) / Math.max(280f, HEADER_H + STACK.size() * 33 + 49)));
     }
 
     // ------------------------------------------------------------------ widgets
@@ -319,6 +376,7 @@ public final class ObservatoryMenuRenderer {
         STACK.add(new Slot(Kind.LAST_PLAYED, null, Kind.LAST_PLAYED.label));
         if (realms != null) STACK.add(realms);
         STACK.addAll(generic);
+        STACK.add(new Slot(Kind.GAMBLE, null, Kind.GAMBLE.label));
 
         DOCK.add(new Slot(Kind.MOD_MENU, null, Kind.MOD_MENU.label));
         if (mods != null) DOCK.add(mods);
@@ -348,33 +406,31 @@ public final class ObservatoryMenuRenderer {
     }
 
     private static void layout(float width, float height, float ui) {
-        float dockSize = 24 * ui, dockGap = 8 * ui, dockPad = 6 * ui, separator = 12 * ui;
-        float dockW = dockPad * 2;
-        for (int i = 0; i < DOCK.size(); i++) {
-            dockW += dockSize + (i > 0 ? dockGap : 0) + (DOCK.get(i).separatorBefore ? separator : 0);
-        }
+        // Title, buttons and dock share one column on the left; the scene keeps the rest.
+        float columnW = 232 * ui, columnX = Math.max(14 * ui, width * 0.06f);
+        float buttonH = 28 * ui, gap = 5 * ui, dockSize = 22 * ui, dockPad = 4 * ui, separator = 7 * ui, dockGapY = 10 * ui;
         float dockH = dockSize + dockPad * 2;
-        float dockY = height - 12 * ui - dockH;
-        float x = (width - dockW) / 2 + dockPad;
-        for (int i = 0; i < DOCK.size(); i++) {
-            Slot slot = DOCK.get(i);
-            if (i > 0) x += dockGap;
-            if (slot.separatorBefore) x += separator;
-            place(slot, x, dockY + dockPad, dockSize, dockSize);
-            x += dockSize;
-        }
-
-        float buttonW = 196 * ui, buttonH = 25 * ui, gap = 6.5f * ui;
-        float stackH = STACK.size() * buttonH + Math.max(0, STACK.size() - 1) * gap;
-        float headerH = 70 * ui;
-        float top = 12 * ui, bottom = dockY - 16 * ui;
-        float groupTop = Math.max(top, (top + bottom - headerH - stackH) / 2 - 6 * ui);
-        float y = groupTop + headerH;
+        float stackH = STACK.size() * (buttonH + gap) - gap;
+        float total = HEADER_H * ui + stackH + dockGapY + dockH;
+        float y = Math.max(8 * ui, (height - 14 * ui - total) / 2) + HEADER_H * ui;
         for (Slot slot : STACK) {
-            place(slot, (width - buttonW) / 2, y, buttonW, buttonH);
+            place(slot, columnX, y, columnW, buttonH);
             y += buttonH + gap;
         }
-        dockRight = (width + dockW) / 2;
+
+        float separators = 0;
+        for (Slot slot : DOCK) if (slot.separatorBefore) separators += separator;
+        // The icons spread out so that the dock is exactly as wide as the buttons.
+        float spread = (columnW - dockPad * 2 - separators - DOCK.size() * dockSize) / Math.max(1, DOCK.size() - 1);
+        float x = columnX + dockPad;
+        for (int i = 0; i < DOCK.size(); i++) {
+            Slot slot = DOCK.get(i);
+            if (i > 0) x += spread;
+            if (slot.separatorBefore) x += separator;
+            place(slot, x, y - gap + dockGapY + dockPad, dockSize, dockSize);
+            x += dockSize;
+        }
+        dockGap = spread + separator;
     }
 
     private static void place(Slot slot, float x, float y, float w, float h) {
@@ -394,8 +450,9 @@ public final class ObservatoryMenuRenderer {
 
     /** Handles clicks on the buttons drawn by this menu. Returns true when consumed. */
     public static boolean clicked(MouseButtonEvent event) {
-        if (!active || screen == null || event.button() != 0) return false;
+        if (!active || screen == null || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         double mx = event.x(), my = event.y();
+        if (StarGame.clicked(mx, my, overButton(mx, my))) return true;
         Minecraft minecraft = Minecraft.getInstance();
         Slot last = stackSlot(Kind.LAST_PLAYED);
 
@@ -430,8 +487,15 @@ public final class ObservatoryMenuRenderer {
             return true;
         }
 
+        Slot gamble = stackSlot(Kind.GAMBLE);
+        if (gamble != null && gamble.inside(mx, my)) {
+            click(minecraft);
+            GambleScreen.open();
+            return true;
+        }
+
         for (Slot slot : DOCK) {
-            if (slot.widget != null || !slot.insideCircle(mx, my)) continue;
+            if (slot.widget != null || !slot.inside(mx, my)) continue;
             click(minecraft);
             switch (slot.kind) {
                 case MOD_MENU -> openClickGui();
@@ -540,9 +604,8 @@ public final class ObservatoryMenuRenderer {
         sceneShader(r, Pipelines.NEBULA, 0, 0, width, height,
                 -halfW + ox, -0.5f + oy, halfW + ox, 0.5f + oy,
                 ObservatoryPalette.alpha(PALETTE.nebulaA, stars), PALETTE.nebulaB, PALETTE.nebulaC, time);
-        // A soft horizon glow, as if a city of stars sits just below the hills.
-        blob(r, width * 0.5f, height * 1.02f, width * 1.2f, height * 0.34f,
-                ObservatoryPalette.alpha(PALETTE.accent, 0.20f));
+        // Deep space: the clouds stay a backdrop, so Saturn and the buttons stand out.
+        r.fill(0, 0, width, height, ObservatoryPalette.alpha(ObservatoryPalette.shade(PALETTE.skyTop, 0.8f), 0.60f), false);
     }
 
     /**
@@ -678,8 +741,10 @@ public final class ObservatoryMenuRenderer {
     private static void drawMeteors(Renderer2D r, float width, float height, float su, float delta) {
         nextMeteor -= delta;
         if (nextMeteor <= 0) {
-            // Mostly single streaks, sometimes a short burst of two or three.
-            nextMeteor = RANDOM.nextFloat() < 0.18f ? 0.12f + RANDOM.nextFloat() * 0.25f : 0.9f + RANDOM.nextFloat() * 2.2f;
+            // One long shooting star every 10 to 30 seconds, now and then with a second right behind it.
+            boolean pair = !meteorPair && RANDOM.nextFloat() < 0.25f;
+            meteorPair = pair;
+            nextMeteor = pair ? 0.35f + RANDOM.nextFloat() * 0.4f : 10 + RANDOM.nextFloat() * 20;
             for (Meteor meteor : METEORS) {
                 if (meteor.active) continue;
                 boolean leftward = RANDOM.nextFloat() < 0.7f;
@@ -688,9 +753,9 @@ public final class ObservatoryMenuRenderer {
                 meteor.dy = (float) Math.sin(angle);
                 meteor.x = width * (leftward ? 0.35f + RANDOM.nextFloat() * 0.7f : -0.05f + RANDOM.nextFloat() * 0.6f);
                 meteor.y = height * (-0.04f + RANDOM.nextFloat() * 0.32f);
-                meteor.speed = (430 + RANDOM.nextFloat() * 380) * Math.max(0.5f, su);
-                meteor.max = 0.85f + RANDOM.nextFloat() * 0.75f;
-                meteor.length = (80 + RANDOM.nextFloat() * 120) * Math.max(0.5f, su);
+                meteor.speed = (360 + RANDOM.nextFloat() * 220) * Math.max(0.5f, su);
+                meteor.max = 1.5f + RANDOM.nextFloat() * 0.7f;
+                meteor.length = (190 + RANDOM.nextFloat() * 120) * Math.max(0.5f, su);
                 meteor.life = 0;
                 meteor.seed = RANDOM.nextFloat() * 1000;
                 meteor.warm = RANDOM.nextFloat() < 0.3f;
@@ -710,7 +775,7 @@ public final class ObservatoryMenuRenderer {
             float fadeIn = FrameClock.smoothStep(Math.clamp(meteor.life / 0.14f, 0, 1));
             float fadeOut = 1 - FrameClock.smoothStep(Math.clamp((meteor.life - (meteor.max - 0.4f)) / 0.4f, 0, 1));
             float alpha = fadeIn * fadeOut;
-            float length = meteor.length * Math.min(1, meteor.life / 0.22f);
+            float length = meteor.length * Math.min(1, meteor.life / 0.45f);
             float tailX = meteor.x - meteor.dx * length, tailY = meteor.y - meteor.dy * length;
             float nx = -meteor.dy, ny = meteor.dx;
             int trailColor = meteor.warm ? ObservatoryPalette.mix(PALETTE.nebulaA, 0xFFFFD6A8, 0.35f) : PALETTE.nebulaB;
@@ -744,27 +809,19 @@ public final class ObservatoryMenuRenderer {
 
     // ------------------------------------------------------------------ planet
 
-    private static void drawPlanet(Renderer2D r, float width, float height, float su, float time) {
-        float radius = 46 * su;
-        float cx = width * 0.80f - parallaxX * width * 0.03f;
-        float cy = height * 0.205f + (float) Math.sin(time * 0.5f) * 3 * su - parallaxY * height * 0.03f;
-        float tilt = -14 * DEG;
-
-        blob(r, cx, cy, radius * 5.4f, radius * 4.2f, ObservatoryPalette.alpha(PALETTE.nebulaA, 0.16f));
-        blob(r, cx, cy, radius * 3.4f, radius * 3.4f, ObservatoryPalette.alpha(PALETTE.nebulaB, 0.16f));
-        blob(r, cx, cy, radius * 2.5f, radius * 2.5f, ObservatoryPalette.alpha(PALETTE.accent, 0.30f));
-
-        // Planet, rings, mutual shadows, atmosphere and moon in one shader pass, so the
-        // front ring is always drawn over the sphere and the moon can pass behind it.
+    /** Saturn, large on the right, with its rings, their shadows and two moons in one shader pass. */
+    private static void drawPlanet(Renderer2D r, float width, float height, float time) {
+        float radius = Math.min(height * 0.27f, width * 0.16f);
+        float cx = width * 0.67f - parallaxX * width * 0.022f;
+        float cy = height * 0.37f - parallaxY * height * 0.022f;
+        float ex = 3.1f, ey = 1.45f;
         Matrix3x2fStack pose = r.graphics().pose();
         pose.pushMatrix();
         try {
             pose.translate(cx, cy);
-            pose.rotate(tilt);
-            float ex = 3.15f, ey = 1.35f;
-            sceneShader(r, Pipelines.PLANET, -radius * ex, -radius * ey, radius * ex * 2, radius * ey * 2,
-                    -ex, -ey, ex, ey, PALETTE.accent | 0xFF000000,
-                    PALETTE.planetLight, PALETTE.planetDark, time);
+            pose.rotate(-16 * DEG);
+            sceneShader(r, Pipelines.SATURN, -radius * ex, -radius * ey, radius * ex * 2, radius * ey * 2,
+                    -ex, -ey, ex, ey, PALETTE.accent | 0xFF000000, PALETTE.planetLight, PALETTE.planetDark, time);
         } finally {
             pose.popMatrix();
         }
@@ -774,64 +831,21 @@ public final class ObservatoryMenuRenderer {
         return new float[]{(float) Math.cos(angle) * radius, (float) Math.sin(angle) * radius * flat};
     }
 
-    private static float[] ellipseNormal(float flat, float angle) {
-        float nx = (float) Math.cos(angle) * flat, ny = (float) Math.sin(angle);
-        float len = (float) Math.sqrt(nx * nx + ny * ny);
-        return new float[]{nx / len, ny / len};
-    }
-
     // ------------------------------------------------------------------ ground
 
-    private static float backHill(float x, float width, float height, float su) {
-        float s = Math.max(su, 0.3f);
-        return height * 0.795f + (float) Math.sin(x * 0.0042f / s + 1.3f) * 13 * s
-                + (float) Math.sin(x * 0.011f / s + 0.5f) * 6 * s + (float) Math.sin(x * 0.029f / s) * 2.2f * s;
-    }
-
-    private static float frontGround(float x, float width, float height, float su) {
-        float s = Math.max(su, 0.3f);
-        float f = x / Math.max(1, width);
-        return height * 0.875f - (float) Math.sin(f * Math.PI) * 5 * s + (float) Math.sin(x * 0.018f / s + 2.1f) * 1.6f * s;
-    }
-
-    /** Draws the hills and returns the ground height under the podium. */
-    private static float drawHills(Renderer2D r, float width, float height, float su) {
-        r.gradient(0, height * 0.66f, width, height * 0.16f, 0x00000000,
-                ObservatoryPalette.alpha(PALETTE.accent, 0.14f), ObservatoryPalette.alpha(PALETTE.accent, 0.14f),
-                0x00000000, false);
-        int count = Math.max(2, (int) Math.ceil(width / 4) + 2);
-        float[] xs = new float[count];
-        float[] ys = new float[count];
-        for (int i = 0; i < count; i++) {
-            xs[i] = Math.min(width, i * 4f);
-            ys[i] = backHill(xs[i] - parallaxX * width * 0.015f, width, height, su);
-        }
-        int hill = ObservatoryPalette.mix(PALETTE.skyLow, 0xFF05040C, 0.62f);
-        r.area(xs, ys, count, height, hill);
-        int hillRim = ObservatoryPalette.mix(hill, PALETTE.accent, 0.30f);
-        for (int i = 0; i + 1 < count; i++) r.sdf.roundLine(xs[i], ys[i], xs[i + 1], ys[i + 1], 0.7f, hillRim);
-        r.gradient(0, height * 0.74f, width, height * 0.14f, 0x00000000,
-                ObservatoryPalette.alpha(PALETTE.nebulaC, 0.14f), ObservatoryPalette.alpha(PALETTE.nebulaC, 0.14f),
-                0x00000000, false);
-
-        float[] groundYs = new float[count];
-        for (int i = 0; i < count; i++) groundYs[i] = frontGround(xs[i], width, height, su);
-        int ground = ObservatoryPalette.mix(PALETTE.skyTop, 0xFF030208, 0.7f);
-        r.area(xs, groundYs, count, height, ground);
-        int groundRim = ObservatoryPalette.mix(ground, PALETTE.accent, 0.22f);
-        for (int i = 0; i + 1 < count; i++) {
-            r.sdf.roundLine(xs[i], groundYs[i], xs[i + 1], groundYs[i + 1], 0.6f, groundRim);
-        }
-        return frontGround(width * 0.835f, width, height, su);
+    /** The cratered moon the player stands on; it moves a little more than Saturn does. */
+    private static void drawSurface(Renderer2D r, float width, float height) {
+        float halfW = width / 2 / height, shift = parallaxX * 0.05f;
+        float top = 0.72f;   // the highest peak stays below this part of the screen
+        SceneShaders.quad(r, Pipelines.SATURN, 0, height * top, width, height * (1 - top), -halfW + shift, top - 0.5f, halfW + shift, 0.5f,
+                PALETTE.accent | 0xFF000000, PALETTE.planetLight, PALETTE.planetDark, 0, true);
     }
 
     private static void drawVignette(Renderer2D r, float width, float height) {
-        int edge = 0x8C000000;
-        int clear = 0x00000000;
-        r.gradient(0, 0, width * 0.2f, height, edge, edge, clear, clear, false);
-        r.gradient(width * 0.8f, 0, width * 0.2f, height, clear, clear, edge, edge, false);
-        r.gradient(0, 0, width, height * 0.14f, 0x66000000, clear, clear, 0x66000000, false);
-        r.gradient(0, height * 0.82f, width, height * 0.18f, clear, 0x99000000, 0x99000000, clear, false);
+        // Darker behind the column of buttons, open toward the scene.
+        int shade = ObservatoryPalette.alpha(ObservatoryPalette.shade(PALETTE.skyTop, 0.5f), 0.72f), clear = shade & 0xFFFFFF;
+        r.gradient(0, 0, width * 0.52f, height, shade, shade, clear, clear, false);
+        r.gradient(0, height * 0.86f, width, height * 0.14f, 0x00000000, 0x80000000, 0x80000000, 0x00000000, false);
     }
 
     // ------------------------------------------------------------------ theme feature
@@ -842,11 +856,7 @@ public final class ObservatoryMenuRenderer {
 
     private static void drawThemeFeature(Renderer2D r, CinematicMenuModule module, float width, float height, float su, float time) {
         Identifier image = themeImage(module.skyTheme());
-        if (image != null) {
-            drawThemeImage(r, image, width, height, su, time, 0.16f, 0.88f, 0.30f, 0.66f, -parallaxX * width * 0.01f);
-        } else {
-            drawTelescope(r, width, height, su, time);
-        }
+        if (image != null) drawThemeImage(r, image, width, height, su, time, 0.60f, 0.90f, 0.26f, 0.55f, -parallaxX * width * 0.01f);
     }
 
     /** Draws the themed character image for menu backdrops. */
@@ -874,7 +884,7 @@ public final class ObservatoryMenuRenderer {
         float bob = (float) Math.sin(time * 0.45f) * 2.5f * su;
         float aspect = 1f;
         try {
-            var tex = Minecraft.getInstance().getTextureManager().getTexture(image);
+            var tex = IconTexture.get(image);
             if (tex != null && tex.getTexture() != null) {
                 aspect = tex.getTexture().getWidth(0) / (float) Math.max(1, tex.getTexture().getHeight(0));
             }
@@ -915,10 +925,10 @@ public final class ObservatoryMenuRenderer {
             }
         }
         try {
-            var tex = Minecraft.getInstance().getTextureManager().getTexture(image);
+            var tex = IconTexture.get(image);
             if (tex != null && tex.getTextureView() != null) {
                 var setup = TextureSetup.singleTexture(tex.getTextureView(),
-                        com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.LINEAR));
+                        tex.getSampler());
                 r.submit(RenderPipelines.GUI_TEXTURED, setup, x0, y0, w, h, (vertices, pose) -> {
                     for (int gy = 0; gy < grid; gy++) {
                         for (int gx = 0; gx < grid; gx++) {
@@ -938,418 +948,47 @@ public final class ObservatoryMenuRenderer {
         }
     }
 
-    private static float smooth(float value) {
-        float t = Math.clamp(value, 0, 1);
-        return t * t * (3 - 2 * t);
-    }
-
     private static float smoother(float value) {
         float t = Math.clamp(value, 0, 1);
         return t * t * t * (t * (t * 6 - 15) + 10);
     }
-    private static void drawTelescope(Renderer2D r, float width, float height, float su, float time) {
-        float s = su;
-        float pivotX = width * 0.155f - parallaxX * width * 0.01f;
-        float pivotY = height * 0.635f;
-        // Slow sidereal tracking with a gentle settle.
-        float angle = (-33 + (float) Math.sin(time * 0.15f) * 1.2f) * DEG;
-        int paint = ObservatoryPalette.mix(0xFF1B1D36, PALETTE.nebulaC, 0.22f);
-        int paintLight = ObservatoryPalette.mix(0xFF5A5F86, PALETTE.accent, 0.12f);
-        int metal = ObservatoryPalette.mix(0xFF17182A, PALETTE.nebulaC, 0.10f);
-        int metalLight = ObservatoryPalette.mix(0xFF4A4F6E, PALETTE.accent, 0.10f);
-        int chrome = 0xFFB9BED6;
-        int brass = 0xFFD2A94E;
-        int legColor = 0xFF14152A;
-        float lensLocal = 160 * s;
-        float lensX = pivotX + (float) Math.cos(angle) * lensLocal;
-        float lensY = pivotY + (float) Math.sin(angle) * lensLocal;
+    // ------------------------------------------------------------------ player
 
-        // Starlight gathered by the objective: a faint, shimmering cone toward the sky.
-        float beamLen = 300 * s;
-        float dirX = (float) Math.cos(angle), dirY = (float) Math.sin(angle);
-        float nX = -dirY, nY = dirX;
-        float shimmer = 0.75f + 0.25f * (float) Math.sin(time * 0.9f);
-        int beam = ObservatoryPalette.alpha(ObservatoryPalette.mix(PALETTE.nebulaB, WHITE, 0.3f), 0.11f * shimmer);
-        int beamClear = PALETTE.nebulaB & 0xFFFFFF;
-        float farX = lensX + dirX * beamLen, farY = lensY + dirY * beamLen;
-        quad(r, lensX - nX * 11 * s, lensY - nY * 11 * s, beam, farX - nX * 70 * s, farY - nY * 70 * s, beamClear,
-                farX + nX * 70 * s, farY + nY * 70 * s, beamClear, lensX + nX * 11 * s, lensY + nY * 11 * s, beam);
-
-        // Tripod: two-section legs with clamps, spreader and an eyepiece tray.
-        float headY = pivotY + 18 * s;
-        float[][] feet = {{pivotX - 42 * s, 0}, {pivotX + 38 * s, 0}, {pivotX + 4 * s, 0}};
-        for (float[] foot : feet) foot[1] = frontGround(foot[0], width, height, su) + 1.5f * s;
-        r.sdf.shadow(pivotX - 48 * s, feet[2][1] - 2 * s, 92 * s, 5 * s, 2.5f * s, 6 * s, 0x99000000);
-        for (int i = 0; i < 3; i++) {
-            float[] foot = feet[i];
-            boolean rear = i == 2;
-            int leg = rear ? ObservatoryPalette.shade(legColor, 0.7f) : legColor;
-            float[] knee = lerp(pivotX, headY, foot[0], foot[1], 0.52f);
-            r.sdf.roundLine(pivotX, headY, knee[0], knee[1], 4.2f * s, leg);
-            r.sdf.roundLine(knee[0], knee[1], foot[0], foot[1], 2.6f * s, ObservatoryPalette.mix(leg, chrome, rear ? 0.12f : 0.28f));
-            if (!rear) {
-                r.sdf.roundLine(pivotX - 1.1f * s, headY, knee[0] - 1.1f * s, knee[1], 0.9f * s,
-                        ObservatoryPalette.alpha(paintLight, 0.75f));
-                r.sdf.roundLine(knee[0] - 0.7f * s, knee[1], foot[0] - 0.7f * s, foot[1], 0.6f * s,
-                        ObservatoryPalette.alpha(WHITE, 0.35f));
-            }
-            // Leg clamp.
-            r.sdf.roundedRect(knee[0] - 3.4f * s, knee[1] - 2.2f * s, 6.8f * s, 4.4f * s, 1.4f * s, metal);
-            r.sdf.roundedRect(knee[0] - 3.4f * s, knee[1] - 2.2f * s, 6.8f * s, 1.3f * s, 0.8f * s,
-                    ObservatoryPalette.alpha(metalLight, 0.8f));
-            r.sdf.circle(knee[0] + (rear ? 0 : (i == 0 ? -4.2f : 4.2f)) * s, knee[1], 1.4f * s, brass);
-            // Rubber foot.
-            r.sdf.roundedRect(foot[0] - 3.8f * s, foot[1] - 1.4f * s, 7.6f * s, 2.8f * s, 1.3f * s, 0xFF0A0A12);
+    /** The player's own skin, standing on the moon. */
+    private static void drawPlayer(Renderer2D r, CinematicMenuModule module, float width, float height, float su,
+                                   float time, int mouseX, int mouseY, float delta) {
+        if (!module.skinPreview()) {
+            modelLeft = modelRight = modelTop = modelBottom = -1;
+            return;
         }
-        float[] a = lerp(pivotX, headY, feet[0][0], feet[0][1], 0.42f);
-        float[] b = lerp(pivotX, headY, feet[1][0], feet[1][1], 0.42f);
-        float[] c = lerp(pivotX, headY, feet[2][0], feet[2][1], 0.42f);
-        r.sdf.roundLine(a[0], a[1], c[0], c[1], 1.4f * s, metal);
-        r.sdf.roundLine(c[0], c[1], b[0], b[1], 1.4f * s, metal);
-        float trayY = (a[1] + b[1]) / 2;
-        r.sdf.roundedRect(a[0] - 1 * s, trayY - 1.6f * s, b[0] - a[0] + 2 * s, 3.2f * s, 1.4f * s, metalLight);
-        for (int i = 0; i < 3; i++) {
-            float ex = a[0] + (b[0] - a[0]) * (0.28f + i * 0.22f);
-            r.sdf.roundedRect(ex - 2 * s, trayY - 5.2f * s, 4 * s, 4 * s, 1 * s, ObservatoryPalette.shade(chrome, 0.55f));
-            r.sdf.roundedRect(ex - 2 * s, trayY - 5.2f * s, 4 * s, 1.1f * s, 0.5f * s, i == 1 ? brass : chrome);
-        }
-
-        // Hand-controller cable hanging from the mount.
-        float cableX0 = pivotX + 7 * s, cableY0 = pivotY + 14 * s;
-        float sway = (float) Math.sin(time * 0.6f) * 1.2f * s;
-        float prevX = cableX0, prevY = cableY0;
-        for (int i = 1; i <= 10; i++) {
-            float t = i / 10f;
-            float cx = cableX0 + t * 14 * s + (float) Math.sin(t * Math.PI) * sway;
-            float cy = cableY0 + t * 34 * s + (float) Math.sin(t * Math.PI) * 9 * s;
-            r.sdf.roundLine(prevX, prevY, cx, cy, 0.8f * s, 0xFF0B0B14);
-            prevX = cx;
-            prevY = cy;
-        }
-        r.sdf.roundedRect(prevX - 3 * s, prevY, 6 * s, 10 * s, 1.6f * s, metal);
-        r.sdf.roundedRect(prevX - 2 * s, prevY + 1.5f * s, 4 * s, 3 * s, 0.8f * s,
-                ObservatoryPalette.alpha(PALETTE.accent, 0.55f + 0.2f * (float) Math.sin(time * 2.1f)));
-
-        // Counterweight shaft and weight.
-        float cwX = pivotX - 23 * s, cwY = pivotY + 29 * s;
-        r.sdf.roundLine(pivotX, pivotY, cwX, cwY, 2.2f * s, chrome);
-        r.sdf.roundLine(pivotX - 0.5f * s, pivotY - 0.5f * s, cwX - 0.5f * s, cwY - 0.5f * s, 0.6f * s, ObservatoryPalette.alpha(WHITE, 0.5f));
-        r.sdf.circle(cwX, cwY, 7 * s, metal);
-        r.sdf.circle(cwX - 1.6f * s, cwY - 1.6f * s, 4.6f * s, ObservatoryPalette.alpha(paintLight, 0.45f));
-        r.sdf.circle(cwX - 2.6f * s, cwY - 2.6f * s, 1.6f * s, ObservatoryPalette.alpha(WHITE, 0.35f));
-        r.sdf.border(cwX - 7 * s, cwY - 7 * s, 14 * s, 14 * s, 7 * s, 0.6f * s, ObservatoryPalette.alpha(PALETTE.accent, 0.4f));
-        r.sdf.circle(cwX - 4.6f * s, cwY - 4.6f * s, 0.9f * s, brass);
-
-        // Equatorial mount: housing, motor box with a status LED, and setting circles.
-        r.sdf.roundedRect(pivotX - 10 * s, pivotY + 1 * s, 20 * s, 18 * s, 3.5f * s, metal);
-        r.sdf.gradientRoundedRect(pivotX - 10 * s, pivotY + 1 * s, 20 * s, 18 * s, 3.5f * s,
-                ObservatoryPalette.alpha(paintLight, 0.55f), ObservatoryPalette.alpha(paintLight, 0.05f),
-                0x00000000, ObservatoryPalette.alpha(paintLight, 0.25f));
-        r.sdf.roundedRect(pivotX + 3 * s, pivotY + 8 * s, 9 * s, 9 * s, 1.6f * s, 0xFF0E0F1C);
-        boolean ledOn = (time * 1.25f) % 1f < 0.12f || time == 0;
-        int led = ledOn ? 0xFF4ADE80 : 0xFF1F5E3A;
-        r.sdf.circle(pivotX + 7.5f * s, pivotY + 11 * s, 1.1f * s, led);
-        if (ledOn) r.sdf.shadow(pivotX + 6.5f * s, pivotY + 10 * s, 2 * s, 2 * s, 1 * s, 2.5f * s, 0xAA4ADE80);
-        float dial = 8.5f * s;
-        r.sdf.circle(pivotX, pivotY, dial, chrome);
-        r.sdf.circle(pivotX, pivotY, dial - 1.3f * s, metal);
-        for (int i = 0; i < 24; i++) {
-            float t = i / 24f * (float) Math.PI * 2 + time * 0.05f;
-            float inner = dial - (i % 6 == 0 ? 3.2f : 2.2f) * s, outer = dial - 1.4f * s;
-            r.sdf.roundLine(pivotX + (float) Math.cos(t) * inner, pivotY + (float) Math.sin(t) * inner,
-                    pivotX + (float) Math.cos(t) * outer, pivotY + (float) Math.sin(t) * outer, 0.35f * s,
-                    ObservatoryPalette.alpha(i % 6 == 0 ? brass : WHITE, 0.7f));
-        }
-        r.sdf.circle(pivotX, pivotY, 3.2f * s, metalLight);
-        r.sdf.circle(pivotX - 0.8f * s, pivotY - 0.8f * s, 1.2f * s, ObservatoryPalette.alpha(WHITE, 0.55f));
-
-        Matrix3x2fStack pose = r.graphics().pose();
-        pose.pushMatrix();
-        try {
-            pose.translate(pivotX, pivotY);
-            pose.rotate(angle);
-            // Dovetail and tube rings with clamp knobs.
-            r.sdf.roundedRect(-34 * s, 9.5f * s, 68 * s, 4.5f * s, 1.2f * s, chrome);
-            r.sdf.roundedRect(-34 * s, 12.2f * s, 68 * s, 1.8f * s, 0.8f * s, 0x66000000);
-
-            // Rear: focuser drawtube, knobs, star diagonal and eyepiece.
-            metalTube(r, -88 * s, 28 * s, 5 * s, metal, chrome, 0);
-            for (float kx : new float[]{-82, -70}) {
-                r.sdf.roundedRect(kx * s, 5.5f * s, 4.5f * s, 6.5f * s, 1.4f * s, metal);
-                r.sdf.roundedRect(kx * s, 5.5f * s, 4.5f * s, 2 * s, 1 * s, chrome);
-                for (int k = 0; k < 3; k++) {
-                    r.sdf.rect((kx + 0.8f + k * 1.3f) * s, 8.4f * s, 0.4f * s, 3 * s, ObservatoryPalette.alpha(WHITE, 0.25f));
-                }
-            }
-            // Star diagonal pointing up toward the observer.
-            r.sdf.roundedRect(-97 * s, -6 * s, 11 * s, 12 * s, 2.4f * s, metal);
-            r.sdf.roundedRect(-97 * s, -6 * s, 11 * s, 3 * s, 1.4f * s, ObservatoryPalette.alpha(chrome, 0.7f));
-            pose.pushMatrix();
-            try {
-                pose.translate(-92 * s, -6 * s);
-                pose.rotate(-57 * DEG);
-                metalTube(r, 0, 16 * s, 3.6f * s, metal, chrome, 0);
-                r.sdf.roundedRect(15 * s, -4.4f * s, 5 * s, 8.8f * s, 1.6f * s, 0xFF0B0B14);
-                r.sdf.roundedRect(12 * s, -3.8f * s, 1.4f * s, 7.6f * s, 0.6f * s, brass);
-            } finally {
-                pose.popMatrix();
-            }
-
-            // Main optical tube.
-            metalTube(r, -62 * s, 180 * s, 9.8f * s, paint, paintLight, 0);
-            // Engraved model name along the tube.
-            float label = 5.2f * s;
-            r.text.draw("SATURN  102 ED", -10 * s, -label / 2 - 0.4f * s, label, ObservatoryPalette.alpha(PALETTE.accent, 0.55f));
-            r.sdf.roundedRect(-12 * s, 4.6f * s, 62 * s, 0.5f * s, 0.25f * s, ObservatoryPalette.alpha(brass, 0.55f));
-            // Tube rings.
-            for (float ringX : new float[]{-38, 30}) {
-                metalTube(r, ringX * s, 6 * s, 11.2f * s, ObservatoryPalette.shade(chrome, 0.55f), chrome, 0);
-                r.sdf.roundedRect((ringX + 1.5f) * s, -15.5f * s, 3 * s, 4.5f * s, 1 * s, metal);
-                r.sdf.roundedRect((ringX + 1.5f) * s, -15.5f * s, 3 * s, 1.3f * s, 0.6f * s, brass);
-            }
-            // Brass accent bands.
-            for (float bandX : new float[]{-60, 96}) {
-                r.sdf.roundedRect(bandX * s, -10.2f * s, 2.4f * s, 20.4f * s, 0.8f * s, ObservatoryPalette.shade(brass, 0.8f));
-                r.sdf.roundedRect(bandX * s, -10.2f * s, 2.4f * s, 4.5f * s, 0.8f * s, brass);
-            }
-            // Finder scope on its bracket.
-            r.sdf.roundedRect(24 * s, -15 * s, 3 * s, 6 * s, 1 * s, metal);
-            r.sdf.roundedRect(50 * s, -15 * s, 3 * s, 6 * s, 1 * s, metal);
-            metalTube(r, 12 * s, 54 * s, 3.4f * s, paint, paintLight, -18.5f * s);
-            r.sdf.roundedRect(64 * s, -22.6f * s, 4 * s, 8.2f * s, 1.4f * s, chrome);
-            r.sdf.circle(66.5f * s, -18.5f * s, 2.3f * s, ObservatoryPalette.mix(PALETTE.skyTop, PALETTE.nebulaB, 0.45f));
-            r.sdf.circle(65.8f * s, -19.3f * s, 0.8f * s, ObservatoryPalette.alpha(WHITE, 0.7f));
-
-            // Dew shield and lens cell.
-            metalTube(r, 112 * s, 46 * s, 12.2f * s, paint, paintLight, 0);
-            r.sdf.roundedRect(112 * s, -12.2f * s, 3 * s, 24.4f * s, 1 * s, ObservatoryPalette.alpha(0xFF000000, 0.35f));
-            r.sdf.roundedRect(155 * s, -12.8f * s, 5 * s, 25.6f * s, 1.6f * s, chrome);
-            r.sdf.roundedRect(155 * s, -12.8f * s, 5 * s, 6 * s, 1.6f * s, ObservatoryPalette.alpha(WHITE, 0.55f));
-
-            // Objective lens, seen at an angle.
-            pose.pushMatrix();
-            try {
-                pose.translate(lensLocal, 0);
-                pose.scale(0.38f, 1);
-                lens(r, s, time);
-            } finally {
-                pose.popMatrix();
-            }
-        } finally {
-            pose.popMatrix();
-        }
-
-        // Lens flare in screen space so its rays stay straight.
-        float sweep = glarePosition(time);
-        float boost = (float) Math.exp(-sweep * sweep * 12);
-        float pulse = 0.55f + 0.25f * (float) Math.sin(time * 1.7f) + 0.45f * boost;
-        int flare = ObservatoryPalette.mix(PALETTE.nebulaB, WHITE, 0.5f);
-        blob(r, lensX, lensY, 30 * s, 30 * s, ObservatoryPalette.alpha(PALETTE.nebulaB, 0.24f * pulse));
-        r.sdf.roundLine(lensX - 34 * s * pulse, lensY, lensX + 34 * s * pulse, lensY, 0.7f * s,
-                ObservatoryPalette.alpha(flare, 0.42f * pulse));
-        r.sdf.roundLine(lensX, lensY - 15 * s * pulse, lensX, lensY + 15 * s * pulse, 0.6f * s,
-                ObservatoryPalette.alpha(flare, 0.34f * pulse));
-        // Diagonal rays.
-        float diag = 9 * s * pulse;
-        r.sdf.roundLine(lensX - diag, lensY - diag, lensX + diag, lensY + diag, 0.4f * s, ObservatoryPalette.alpha(flare, 0.18f * pulse));
-        r.sdf.roundLine(lensX - diag, lensY + diag, lensX + diag, lensY - diag, 0.4f * s, ObservatoryPalette.alpha(flare, 0.18f * pulse));
-        // Ghost reflections along the flare axis.
-        for (int i = 1; i <= 3; i++) {
-            float gx = lensX - dirX * i * 22 * s * (0.6f + boost), gy = lensY - dirY * i * 22 * s * (0.6f + boost);
-            r.sdf.circle(gx, gy, (3.2f - i * 0.7f) * s, ObservatoryPalette.alpha(i == 2 ? PALETTE.nebulaA : PALETTE.nebulaB, 0.10f * pulse));
-        }
-        r.sdf.circle(lensX - 3 * s, lensY - 4 * s, 1.5f * s, ObservatoryPalette.alpha(WHITE, 0.8f * pulse));
-    }
-
-
-    /**
-     * A metal tube along +x with smooth cylindrical shading: an anti-aliased SDF
-     * silhouette, filled with many thin strips lit from above, a sharp specular
-     * streak, and the nebula's glow reflected on the underside.
-     */
-    private static void metalTube(Renderer2D r, float x, float length, float half, int base, int light, float centerY) {
-        float y = centerY - half;
-        float corner = Math.min(2.5f, half * 0.3f);
-        r.sdf.roundedRect(x, y, length, half * 2, corner, ObservatoryPalette.shade(base, 0.8f));
-        int strips = 18;
-        float inset = Math.min(0.6f, length * 0.02f);
-        QuadBatch batch = new QuadBatch(strips);
-        int reflect = ObservatoryPalette.mix(PALETTE.accent, PALETTE.nebulaA, 0.3f);
-        int[] colors = new int[strips + 1];
-        for (int i = 0; i <= strips; i++) {
-            float v = -1 + 2f * i / strips;               // -1 top .. 1 bottom
-            float nz = (float) Math.sqrt(Math.max(0, 1 - v * v));
-            float lit = Math.clamp(0.18f + 0.62f * nz * (0.65f - 0.45f * v), 0, 1);
-            int color = ObservatoryPalette.mix(ObservatoryPalette.shade(base, 0.55f), light, lit);
-            float spec = (float) Math.exp(-Math.pow((v + 0.52f) / 0.09f, 2));
-            color = ObservatoryPalette.mix(color, WHITE, spec * 0.55f);
-            float under = FrameClock.smoothStep(Math.clamp((v - 0.55f) / 0.4f, 0, 1)) * nz;
-            color = ObservatoryPalette.mix(color, reflect, under * 0.45f);
-            float edge = 1 - nz;
-            colors[i] = ObservatoryPalette.alpha(color, 1 - edge * edge * 0.6f);
-        }
-        for (int i = 0; i < strips; i++) {
-            float y0 = y + half * 2 * i / strips, y1 = y + half * 2 * (i + 1) / strips;
-            batch.add(x + inset, y0, colors[i], x + inset, y1, colors[i + 1],
-                    x + length - inset, y1, colors[i + 1], x + length - inset, y0, colors[i]);
-        }
-        batch.flush(r);
-    }
-
-    /** Position of the glare sweep across the lens: -1..1 while visible, outside otherwise. */
-    private static float glarePosition(float time) {
-        float cycle = time * 0.34f % 1.7f;
-        return cycle * 2 - 1.2f;
-    }
-
-    private static void lens(Renderer2D r, float s, float time) {
-        float cell = 12 * s, glass = 10 * s;
-        r.sdf.circle(0, 0, cell, ObservatoryPalette.mix(0xFF4A4F6E, PALETTE.accent, 0.12f));
-        r.sdf.circle(0, 0, cell - 1.2f * s, 0xFF06070F);
-        r.sdf.circle(0, 0, glass, ObservatoryPalette.mix(PALETTE.skyTop, PALETTE.nebulaC, 0.45f));
-        r.sdf.circle(-1.2f * s, -1.4f * s, glass * 0.78f, ObservatoryPalette.alpha(ObservatoryPalette.mix(PALETTE.nebulaC, PALETTE.nebulaB, 0.4f), 0.6f));
-        r.sdf.circle(-2.6f * s, -3 * s, glass * 0.42f, ObservatoryPalette.alpha(PALETTE.nebulaB, 0.42f));
-        r.sdf.circle(2.4f * s, 3.2f * s, glass * 0.30f, ObservatoryPalette.alpha(PALETTE.nebulaA, 0.35f));
-        r.sdf.circle(-3.2f * s, -4.2f * s, 2.1f * s, ObservatoryPalette.alpha(WHITE, 0.6f));
-        r.sdf.border(-glass, -glass, glass * 2, glass * 2, glass, 0.55f * s, ObservatoryPalette.alpha(WHITE, 0.28f));
-        // Multi-coating reflections: faint green / violet rings that drift.
-        float drift = (float) Math.sin(time * 0.4f) * 0.8f * s;
-        r.sdf.border(-glass * 0.72f + drift, -glass * 0.72f, glass * 1.44f, glass * 1.44f, glass * 0.72f, 0.5f * s,
-                ObservatoryPalette.alpha(0xFF6EE7B7, 0.30f));
-        r.sdf.border(-glass * 0.48f - drift, -glass * 0.48f, glass * 0.96f, glass * 0.96f, glass * 0.48f, 0.45f * s,
-                ObservatoryPalette.alpha(PALETTE.nebulaA, 0.40f));
-
-        float sweep = glarePosition(time);
-        if (Math.abs(sweep) < 0.98f) {
-            float x = sweep * glass;
-            float chord = (float) Math.sqrt(Math.max(0, glass * glass - x * x)) * 0.82f;
-            float strength = (1 - Math.abs(sweep)) * 0.7f;
-            r.sdf.roundLine(x - chord * 0.25f, -chord, x + chord * 0.25f, chord, 2.6f * s,
-                    ObservatoryPalette.alpha(WHITE, 0.22f * strength));
-            r.sdf.roundLine(x - chord * 0.25f, -chord * 0.9f, x + chord * 0.25f, chord * 0.9f, 1.0f * s,
-                    ObservatoryPalette.alpha(WHITE, 0.55f * strength));
-        }
-    }
-
-    private static float[] lerp(float x0, float y0, float x1, float y1, float t) {
-        return new float[]{x0 + (x1 - x0) * t, y0 + (y1 - y0) * t};
-    }
-
-    // ------------------------------------------------------------------ podium + player
-
-    private static void drawPodium(Renderer2D r, CinematicMenuModule module, float width, float height, float su,
-                                   float time, int mouseX, int mouseY, float delta, float groundY) {
-        float cx = width * 0.835f - parallaxX * width * 0.008f;
-        float baseY = groundY;
-        float rx = 46 * su, k = 0.27f;
-        float lowerH = 8 * su, upperH = 15 * su;
-        float lowerRx = rx * 1.18f;
-        float upperBottom = baseY - lowerH;
-        float top = upperBottom - upperH;
-        float pulse = 0.75f + 0.25f * (float) Math.sin(time * 1.6f);
-        int body = ObservatoryPalette.mix(0xFF0E0D1C, PALETTE.nebulaC, 0.16f);
-        int bodyEdge = ObservatoryPalette.shade(body, 0.55f);
-        int glow = PALETTE.accent;
-
-        // Light column behind the player.
-        float beamTop = top - 210 * su;
-        quad(r, cx - rx * 0.35f, beamTop, glow & 0xFFFFFF, cx - rx * 0.95f, top, ObservatoryPalette.alpha(glow, 0.15f),
-                cx + rx * 0.95f, top, ObservatoryPalette.alpha(glow, 0.15f), cx + rx * 0.35f, beamTop, glow & 0xFFFFFF);
-        blob(r, cx, top - 6 * su, rx * 3.2f, rx * 1.1f, ObservatoryPalette.alpha(glow, 0.22f * pulse));
-        r.sdf.shadow(cx - lowerRx, baseY - 2 * su, lowerRx * 2, 5 * su, 2 * su, 6 * su, 0xAA000000);
-
-        // Lower tier.
-        ellipse(r, cx, baseY, lowerRx, k, bodyEdge);
-        sideGradient(r, cx, lowerRx, upperBottom, lowerH, body, bodyEdge);
-        ellipse(r, cx, upperBottom, lowerRx, k, ObservatoryPalette.mix(body, glow, 0.08f));
-        ellipseBorder(r, cx, upperBottom, lowerRx, k, 0.8f, ObservatoryPalette.alpha(glow, 0.55f));
-
-        // Upper tier.
-        sideGradient(r, cx, rx, top, upperH, body, bodyEdge);
-        r.fill(cx - rx, top + upperH * 0.55f, rx * 2, Math.max(r.pixelSize(), 0.9f * su),
-                ObservatoryPalette.alpha(glow, 0.85f * pulse), false);
-        blob(r, cx, top + upperH * 0.58f, rx * 2.2f, 6 * su, ObservatoryPalette.alpha(glow, 0.30f * pulse));
-        ellipse(r, cx, top, rx, k, ObservatoryPalette.mix(body, glow, 0.14f));
-        ellipse(r, cx, top, rx * 0.78f, k, ObservatoryPalette.mix(body, glow, 0.22f));
-        ellipseBorder(r, cx, top, rx * 0.93f, k, 1.2f, ObservatoryPalette.alpha(glow, 0.95f * pulse));
-        ellipseBorder(r, cx, top, rx * 0.6f, k, 0.7f, ObservatoryPalette.alpha(glow, 0.40f));
-        ellipseBorder(r, cx, top, rx, k, 0.8f, ObservatoryPalette.alpha(WHITE, 0.25f));
-        if (!module.lowMotion()) {
-            // Energy ripples spreading out from the pad.
-            for (int wave = 0; wave < 3; wave++) {
-                float phase = (time * 0.28f + wave / 3f) % 1f;
-                float fade = (1 - phase) * (1 - phase) * FrameClock.smoothStep(Math.clamp(phase / 0.12f, 0, 1));
-                ellipseBorder(r, cx, top, rx * (0.7f + phase * 0.95f), k, 0.5f + 0.9f * (1 - phase),
-                        ObservatoryPalette.alpha(ObservatoryPalette.mix(glow, WHITE, 0.2f), 0.5f * fade));
-            }
-        }
-
-        // Holographic orbit ring: the back half is drawn before the player.
-        float orbitR = rx * 1.12f, orbitY = top - 10 * su;
-        orbit(r, cx, orbitY, orbitR, k, true, time);
-
-        // Player.
-        float scale = 4.6f * su;
-        float headY = top - 28 * scale;
+        float cx = width * 0.86f - parallaxX * width * 0.05f, feet = height * 0.915f, scale = 5 * su;
         float lookTargetX = Math.clamp((mouseX - cx) / (width * 0.45f), -1, 1);
-        float lookTargetY = Math.clamp((mouseY - headY) / (height * 0.5f), -1, 1);
+        float lookTargetY = Math.clamp((mouseY - (feet - 28 * scale)) / (height * 0.5f), -1, 1);
         float follow = 1 - (float) Math.exp(-delta * 4);
         lookX += (lookTargetX - lookX) * follow;
         lookY += (lookTargetY - lookY) * follow;
-        float spin = 0;
-        float spinT = (elapsed - spinStart) / 2.2f;
+        float spin = 0, spinT = (elapsed - spinStart) / 2.2f;
         if (spinT >= 0 && spinT < 1) spin = 360 * FrameClock.smoothStep(spinT);
-        r.sdf.shadow(cx - 10 * scale * 0.5f, top - 1.2f * su, 10 * scale, 2.4f * su, 1.2f * su, 3 * su, 0x99000000);
-        if (module.skinPreview()) {
-            Identifier cape = null;
-            try {
-                CapeModule capeModule = SaturnClient.MODULES.get(CapeModule.class);
-                if (capeModule.isEnabled()) cape = capeModule.previewTexture();
-            } catch (RuntimeException ignored) {
-                cape = null;
-            }
-            float bodyYaw = -22 + (module.lowMotion() ? 0 : (float) Math.sin(time * 0.32f) * 8) + spin + lookX * 6;
-            var playerPose = new ObservatoryPlayerModel.Pose(bodyYaw, Math.clamp(lookX * 24, -22, 22),
-                    Math.clamp(lookY * 14, -5, 12),
-                    module.lowMotion() ? 0 : elapsed, module.lowMotion() ? 0 : 1);
-            ObservatoryPlayerModel.render(r, cx, top + 0.4f * su, scale, playerPose, cape, glow);
-            modelLeft = cx - 9 * scale;
-            modelRight = cx + 9 * scale;
-            modelTop = top - 33 * scale;
-            modelBottom = top;
-        } else {
-            modelLeft = modelRight = modelTop = modelBottom = -1;
+
+        // Sunlight comes from the left, so the shadow falls to the right.
+        r.sdf.shadow(cx - 4 * scale, feet - 0.8f * scale, 18 * scale, 1.6f * scale, 0.8f * scale, 1.3f * scale, 0xA6000004);
+        r.sdf.shadow(cx - 5 * scale, feet - 0.6f * scale, 10 * scale, 1.2f * scale, 0.6f * scale, 0.7f * scale, 0xB3000004);
+        Identifier cape = null;
+        try {
+            CapeModule capeModule = SaturnClient.MODULES.get(CapeModule.class);
+            if (capeModule.isEnabled()) cape = capeModule.previewTexture();
+        } catch (RuntimeException ignored) {
+            // No cape to show.
         }
-
-        orbit(r, cx, orbitY, orbitR, k, false, time);
-
-        // Rising motes.
-        for (int i = 0; i < 16; i++) {
-            float speed = 0.10f + hash(i + 900) * 0.12f;
-            float progress = (time * speed + hash(i + 910)) % 1f;
-            float px = cx + (hash(i + 920) - 0.5f) * rx * 1.7f + (float) Math.sin(time * 0.8f + i) * 3 * su;
-            float py = top - progress * 150 * su;
-            float alpha = (float) Math.sin(Math.PI * progress) * 0.75f;
-            r.sdf.circle(px, py, (0.55f + hash(i + 930) * 0.7f) * Math.max(0.8f, su),
-                    ObservatoryPalette.alpha(ObservatoryPalette.mix(glow, WHITE, 0.4f), alpha));
-        }
-
-        if (module.skinPreview()) nameTag(r, cx, top - 32.5f * scale - 6 * su, su);
-    }
-
-    private static void nameTag(Renderer2D r, float cx, float bottom, float su) {
-        String name = Minecraft.getInstance().getUser().getName();
-        float size = 8.5f * Math.max(0.85f, su);
-        float textW = r.text.measure(name, size).width();
-        float h = size + 8;
-        float w = textW + 22;
-        float x = cx - w / 2, y = bottom - h;
-        r.sdf.shadow(x, y, w, h, h / 2, 6, 0x66000000);
-        r.blur.liquidGlass(r, x, y, w, h, h / 2, GLASS | 0xFF000000, 0, 0.45f, 0.5f);
-        r.sdf.border(x, y, w, h, h / 2, 0.75f, ObservatoryPalette.alpha(PALETTE.accent, 0.45f));
-        r.sdf.circle(x + 8, y + h / 2, 2.2f, 0xFF4ADE80);
-        r.sdf.shadow(x + 7, y + h / 2 - 1, 2, 2, 1, 2.2f, 0x884ADE80);
-        r.text.draw(name, x + 14, r.text.topInBox(y, h, size), size, TEXT);
+        boolean still = module.lowMotion();
+        float bodyYaw = -22 + (still ? 0 : (float) Math.sin(time * 0.32f) * 8) + spin + lookX * 6;
+        var pose = new ObservatoryPlayerModel.Pose(bodyYaw, Math.clamp(lookX * 24, -22, 22),
+                Math.clamp(lookY * 14, -5, 12), still ? 0 : elapsed, still ? 0 : 1);
+        ObservatoryPlayerModel.render(r, cx, feet, scale, pose, cape, PALETTE.accent);
+        modelLeft = cx - 9 * scale;
+        modelRight = cx + 9 * scale;
+        modelTop = feet - 33 * scale;
+        modelBottom = feet;
     }
 
     private static void ellipse(Renderer2D r, float cx, float cy, float radius, float k, int color) {
@@ -1364,112 +1003,33 @@ public final class ObservatoryMenuRenderer {
         }
     }
 
-    private static void ellipseBorder(Renderer2D r, float cx, float cy, float radius, float k, float thickness, int color) {
-        float feather = r.pixelSize();
-        int segments = 96;
-        QuadBatch batch = new QuadBatch(segments * 3);
-        for (int i = 0; i < segments; i++) {
-            float t0 = (float) (Math.PI * 2 * i / segments), t1 = (float) (Math.PI * 2 * (i + 1) / segments);
-            ellipseStrip(batch, cx, cy, radius, k, t0, t1, thickness, feather, color, color);
-        }
-        batch.flush(r);
-    }
-
-    /** One segment of an anti-aliased elliptical line. */
-    private static void ellipseStrip(QuadBatch batch, float cx, float cy, float radius, float k, float t0, float t1,
-                                     float thickness, float feather, int c0, int c1) {
-        float[] p0 = ellipse(radius, k, t0), p1 = ellipse(radius, k, t1);
-        float[] n0 = ellipseNormal(k, t0), n1 = ellipseNormal(k, t1);
-        float half = thickness / 2;
-        float ax = cx + p0[0], ay = cy + p0[1], bx = cx + p1[0], by = cy + p1[1];
-        int clear0 = c0 & 0xFFFFFF, clear1 = c1 & 0xFFFFFF;
-        batch.add(ax - n0[0] * half, ay - n0[1] * half, c0, bx - n1[0] * half, by - n1[1] * half, c1,
-                bx + n1[0] * half, by + n1[1] * half, c1, ax + n0[0] * half, ay + n0[1] * half, c0);
-        batch.add(ax - n0[0] * (half + feather), ay - n0[1] * (half + feather), clear0,
-                bx - n1[0] * (half + feather), by - n1[1] * (half + feather), clear1,
-                bx - n1[0] * half, by - n1[1] * half, c1, ax - n0[0] * half, ay - n0[1] * half, c0);
-        batch.add(ax + n0[0] * half, ay + n0[1] * half, c0, bx + n1[0] * half, by + n1[1] * half, c1,
-                bx + n1[0] * (half + feather), by + n1[1] * (half + feather), clear1,
-                ax + n0[0] * (half + feather), ay + n0[1] * (half + feather), clear0);
-    }
-
-    private static void orbit(Renderer2D r, float cx, float cy, float radius, float k, boolean back, float time) {
-        int segments = 64;
-        float feather = r.pixelSize();
-        QuadBatch batch = new QuadBatch(segments * 3);
-        for (int i = 0; i < segments; i++) {
-            float t0 = (back ? (float) Math.PI : 0) + (float) Math.PI * i / segments;
-            float t1 = (back ? (float) Math.PI : 0) + (float) Math.PI * (i + 1) / segments;
-            float dash0 = 0.5f + 0.5f * (float) Math.sin(t0 * 10 - time * 1.6f);
-            float dash1 = 0.5f + 0.5f * (float) Math.sin(t1 * 10 - time * 1.6f);
-            float depth = back ? 0.45f : 1f;
-            int c0 = ObservatoryPalette.alpha(PALETTE.accent, (0.18f + 0.55f * dash0 * dash0) * depth);
-            int c1 = ObservatoryPalette.alpha(PALETTE.accent, (0.18f + 0.55f * dash1 * dash1) * depth);
-            ellipseStrip(batch, cx, cy, radius, k, t0, t1, 0.8f, feather, c0, c1);
-        }
-        batch.flush(r);
-    }
-
-    private static void sideGradient(Renderer2D r, float cx, float radius, float y, float h, int mid, int edge) {
-        float half = radius;
-        r.gradient(cx - half, y, half, h, edge, edge, mid, mid, false);
-        r.gradient(cx, y, half, h, mid, mid, edge, edge, false);
-    }
-
     // ------------------------------------------------------------------ UI
+
+    private static final float HEADER_H = 68;
 
     private static void drawHeader(Renderer2D r, CinematicMenuModule module, float width, float height, float ui, float intro) {
         if (STACK.isEmpty()) return;
-        float top = STACK.getFirst().y - 70 * ui + (1 - intro) * 8 * ui;
-        float titleSize = 25 * ui;
+        float titleY = STACK.getFirst().y - HEADER_H * ui + (1 - intro) * 8 * ui;
+        float titleSize = 30 * ui, markSize = 32 * ui, gap = 9 * ui;
         String title = "SATURN CLIENT";
         TextRenderer heading = r.text.withFont(TextRenderer.Font.HITMARKER);
         float titleW = heading.measure(title, titleSize).width();
-        float markSize = 26 * ui;
-        float gap = 9 * ui;
-        float total = markSize + gap + titleW;
-        float x = (width - total) / 2;
-        float titleY = top + 8 * ui;
+        float x = STACK.getFirst().x, textX = x + markSize + gap;
+        headerRight = textX + titleW;
+        headerTop = titleY;
 
-        r.sdf.shadow(x, titleY, total, titleSize, titleSize / 2, 16 * ui, ObservatoryPalette.alpha(PALETTE.accent, 0.20f));
-        float breathe = 0.5f + 0.5f * (float) Math.sin(elapsed * 1.3f);
-        r.sdf.shadow(x + markSize * 0.15f, titleY + (titleSize - markSize) / 2 + markSize * 0.15f,
-                markSize * 0.7f, markSize * 0.7f, markSize * 0.35f, (6 + 5 * breathe) * ui,
-                ObservatoryPalette.alpha(PALETTE.accent, 0.25f + 0.25f * breathe));
-        r.textures.image(MARK, x, titleY + (titleSize - markSize) / 2 - 1 * ui, markSize, markSize, WHITE);
-        float markCx = x + markSize / 2, markCy = titleY + (titleSize - markSize) / 2 - 1 * ui + markSize / 2;
-        r.sdf.border(markCx - markSize * 0.68f, markCy - markSize * 0.68f, markSize * 1.36f, markSize * 1.36f,
-                markSize * 0.68f, 0.6f * ui, ObservatoryPalette.alpha(PALETTE.accent, 0.22f + 0.14f * breathe));
-        float textX = x + markSize + gap;
-        int from = TEXT;
-        int to = ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.25f);
+        r.textures.image(MARK, x, titleY + (titleSize - markSize) / 2 - ui, markSize, markSize, WHITE);
+        int to = ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.45f);
         // A slow light sweep glides across the wordmark every few seconds.
-        float cycle = (elapsed % 6.5f) / 6.5f;
-        float sweepX = textX - titleW * 0.3f + cycle * titleW * 2.2f;
-        float sweepW = titleW * 0.09f;
+        float sweepX = textX - titleW * 0.3f + elapsed % 7 / 7 * titleW * 2.6f, sweepW = titleW * 0.09f;
         heading.drawColored(title, textX, heading.topInBox(titleY, titleSize, titleSize), titleSize, (px, py) -> {
-            int base = ObservatoryPalette.mix(from, to, Math.clamp((px - textX) / Math.max(1, titleW), 0, 1) * 0.85f);
+            int base = ObservatoryPalette.mix(TEXT, to, Math.clamp((px - textX) / Math.max(1, titleW), 0, 1));
             float d = (px - sweepX - (py - titleY) * 0.35f) / sweepW;
             return ObservatoryPalette.mix(base, WHITE, (float) Math.exp(-d * d) * 0.85f);
         });
-
-        String subtitle = "OBSERVATORY  \u00b7  " + module.skyTheme().toUpperCase(Locale.ROOT);
-        float subSize = 7.2f * ui;
-        float subW = semibold(r).measure(subtitle, subSize).width();
-        float subY = titleY + titleSize + 7 * ui;
-        float pillW = subW + 16 * ui, pillH = subSize + 6 * ui;
-        float pillX = width / 2 - pillW / 2, pillY = subY - 3 * ui;
-        r.sdf.roundedRect(pillX, pillY, pillW, pillH, pillH / 2, ObservatoryPalette.alpha(GLASS, 0.45f));
-        r.sdf.border(pillX, pillY, pillW, pillH, pillH / 2, 0.6f, ObservatoryPalette.alpha(PALETTE.accent, 0.30f));
-        semibold(r).centered(subtitle, width / 2, r.text.topInBox(pillY, pillH, subSize), subSize,
-                ObservatoryPalette.mix(MUTED, WHITE, 0.35f));
-        float lineW = 28 * ui;
-        float lineY = pillY + pillH * 0.5f;
-        int accent = PALETTE.accent;
-        r.gradient(pillX - 8 * ui - lineW, lineY, lineW, Math.max(r.pixelSize(), 0.6f),
-                accent & 0xFFFFFF, accent & 0xFFFFFF, ObservatoryPalette.alpha(accent, 0.75f), ObservatoryPalette.alpha(accent, 0.75f), false);
-        r.gradient(pillX + pillW + 8 * ui, lineY, lineW, Math.max(r.pixelSize(), 0.6f),
-                ObservatoryPalette.alpha(accent, 0.75f), ObservatoryPalette.alpha(accent, 0.75f), accent & 0xFFFFFF, accent & 0xFFFFFF, false);
+        String line = greeting() + ", " + Minecraft.getInstance().getUser().getName();
+        float size = 9.5f * ui;
+        r.text.draw(line, x + 2 * ui, titleY + titleSize + 9 * ui, size, 0xFFC9CCE6);
     }
 
     private static float splitWidth(Slot slot) {
@@ -1482,9 +1042,16 @@ public final class ObservatoryMenuRenderer {
 
     private static void drawStack(Renderer2D r, CinematicMenuModule module, float ui, int mouseX, int mouseY,
                                   float delta, float intro) {
+        boolean known = false;
+        for (Slot slot : STACK) {
+            boolean hovered = slot.active() && slot.inside(mouseX, mouseY) && !overDropdown(mouseX, mouseY);
+            if (hovered || slot.widget != null && slot.widget.isFocused()) lit = slot.label;
+            known |= lit.equals(slot.label);
+        }
+        if (!known && !STACK.isEmpty()) lit = STACK.getFirst().label;
         for (int i = 0; i < STACK.size(); i++) {
             Slot slot = STACK.get(i);
-            // Each button glides in from the left, one after another.
+            // The buttons rise into place, one after another.
             float enter = stagger(0.22f + i * 0.08f, 0.65f);
             if (enter <= 0.002f) continue;
             try (var fade = r.pushOpacity(Math.min(1, enter * 1.4f))) {
@@ -1497,60 +1064,39 @@ public final class ObservatoryMenuRenderer {
                                         int mouseX, int mouseY, float delta, float enter) {
         {
             boolean enabled = slot.active();
-            boolean hovered = enabled && slot.inside(mouseX, mouseY) && !overDropdown(mouseX, mouseY);
-            boolean focused = slot.widget != null && slot.widget.isFocused();
             SpringAnimation spring = slot.widget != null
                     ? WIDGET_HOVERS.computeIfAbsent(slot.widget, ignored -> new SpringAnimation())
                     : HOVERS.computeIfAbsent(slot.kind, ignored -> new SpringAnimation());
-            float hover = Math.clamp(spring.update(hovered || focused ? 1 : 0, 16, 1, delta), 0, 1);
-            float x = slot.x - (1 - easeOutBack(enter)) * 22 * ui, y = slot.y, w = slot.w, h = slot.h;
-            float radius = 9 * ui;
-            boolean primary = !STACK.isEmpty() && STACK.getFirst() == slot;
-            glassButton(r, module, x, y, w, h, radius, hover, ui, primary);
-            if (hover > 0.01f) {
-                // A soft light that follows the cursor across the glass.
-                float spot = Math.clamp(mouseX, x + h * 0.6f, x + w - h * 0.6f);
-                r.sdf.shadow(spot - h * 0.35f, y + h * 0.2f, h * 0.7f, h * 0.6f, h * 0.3f, h * 0.45f,
-                        ObservatoryPalette.alpha(ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.3f), 0.14f * hover));
-            }
-
-            // Icon sits in its own tinted tile, like a launcher shortcut.
-            float tile = h - 12 * ui;
-            float tileX = x + 6 * ui, tileY = y + (h - tile) / 2;
-            int tileTint = primary ? ObservatoryPalette.mix(PALETTE.accent, PALETTE.nebulaA, 0.35f) : PALETTE.accent;
-            r.sdf.gradientRoundedRect(tileX, tileY, tile, tile, 6 * ui,
-                    ObservatoryPalette.alpha(tileTint, 0.26f + 0.18f * hover), ObservatoryPalette.alpha(tileTint, 0.10f + 0.10f * hover),
-                    ObservatoryPalette.alpha(tileTint, 0.10f + 0.10f * hover), ObservatoryPalette.alpha(tileTint, 0.26f + 0.18f * hover));
-            r.sdf.border(tileX, tileY, tile, tile, 6 * ui, 0.6f, ObservatoryPalette.alpha(tileTint, 0.30f + 0.35f * hover));
+            float hover = Math.clamp(spring.update(lit.equals(slot.label) ? 1 : 0, 16, 1, delta), 0, 1);
+            float x = slot.x - (1 - enter) * 18 * ui, y = slot.y, w = slot.w, h = slot.h;
+            drawStreak(r, module, x, y, w, h, hover, ui);
             Kind iconKind = slot.kind == Kind.STACK && slot.label.toLowerCase(java.util.Locale.ROOT).contains("friend")
                     ? Kind.MULTIPLAYER : slot.kind;
-            int iconColor = enabled ? ObservatoryPalette.mix(0xFFE4E6FA, WHITE, hover) : 0x66C9CCE6;
-            icon(r, iconKind, tileX + tile / 2, tileY + tile / 2, 8.5f * ui, iconColor);
+            float push = 5 * ui * hover;
+            int iconColor = !enabled ? 0x66C9CCE6 : ObservatoryPalette.mix(ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.30f), WHITE, hover);
+            icon(r, iconKind, x + 16 * ui + push, y + h / 2, 11.5f * ui, iconColor);
 
             float labelSize = LABEL_SIZE * ui;
-            int labelColor = enabled ? WHITE : 0x73F3F1FF;
-            TextRenderer label = semibold(r);
-            float labelX = x + LABEL_OFFSET * ui + hover * 2 * ui;
-            float labelY = label.topInBox(y, h, labelSize);
-            label.draw(slot.label, labelX, labelY + 0.6f * ui, labelSize, 0x40000000);
-            label.draw(slot.label, labelX, labelY, labelSize, labelColor);
+            TextRenderer label = r.text.withFont(TextRenderer.Font.HITMARKER);
+            String title = slot.label.toUpperCase(java.util.Locale.ROOT);
+            float labelX = x + LABEL_OFFSET * ui + push, labelY = label.topInBox(y, h, labelSize);
+            label.draw(title, labelX, labelY + 1.1f * ui, labelSize, 0x73000000);
+            label.draw(title, labelX, labelY, labelSize, enabled ? ObservatoryPalette.mix(0xFFD8DAEC, WHITE, hover) : 0x73F3F1FF);
 
             String description = description(slot.kind);
-            if (slot.kind != Kind.LAST_PLAYED && description != null && hover < 0.99f) {
-                float size = 7 * ui;
+            if (description != null && hover > 0.01f) {
+                float size = DETAIL_SIZE * ui;
                 float descW = r.text.measure(description, size).width();
-                float room = x + w - 12 * ui - (labelX + label.measure(slot.label, labelSize).width() + 10 * ui);
+                float room = x + w - 14 * ui - (labelX + label.measure(title, labelSize).width() + 10 * ui);
                 if (descW <= room) {
-                    r.text.draw(description, x + w - 12 * ui - descW - hover * 6 * ui, r.text.topInBox(y, h, size), size,
-                            ObservatoryPalette.alpha(0xFFE2E4F8, 0.78f * (1 - hover)));
+                    r.text.draw(description, x + w - 14 * ui - descW, r.text.topInBox(y, h, size), size, ObservatoryPalette.alpha(WHITE, 0.85f * hover));
                 }
             }
 
             if (slot.kind == Kind.LAST_PLAYED) {
-                drawLastPlayedExtras(r, slot, x, y, w, h, ui, mouseX, mouseY, delta);
-            } else if (hover > 0.01f) {
-                float cx = x + w - 14 * ui + (1 - hover) * -4 * ui;
-                chevron(r, cx, y + h / 2, 3.2f * ui, ObservatoryPalette.alpha(PALETTE.accent, hover), false);
+                try (var shown = r.pushOpacity(Math.max(hover, Math.clamp(DROPDOWN.value(), 0, 1)))) {
+                    drawLastPlayedExtras(r, slot, x, y, w, h, ui, mouseX, mouseY, delta);
+                }
             }
         }
     }
@@ -1560,8 +1106,9 @@ public final class ObservatoryMenuRenderer {
         float split = splitWidth(slot);
         boolean any = recent != null && !recent.isEmpty();
         String detail = any ? recent.getFirst().name() : "No servers yet";
-        float detailSize = 7.5f * ui;
-        float labelEnd = x + LABEL_OFFSET * ui + semibold(r).measure(slot.label, LABEL_SIZE * ui).width() + 10 * ui;
+        float detailSize = DETAIL_SIZE * ui;
+        float labelEnd = x + LABEL_OFFSET * ui + 5 * ui
+                + r.text.withFont(TextRenderer.Font.HITMARKER).measure(slot.label.toUpperCase(java.util.Locale.ROOT), LABEL_SIZE * ui).width() + 10 * ui;
         float detailRight = x + w - split - 8 * ui;
         float room = Math.max(0, detailRight - labelEnd);
         if (!any && r.text.measure(detail, detailSize).width() > room) detail = "None yet";
@@ -1592,7 +1139,7 @@ public final class ObservatoryMenuRenderer {
             dropH = 0;
             return;
         }
-        rowH = 23 * ui;
+        rowH = 27 * ui;
         float pad = 4 * ui;
         dropPad = pad;
         dropW = last.w;
@@ -1603,8 +1150,8 @@ public final class ObservatoryMenuRenderer {
         try (var fade = r.pushOpacity(open)) {
             float radius = 7 * ui;
             r.sdf.shadow(dropX, y, dropW, dropH, radius, 12 * ui, 0x99000000);
-            r.blur.liquidGlass(r, dropX, y, dropW, dropH, radius, GLASS | 0xFF000000, 0, 0.62f, 0.4f);
-            r.sdf.border(dropX, y, dropW, dropH, radius, 0.75f, ObservatoryPalette.alpha(PALETTE.accent, 0.40f));
+            r.blur.liquidGlass(r, dropX, y, dropW, dropH, radius, GLASS | 0xFF000000, 0, 0.86f, 0);
+            r.sdf.border(dropX, y, dropW, dropH, radius, 0.8f * ui, 0x47FFFFFF);
             for (int i = 0; i < recent.size(); i++) {
                 RecentServers.Entry entry = recent.get(i);
                 float rowY = y + pad + i * rowH;
@@ -1615,7 +1162,7 @@ public final class ObservatoryMenuRenderer {
                     r.sdf.roundedRect(dropX + pad, rowY, dropW - pad * 2, rowH, 5 * ui,
                             ObservatoryPalette.alpha(PALETTE.accent, 0.13f * hover));
                 }
-                float nameSize = 8.5f * ui, addressSize = 6.8f * ui;
+                float nameSize = 9.5f * ui, addressSize = 8 * ui;
                 float textX = dropX + 22 * ui;
                 r.sdf.circle(dropX + 13 * ui, rowY + rowH / 2, 2.2f * ui,
                         i == 0 ? 0xFF4ADE80 : ObservatoryPalette.alpha(PALETTE.accent, 0.8f));
@@ -1625,7 +1172,7 @@ public final class ObservatoryMenuRenderer {
                 r.text.draw(clip(r, RecentServers.displayAddress(entry.address()), addressSize, maxText), textX,
                         rowY + rowH * 0.5f + 1.6f * ui, addressSize, MUTED);
                 String join = "JOIN";
-                float joinSize = 7 * ui;
+                float joinSize = 8 * ui;
                 float joinW = r.text.measure(join, joinSize).width();
                 r.text.draw(join, dropX + dropW - pad - 8 * ui - joinW, r.text.topInBox(rowY, rowH, joinSize), joinSize,
                         ObservatoryPalette.alpha(PALETTE.accent, 0.35f + 0.65f * hover));
@@ -1633,8 +1180,11 @@ public final class ObservatoryMenuRenderer {
         }
     }
 
-    private static final float LABEL_SIZE = 9.5f;
-    private static final float LABEL_OFFSET = 31;
+    private static final float LABEL_SIZE = 14.5f;
+    private static final float DETAIL_SIZE = 8.5f;
+    private static final float LABEL_OFFSET = 34;
+    /** The entry that stays lit when the cursor is elsewhere. */
+    private static String lit = "";
 
     private static TextRenderer semibold(Renderer2D r) {
         return r.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
@@ -1645,47 +1195,28 @@ public final class ObservatoryMenuRenderer {
             case SINGLEPLAYER -> "Your worlds";
             case MULTIPLAYER -> "Servers & LAN";
             case REALMS -> "Cloud worlds";
+            case GAMBLE -> "Mines & Blackjack";
             default -> null;
         };
     }
 
-    /**
-     * Liquid glass: a clear slab that bends the scene through its bevelled rim,
-     * with a specular edge catching the light. The primary action is tinted with
-     * the theme accent; hovering thickens the glass and lights it up.
-     */
-    private static void glassButton(Renderer2D r, CinematicMenuModule module, float x, float y, float w, float h,
-                                    float radius, float hover, float ui, boolean primary) {
-        float glow = module.hoverGlow() / 100f;
-        r.sdf.shadow(x, y + 4 * ui, w, h, radius, 10 * ui, 0x66000000);
-        if (hover > 0.01f || primary) {
-            float strength = Math.max(hover, primary ? 0.45f : 0);
-            r.sdf.shadow(x, y, w, h, radius, (8 + module.hoverBloom() * 0.4f) * ui,
-                    ObservatoryPalette.alpha(PALETTE.accent, 0.38f * strength * glow));
-        }
-        int tintColor = primary ? ObservatoryPalette.mix(PALETTE.accent, PALETTE.nebulaA, 0.40f)
-                : ObservatoryPalette.mix(PALETTE.nebulaC, PALETTE.accent, 0.35f * hover);
-        float tintStrength = primary ? 0.26f + 0.08f * hover : 0.08f + 0.10f * hover;
-        r.blur.liquidGlass(r, x, y, w, h, radius, tintColor | 0xFF000000, hover, tintStrength, 0.55f);
-        float innerR = Math.max(1f, radius - 1.2f * ui);
-        r.sdf.roundedRect(x + 1.5f * ui, y + 1 * ui, w - 3 * ui, Math.min(h * 0.38f, 8 * ui), innerR,
-                ObservatoryPalette.alpha(WHITE, 0.08f + 0.05f * hover));
-        if (hover > 0.02f || primary) {
-            float bounce = primary ? Math.max(0.45f, hover) : hover;
-            r.sdf.roundedRect(x + 3 * ui, y + h - 3.6f * ui, w - 6 * ui, 2.4f * ui, 1.2f * ui,
-                    ObservatoryPalette.alpha(PALETTE.accent, 0.14f * bounce));
-        }
-        r.sdf.border(x + 0.85f, y + 0.85f, w - 1.7f, h - 1.7f, Math.max(1f, radius - 0.85f), 0.55f,
-                ObservatoryPalette.alpha(WHITE, 0.12f + 0.10f * hover));
-        int top = ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.45f), ObservatoryPalette.alpha(PALETTE.accent, 1f), hover * 0.7f);
-        int bottom = ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.10f), ObservatoryPalette.alpha(PALETTE.accent, 0.45f), hover);
-        r.sdf.gradientBorder(x, y, w, h, radius, 0.6f, top, bottom, bottom, ObservatoryPalette.alpha(WHITE, 0.25f));
-        if (primary || hover > 0.04f) {
-            float barStrength = primary ? Math.max(0.55f, hover) : hover;
-            float barH = h * (0.42f + 0.16f * barStrength);
-            r.sdf.roundedRect(x + 1.8f * ui, y + (h - barH) / 2, 1.8f * ui, barH, 0.9f * ui,
-                    ObservatoryPalette.alpha(PALETTE.accent, 0.85f * barStrength));
-        }
+    /** Light behind the chosen entry: a bright edge on the left that fades out toward the planet. */
+    private static void drawStreak(Renderer2D r, CinematicMenuModule module, float x, float y, float w, float h, float hover, float ui) {
+        if (hover <= 0.01f) return;
+        int accent = PALETTE.accent | 0xFF000000, deep = ObservatoryPalette.shade(accent, 0.62f), clear = deep & 0xFFFFFF;
+        float reach = w * (0.55f + 0.45f * hover), edge = 2.4f * ui, inset = 1.5f * ui;
+        float top = y + inset, tall = h - inset * 2;
+        r.sdf.shadow(x, top, edge, tall, edge / 2, (5 + module.hoverBloom() * 0.3f) * ui,
+                ObservatoryPalette.alpha(accent, 0.9f * hover * module.hoverGlow() / 100f));
+        r.gradient(x + edge, top, reach * 0.45f, tall, ObservatoryPalette.alpha(deep, 0.92f * hover), ObservatoryPalette.alpha(deep, 0.92f * hover),
+                ObservatoryPalette.alpha(deep, 0.66f * hover), ObservatoryPalette.alpha(deep, 0.66f * hover), false);
+        r.gradient(x + edge + reach * 0.45f, top, reach * 0.55f, tall, ObservatoryPalette.alpha(deep, 0.66f * hover),
+                ObservatoryPalette.alpha(deep, 0.66f * hover), clear, clear, false);
+        int hair = ObservatoryPalette.alpha(ObservatoryPalette.mix(accent, WHITE, 0.4f), 0.55f * hover), gone = hair & 0xFFFFFF;
+        float thin = Math.max(r.pixelSize(), 0.5f * ui);
+        r.gradient(x + edge, top, reach * 0.8f, thin, hair, hair, gone, gone, false);
+        r.gradient(x + edge, top + tall - thin, reach * 0.8f, thin, hair, hair, gone, gone, false);
+        r.sdf.roundedRect(x, top, edge, tall, edge / 2, ObservatoryPalette.alpha(ObservatoryPalette.mix(accent, WHITE, 0.55f), hover));
     }
 
     private static void drawDock(Renderer2D r, CinematicMenuModule module, float ui, int mouseX, int mouseY,
@@ -1693,27 +1224,20 @@ public final class ObservatoryMenuRenderer {
         if (DOCK.isEmpty()) return;
         float slide = (1 - intro) * 14 * ui;
         Slot first = DOCK.getFirst(), last = DOCK.getLast();
-        float pad = 6 * ui;
-        float x = first.x - pad, y = first.y - pad + slide;
-        float w = last.x + last.w + pad - x, h = first.h + pad * 2;
-        r.sdf.shadow(x, y, w, h, h / 2, 14 * ui, 0x80000000);
-        r.blur.liquidGlass(r, x, y, w, h, h / 2, PALETTE.skyTop | 0xFF000000, 0, 0.35f, 0.35f);
-        r.sdf.roundedRect(x + 6 * ui, y + 1.1f * ui, w - 12 * ui, Math.min(h * 0.35f, 7 * ui), h / 2,
-                ObservatoryPalette.alpha(WHITE, 0.07f));
-        r.sdf.border(x + 0.85f, y + 0.85f, w - 1.7f, h - 1.7f, h / 2 - 0.85f, 0.5f,
-                ObservatoryPalette.alpha(WHITE, 0.11f));
-        r.sdf.gradientBorder(x, y, w, h, h / 2, 0.6f, ObservatoryPalette.alpha(WHITE, 0.38f),
-                ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.22f));
+        float y = first.y + slide, h = first.h;
+        // One hairline ties the round buttons to the list above them.
+        int rule = ObservatoryPalette.alpha(WHITE, 0.20f), end = rule & 0xFFFFFF;
+        r.gradient(first.x, y - 7 * ui, last.x + last.w - first.x, Math.max(r.pixelSize(), 0.5f * ui), rule, rule, end, end, false);
 
         Slot tooltip = null;
         float tooltipHover = 0;
         for (Slot slot : DOCK) {
             if (slot.separatorBefore) {
-                float sx = slot.x - 10 * ui;
+                float sx = slot.x - dockGap / 2;
                 r.fill(sx, slot.y + slide + slot.h * 0.2f, Math.max(r.pixelSize(), 0.6f), slot.h * 0.6f,
                         ObservatoryPalette.alpha(WHITE, 0.14f), false);
             }
-            boolean hovered = slot.active() && slot.insideCircle(mouseX, mouseY - slide) && !overDropdown(mouseX, mouseY);
+            boolean hovered = slot.active() && slot.inside(mouseX, mouseY - slide) && !overDropdown(mouseX, mouseY);
             boolean focused = slot.widget != null && slot.widget.isFocused();
             SpringAnimation spring = slot.widget != null
                     ? WIDGET_HOVERS.computeIfAbsent(slot.widget, ignored -> new SpringAnimation())
@@ -1726,34 +1250,27 @@ public final class ObservatoryMenuRenderer {
             int index = DOCK.indexOf(slot);
             float pop = easeOutBack(stagger(0.55f + index * 0.045f, 0.5f));
             if (pop <= 0.002f) continue;
-            float bob = (float) Math.sin(elapsed * 1.6f + index * 0.7f) * 0.35f * ui * (1 - hover);
-            float cx = slot.x + slot.w / 2, cy = slot.y + slot.h / 2 + slide - hover * 1.5f * ui + bob;
-            float radius = slot.w / 2 * (1 + 0.06f * hover) * Math.max(0.01f, pop);
+            float cx = slot.x + slot.w / 2, cy = slot.y + slot.h / 2 + slide;
             int accent = slot.kind == Kind.QUIT ? DANGER : PALETTE.accent;
-            if (hover > 0.01f) {
-                r.sdf.shadow(cx - radius, cy - radius, radius * 2, radius * 2, radius, 6 * ui,
-                        ObservatoryPalette.alpha(accent, 0.45f * hover * module.hoverGlow() / 100f));
-            }
-            float d = radius * 2;
-            r.blur.liquidGlass(r, cx - radius, cy - radius, d, d, radius,
-                    ObservatoryPalette.mix(PALETTE.nebulaC, accent, 0.5f) | 0xFF000000, hover, 0.10f + 0.22f * hover, 0.7f);
-            int rimTop = ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.30f), ObservatoryPalette.alpha(accent, 1f), hover);
-            int rimBottom = ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.06f), ObservatoryPalette.alpha(accent, 0.45f), hover);
-            r.sdf.gradientBorder(cx - radius, cy - radius, d, d, radius, 0.75f + 0.2f * hover, rimTop, rimBottom, rimBottom, rimTop);
+            float disc = slot.h / 2 * Math.max(0.01f, pop) * (1 + 0.08f * hover);
+            if (hover > 0.01f) r.sdf.shadow(cx - disc, cy - disc, disc * 2, disc * 2, disc, 6 * ui, ObservatoryPalette.alpha(accent, 0.6f * hover));
+            r.sdf.circle(cx, cy, disc, ObservatoryPalette.mix(0x8C0B0A1C, ObservatoryPalette.alpha(ObservatoryPalette.shade(accent, 0.62f), 0.95f), hover));
+            r.sdf.border(cx - disc, cy - disc, disc * 2, disc * 2, disc, 0.6f * ui,
+                    ObservatoryPalette.mix(0x40FFFFFF, ObservatoryPalette.mix(accent, WHITE, 0.55f), hover));
             int iconColor = slot.active() ? ObservatoryPalette.mix(0xFFD3D6EE, WHITE, hover) : 0x66D3D6EE;
-            icon(r, slot.kind, cx, cy, 10 * ui, iconColor);
+            icon(r, slot.kind, cx, cy, 11 * ui * Math.max(0.01f, pop), iconColor);
         }
 
         if (tooltip != null && tooltipHover > 0.02f) {
             String label = tooltip.label;
-            float size = 7.5f * ui;
+            float size = 9 * ui;
             float tw = semibold(r).measure(label, size).width();
             float th = size + 8 * ui;
             float tx = tooltip.x + tooltip.w / 2 - (tw + 14 * ui) / 2;
-            float ty = y - th - 6 * ui + (1 - tooltipHover) * 3 * ui;
+            float ty = y + h + 5 * ui - (1 - tooltipHover) * 3 * ui;
             try (var fade = r.pushOpacity(tooltipHover)) {
-                r.blur.liquidGlass(r, tx, ty, tw + 14 * ui, th, th / 2, GLASS | 0xFF000000, 0, 0.55f, 0.5f);
-                r.sdf.border(tx, ty, tw + 14 * ui, th, th / 2, 0.75f, ObservatoryPalette.alpha(PALETTE.accent, 0.5f));
+                r.sdf.roundedRect(tx, ty, tw + 14 * ui, th, th / 2, 0xD90B0A1C);
+                r.sdf.border(tx, ty, tw + 14 * ui, th, th / 2, 0.6f * ui, 0x40FFFFFF);
                 semibold(r).draw(label, tx + 7 * ui, r.text.topInBox(ty, th, size), size, TEXT);
             }
         }
@@ -1762,44 +1279,37 @@ public final class ObservatoryMenuRenderer {
     private static void drawAccountChip(Renderer2D r, CinematicMenuModule module, float width, float ui,
                                         int mouseX, int mouseY, float delta) {
         String name = Minecraft.getInstance().getUser().getName();
-        String greeting = greeting();
-        float nameSize = 8.5f * ui, greetSize = 6.5f * ui;
+        float nameSize = 9.5f * ui;
         float h = 26 * ui;
-        float textW = Math.max(semibold(r).measure(name, nameSize).width(), r.text.measure(greeting, greetSize).width());
-        float x = 12 * ui, y = 12 * ui;
-        float w = h + 4 * ui + textW + 14 * ui;
+        float textW = semibold(r).measure(name, nameSize).width();
+        float y = 12 * ui;
+        float w = h + 7 * ui + textW + 14 * ui;
+        // On small windows the chips would run into the wordmark: show only the face there.
+        float limit = headerTop < y + h + 4 * ui ? headerRight + 8 * ui : 0;
+        boolean compact = width - 12 * ui - w < limit;
+        if (compact) w = h;
+        float x = width - 12 * ui - w;
         accountX = x; accountY = y; accountW = w; accountH = h;
         boolean accHovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
         float accHover = Math.clamp(ACCOUNT_HOVER.update(accHovered ? 1 : 0, 18, 1, delta), 0, 1);
 
-        r.blur.liquidGlass(r, x, y, w, h, h / 2, PALETTE.skyTop | 0xFF000000, accHover * 0.6f, 0.30f + 0.08f * accHover, 0.5f);
-        r.sdf.roundedRect(x + 6 * ui, y + 1 * ui, w - 12 * ui, 5 * ui, h / 2, ObservatoryPalette.alpha(WHITE, 0.07f));
-        r.sdf.gradientBorder(x, y, w, h, h / 2, 0.6f,
-                ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.40f), ObservatoryPalette.alpha(PALETTE.accent, 0.9f), accHover),
-                ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.22f));
+        chip(r, x, y, w, h, accHover, ui);
         float face = h - 9 * ui;
-        float fx = x + 4.5f * ui, fy = y + 4.5f * ui;
-        r.sdf.roundedRect(fx - 0.8f * ui, fy - 0.8f * ui, face + 1.6f * ui, face + 1.6f * ui, 2.5f * ui,
-                ObservatoryPalette.alpha(PALETTE.accent, 0.6f + 0.3f * accHover));
+        float fx = x + (compact ? 4.5f : 8) * ui, fy = y + 4.5f * ui;
         ObservatoryPlayerModel.face(r, fx, fy, face);
-        float tx = x + h + 2 * ui;
-        r.text.draw(greeting, tx, y + 5 * ui, greetSize, MUTED);
-        semibold(r).draw(name, tx, y + 5 * ui + greetSize + 3 * ui, nameSize, WHITE);
+        float tx = x + h + 5 * ui;
+        if (!compact) semibold(r).draw(name, tx, r.text.topInBox(y, h, nameSize), nameSize, WHITE);
 
         String themeLabel = module.skyTheme();
-        float pillSize = 7.6f * ui;
+        float pillSize = 9.5f * ui;
         float pillTextW = semibold(r).measure(themeLabel, pillSize).width();
-        float px = x + w + 8 * ui;
         float pw = 24 * ui + pillTextW + 12 * ui;
-        if (px + pw < width - 160 * ui) {
+        float px = x - 8 * ui - pw;
+        if (px > limit) {
             themePillX = px; themePillY = y; themePillW = pw; themePillH = h;
             boolean pillHovered = mouseX >= px && mouseX <= px + pw && mouseY >= y && mouseY <= y + h;
             float pillHover = Math.clamp(THEME_PILL_HOVER.update(pillHovered ? 1 : 0, 18, 1, delta), 0, 1);
-            r.blur.liquidGlass(r, px, y, pw, h, h / 2, PALETTE.nebulaC | 0xFF000000, pillHover * 0.7f, 0.22f + 0.14f * pillHover, 0.5f);
-            r.sdf.roundedRect(px + 6 * ui, y + 1 * ui, pw - 12 * ui, 5 * ui, h / 2, ObservatoryPalette.alpha(WHITE, 0.07f));
-            r.sdf.gradientBorder(px, y, pw, h, h / 2, 0.6f,
-                    ObservatoryPalette.mix(ObservatoryPalette.alpha(WHITE, 0.35f), ObservatoryPalette.alpha(PALETTE.accent, 1f), pillHover),
-                    ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.08f), ObservatoryPalette.alpha(WHITE, 0.20f));
+            chip(r, px, y, pw, h, pillHover, ui);
             float dotY = y + h / 2;
             r.sdf.circle(px + 10 * ui, dotY, 2.3f * ui, PALETTE.nebulaA);
             r.sdf.circle(px + 14.5f * ui, dotY, 2.3f * ui, PALETTE.nebulaB);
@@ -1811,27 +1321,28 @@ public final class ObservatoryMenuRenderer {
         }
     }
 
+    /** Small dark capsule in the same style as the round buttons. */
+    private static void chip(Renderer2D r, float x, float y, float w, float h, float hover, float ui) {
+        if (hover > 0.01f) r.sdf.shadow(x, y, w, h, h / 2, 6 * ui, ObservatoryPalette.alpha(PALETTE.accent, 0.5f * hover));
+        r.sdf.roundedRect(x, y, w, h, h / 2, ObservatoryPalette.mix(0x8C0B0A1C,
+                ObservatoryPalette.alpha(ObservatoryPalette.shade(PALETTE.accent, 0.62f), 0.95f), hover));
+        r.sdf.border(x, y, w, h, h / 2, 0.6f * ui, ObservatoryPalette.mix(0x40FFFFFF, ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.55f), hover));
+    }
+
     private static void drawFooter(Renderer2D r, float width, float height, float ui, int mouseX, int mouseY) {
-        float size = 7 * ui;
+        float size = 8 * ui;
         String left = "Saturn Client " + version() + "   Minecraft " + minecraftVersion();
         if (dev.saturnclient.utils.network.UpdateChecker.available()) {
             left += "   •   UPDATE AVAILABLE: " + dev.saturnclient.utils.network.UpdateChecker.latestTag();
         }
-        float leftW = r.text.measure(left, size).width();
-        Slot first = DOCK.isEmpty() ? null : DOCK.getFirst();
-        float dockLeft = first == null ? width : first.x - 6 * ui;
-        if (12 * ui + leftW < dockLeft - 8 * ui) {
-            r.text.draw(left, 12 * ui, height - 12 * ui - size - 2, size, ObservatoryPalette.alpha(MUTED, 0.8f));
+        float leftW = r.text.measure(left, size).width(), leftX = STACK.isEmpty() ? 12 * ui : STACK.getFirst().x;
+        String text = "Copyright Mojang AB. Do not distribute!";
+        float textW = r.text.measure(text, size).width(), cy = height - size - 6 * ui;
+        if (leftX + leftW + 12 * ui < width - 12 * ui - textW) {
+            r.text.draw(left, leftX, cy + 1, size, ObservatoryPalette.alpha(MUTED, 0.8f));
         }
         if (credits != null) {
-            String text = "Copyright Mojang AB. Do not distribute!";
-            float textW = r.text.measure(text, size).width();
             float cx = width - 12 * ui - textW;
-            float cy = height - 12 * ui - size - 2;
-            if (cx < dockRight + 8 * ui) {
-                // Not enough room beside the dock: the notice moves to the upper right corner.
-                cy = 12 * ui;
-            }
             place(credits, cx, cy, textW, size + 2);
             boolean hovered = credits.inside(mouseX, mouseY);
             int color = hovered ? TEXT : ObservatoryPalette.alpha(MUTED, 0.8f);
@@ -1845,7 +1356,7 @@ public final class ObservatoryMenuRenderer {
         if (age < 0 || age > 2.2f || toast.isEmpty()) return;
         float alpha = Math.min(FrameClock.smoothStep(Math.clamp(age / 0.18f, 0, 1)),
                 1 - FrameClock.smoothStep(Math.clamp((age - 1.7f) / 0.5f, 0, 1)));
-        float size = 8 * ui;
+        float size = 9.5f * ui;
         float tw = r.text.measure(toast, size).width();
         float h = size + 10 * ui, w = tw + 22 * ui;
         float x = (width - w) / 2, y = 12 * ui + (1 - alpha) * -6 * ui;
@@ -1883,6 +1394,11 @@ public final class ObservatoryMenuRenderer {
                 r.sdf.circle(cx + 0.6f * s, cy - 1.0f * s, 3.0f * s, color);
                 r.sdf.circle(cx + 3.0f * s, cy + 1.0f * s, 2.0f * s, color);
                 r.sdf.roundedRect(cx - 4.6f * s, cy + 0.8f * s, 9.6f * s, 2.4f * s, 1.2f * s, color);
+            }
+            case GAMBLE -> {
+                int ink = ObservatoryPalette.alpha(0xFF17131F, (color >>> 24) / 255f);
+                CardArt.die(r, cx - 1.9f * s, cy - 1.7f * s, 6.4f * s, 5, -14, color, ink);
+                CardArt.die(r, cx + 2.7f * s, cy + 2.3f * s, 5.4f * s, 3, 16, ObservatoryPalette.mix(color, ObservatoryPalette.alpha(StarArt.GOLD, (color >>> 24) / 255f), .55f), ink);
             }
             case MOD_MENU -> {
                 float c = 1.7f * s, g = 0.8f * s, q = 3.4f * s;

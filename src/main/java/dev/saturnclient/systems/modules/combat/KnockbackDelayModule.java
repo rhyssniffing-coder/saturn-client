@@ -20,7 +20,9 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
 import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
+import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.VecDeltaCodec;
@@ -52,7 +54,7 @@ public final class KnockbackDelayModule extends Module {
     private long releaseStart;
 
     public KnockbackDelayModule() {
-        super("KnockbackDelay", "Delays incoming knockback to keep your position under control.", Category.COMBAT);
+        super("Knockback Delay", "Holds back knockback for a moment so you keep your position.", Category.COMBAT);
         range.visibleWhen(() -> mode.get().equals("Range"));
     }
 
@@ -95,7 +97,7 @@ public final class KnockbackDelayModule extends Module {
         }
         if (packet instanceof ClientboundSystemChatPacket || packet instanceof ClientboundDisguisedChatPacket) return false;
         if (packets.isEmpty()) {
-            if (!isEnabled() || !triggered(client) || !canStart(client)) return false;
+            if (!isEnabled() || !knocksBack(client, packet) || !triggered(client) || !canStart(client)) return false;
             SaturnClient.MODULES.get(BacktrackModule.class).flushAll();
             int minimum = Math.min(minDelay.get(), maxDelay.get());
             int maximum = Math.max(minDelay.get(), maxDelay.get());
@@ -153,6 +155,14 @@ public final class KnockbackDelayModule extends Module {
             codec.setBase(player.getPositionCodec().getBase());
             return codec;
         });
+    }
+
+    /** Holding starts with the knockback itself; everything after it queues up behind to keep the order. */
+    private static boolean knocksBack(Minecraft client, Packet<?> packet) {
+        return packet instanceof ClientboundSetEntityMotionPacket motion && client.player != null
+                && motion.id() == client.player.getId() && motion.movement().lengthSqr() > 0
+                || packet instanceof ClientboundExplodePacket explosion
+                && explosion.playerKnockback().filter(knockback -> knockback.lengthSqr() > 0).isPresent();
     }
 
     private boolean triggered(Minecraft client) {

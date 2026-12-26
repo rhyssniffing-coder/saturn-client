@@ -29,7 +29,7 @@ public final class HandShadersModule extends Module {
     private final HandShaderRenderer renderer = new HandShaderRenderer();
 
     public HandShadersModule() {
-        super("HandShaders", "Applies ESP style shaders to held items.", Category.RENDER);
+        super("Hand Shaders", "Adds a glow, outline and fill to the items in your hands.", Category.RENDER);
         trailFade.visibleWhen(trail::get);
     }
 

@@ -22,7 +22,7 @@ public final class TimeModule extends Module {
     private long lastFrame;
 
     public TimeModule() {
-        super("Time", "Overrides client side world time for a chosen sky state.", Category.RENDER);
+        super("Time Changer", "Sets the time of day that you see.", Category.RENDER);
     }
 
     public boolean active() {

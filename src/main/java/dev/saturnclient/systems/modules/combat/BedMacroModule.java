@@ -2,103 +2,239 @@ package dev.saturnclient.systems.modules.combat;
 
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
+import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.MillisecondsSetting;
-import dev.saturnclient.settings.ModeSetting;
+import dev.saturnclient.settings.RaycastSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
-import dev.saturnclient.utils.combat.AttackUtils;
-import dev.saturnclient.utils.combat.CombatCone;
-import dev.saturnclient.utils.combat.CombatLabState;
+import dev.saturnclient.utils.combat.AnchorDamage;
 import dev.saturnclient.utils.combat.TargetFinder;
-import dev.saturnclient.utils.combat.Targets;
-import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
-import dev.saturnclient.utils.player.SlotSelection;
 import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
 import dev.saturnclient.utils.rotation.RotationUtils;
-
+import dev.saturnclient.utils.world.BlockInteractionController;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.attribute.BedRule;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BedBlock;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Conservative bed chain with anti-suicide checks and explicit same-tick or
- * next-tick timing separation. Full-world first-block raycast validation is
- * used before placing or breaking. Local beta logic for reducing mechanical
- * mismatches; no bypass is claimed.
+ * Places a bed next to an enemy and right-clicks it, in dimensions where beds
+ * explode. The blast is centred on the bed's head half, which lands one block
+ * past the foot in the direction you are facing.
  */
 public final class BedMacroModule extends Module {
-    private final IntSetting range = addSetting(new IntSetting("Range", 4, 1, 6));
-    private final IntSetting fov = addSetting(new IntSetting("FOV", 180, 0, 360));
-    private final IntSetting selfDistance = addSetting(new IntSetting("Self distance", 4, 2, 8));
+    private static final int SEARCH = 2;
+    private static final float MIN_BLAST = 1;
+
+    private final IntSetting range = addSetting(new IntSetting("Range", 5, 1, 6));
+    private final IntSetting fov = addSetting(new IntSetting("FOV", 360, 10, 360));
+    private final IntSetting selfDistance = addSetting(new IntSetting("Self distance", 2, 0, 8));
     private final IntSetting targetDistance = addSetting(new IntSetting("Target distance", 2, 1, 4));
-    private final IntSetting minHealth = addSetting(new IntSetting("Min health", 8, 1, 20) {
+    private final HeartsSetting minHealth = addSetting(new HeartsSetting("Min health", 8, 0, 40));
+    private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
+    private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
+    private final MillisecondsSetting cooldown = addSetting(new MillisecondsSetting("Cooldown", 250, 0, 5000));
+    private final RaycastSetting raycast = addSetting(new RaycastSetting());
+    private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
+            this, this::isEnabled, this::addSetting, true) {
         @Override
-        protected String formatValue(int value) {
-            return value + " hearts";
+        protected Target findTarget(Minecraft client) {
+            return BedMacroModule.this.findTarget(client);
         }
-    });
-    private final BooleanSetting requireAirAbove = addSetting(new BooleanSetting("Require air above", true));
-    private final ModeSetting timing = addSetting(new ModeSetting("Timing", "Next tick", "Next tick", "Same tick"));
-    private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 10));
-    private final MillisecondsSetting cooldown = addSetting(new MillisecondsSetting("Cooldown", 1000, 0, 5000));
 
-    private enum Phase {
-        IDLE, PLACE, BREAK
+        @Override
+        protected boolean validTarget(Minecraft client, Target target) {
+            return BedMacroModule.this.validTarget(client, target);
+        }
+
+        @Override
+        protected boolean matches(Target target, BlockHitResult hit) {
+            return BedMacroModule.matches(target, hit);
+        }
+
+        @Override
+        protected BlockHitResult traceTarget(Minecraft client, Target target, Rotation rotation) {
+            return RotationRaycast.blocks(rotation, client.player.blockInteractionRange(), ClipContext.Fluid.NONE,
+                    only(target.hit().getBlockPos()));
+        }
+
+        @Override
+        protected int rotationPriority() {
+            return 9;
+        }
+
+        @Override
+        protected boolean keepAimingBetweenInteractions() {
+            return true;
+        }
+
+        @Override
+        protected InteractionResult interact(Minecraft client, Target target, InteractionHand hand,
+                                             BlockHitResult hit, Rotation rotation) {
+            var player = client.player;
+            // The bed's direction comes from where we face, so predict with the yaw the server knows.
+            float yaw = player.getYRot();
+            player.setYRot(rotation.yaw());
+            try {
+                var result = super.interact(client, target, hand, hit, rotation);
+                if (!target.placing()) nextBed = System.nanoTime() + cooldown.get() * 1_000_000L;
+                return result;
+            } finally {
+                player.setYRot(yaw);
+            }
+        }
+    };
+    private long nextBed;
+
+    private record Target(BlockPos position, BlockHitResult hit, Vec3 aim, Item item, boolean placing, int slot)
+            implements BlockInteractionController.BlockTarget {
     }
-
-    private record Plan(BlockPos position, BlockHitResult support, Vec3 aim, Player target) {
-    }
-
-    private Phase phase = Phase.IDLE;
-    private Plan plan;
-    private Player target;
-    private LocalPlayer swappedPlayer;
-    private int originalSlot = -1;
-    private int bedSlot = -1;
-    private long ticks;
-    private long switchTick;
-    private long breakAtTick;
-    private long breakDeadline;
-    private long nextStartTick;
-    private long restoreDueTick = -1;
-    private Direction breakingDirection;
-    private boolean breaking;
-    private boolean restorePending;
 
     public BedMacroModule() {
-        super("Bed Macro", "Beta bed chain with anti-suicide checks and local tick separation; no bypass claimed.", Category.COMBAT);
+        super("Bed Macro", "Places beds next to enemies and blows them up. Works where beds explode, such as the Nether and the End.",
+                Category.COMBAT);
+    }
+
+    private Target findTarget(Minecraft client) {
+        var player = client.player;
+        if (player.getHealth() + player.getAbsorptionAmount() < minHealth.get()) return null;
+        for (Player enemy : TargetFinder.sorted(client, raycast.target(), target -> inRange(client, target),
+                player::distanceToSqr)) {
+            if (!explodes(client, enemy.blockPosition())) continue;
+            Target target = detonation(client, enemy);
+            if (target == null && System.nanoTime() - nextBed >= 0) target = placement(client, enemy);
+            if (target == null) continue;
+            SaturnClient.TARGETS.report(enemy);
+            return target;
+        }
+        return null;
+    }
+
+    private boolean inRange(Minecraft client, Player enemy) {
+        var eyes = client.player.getEyePosition();
+        var box = enemy.getBoundingBox();
+        double reach = range.get();
+        return RotationUtils.nearestPoint(eyes, box).distanceToSqr(eyes) <= reach * reach
+                && Math.abs(RotationUtils.yawDifference(client.player.getYRot(),
+                RotationUtils.lookAt(eyes, box.getCenter()).yaw())) <= fov.get() / 2f;
+    }
+
+    private static boolean explodes(Minecraft client, BlockPos pos) {
+        return client.level.environmentAttributes().getValue(EnvironmentAttributes.BED_RULE, pos).destroyOnUse();
+    }
+
+    /** A bed that already stands close enough to hurt the enemy. */
+    private Target detonation(Minecraft client, Player enemy) {
+        var player = client.player;
+        // Sneaking with an item in hand skips the bed and would place against it instead.
+        if (player.isShiftKeyDown()) return null;
+        Target best = null;
+        float bestDamage = MIN_BLAST;
+        BlockPos feet = enemy.blockPosition();
+        int radius = SEARCH + 2;
+        for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-radius, -2, -radius), feet.offset(radius, 3, radius))) {
+            var state = client.level.getBlockState(pos);
+            if (!(state.getBlock() instanceof BedBlock)) continue;
+            BlockPos head = state.getValue(BedBlock.PART) == BedPart.HEAD ? pos.immutable()
+                    : pos.relative(state.getValue(BedBlock.FACING));
+            float damage = AnchorDamage.healthDamage(client, enemy, head, null);
+            if (damage <= bestDamage || !safe(client, head)) continue;
+            var hit = AnchorAuraModule.blockHit(client, pos.immutable(), raycast.target());
+            if (hit == null) continue;
+            bestDamage = damage;
+            best = new Target(pos.immutable(), hit, hit.getLocation(), null, false, player.getInventory().getSelectedSlot());
+        }
+        return best;
+    }
+
+    private Target placement(Minecraft client, Player enemy) {
+        var player = client.player;
+        int slot = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.BEDS));
+        if (slot < 0) return null;
+        var item = player.getInventory().getItem(slot).getItem();
+        if (!(item instanceof BlockItem bed)) return null;
+        var placed = bed.getBlock().defaultBlockState();
+        var eyes = player.getEyePosition();
+        double reach = player.blockInteractionRange() + 1;
+        Target best = null;
+        float bestDamage = MIN_BLAST;
+        BlockPos feet = enemy.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-SEARCH, -1, -SEARCH), feet.offset(SEARCH, 2, SEARCH))) {
+            if (Vec3.atCenterOf(pos).distanceToSqr(eyes) > reach * reach) continue;
+            BlockPos spot = pos.immutable();
+            var hit = AnchorAuraModule.placementHit(client, spot, placed, raycast.target());
+            if (hit == null) continue;
+            BlockPos head = spot.relative(Direction.fromYRot(RotationUtils.lookAt(eyes, hit.getLocation()).yaw()));
+            if (!client.level.getBlockState(head).canBeReplaced()
+                    || Vec3.atCenterOf(head).distanceTo(enemy.getBoundingBox().getCenter()) > targetDistance.get() + 0.5) continue;
+            float damage = AnchorDamage.healthDamage(client, enemy, head, null);
+            if (damage <= bestDamage || !safe(client, head)) continue;
+            bestDamage = damage;
+            best = new Target(spot, hit, hit.getLocation(), item, true, slot);
+        }
+        return best;
+    }
+
+    private boolean safe(Minecraft client, BlockPos head) {
+        var player = client.player;
+        if (AnchorDamage.harmless(player)) return true;
+        if (Vec3.atCenterOf(head).distanceTo(player.position()) < selfDistance.get()) return false;
+        float self = AnchorDamage.healthDamage(client, player, head, null);
+        return self <= maxSelfDamage.get() && (!antiSuicide.get() || self < player.getHealth() - 1);
+    }
+
+    private boolean validTarget(Minecraft client, Target target) {
+        var state = client.level.getBlockState(target.position());
+        if (target.placing() ? !state.canBeReplaced() || !AnchorAuraModule.clearOfPlayers(client, target.position())
+                : !(state.getBlock() instanceof BedBlock)) return false;
+        var eyes = client.player.getEyePosition();
+        return matches(target, RotationRaycast.blocks(RotationUtils.lookAt(eyes, target.aim()),
+                client.player.blockInteractionRange(), ClipContext.Fluid.NONE, only(target.hit().getBlockPos())));
+    }
+
+    private static boolean matches(Target target, BlockHitResult hit) {
+        if (hit == null || hit.getType() != HitResult.Type.BLOCK
+                || !hit.getBlockPos().equals(target.hit().getBlockPos())) return false;
+        return !target.placing() || hit.getDirection() == target.hit().getDirection();
+    }
+
+    private BlockPos only(BlockPos pos) {
+        return raycast.target() ? pos : null;
     }
 
     @Override
-    protected void onDisable() {
-        stopBreaking();
-        restore(Minecraft.getInstance());
-        clearChain();
-        SaturnClient.ROTATIONS.clear();
+    public void tick(Minecraft client) {
+        interaction.tick(client);
+    }
+
+    @Override
+    public void tickInput(Minecraft client) {
+        interaction.tickInput(client);
     }
 
     @Override
     public long delayRemaining() {
-        if (!isEnabled() || phase != Phase.IDLE || ticks >= nextStartTick) return -1;
-        return (nextStartTick - ticks) * 50L;
+        long left = nextBed - System.nanoTime();
+        return !isEnabled() || left <= 0 ? -1 : left / 1_000_000L;
     }
 
     @Override
@@ -107,317 +243,13 @@ public final class BedMacroModule extends Module {
     }
 
     @Override
-    public void tick(Minecraft client) {
-        if (!isEnabled() || !active(client) || !safe(client)) {
-            if (phase != Phase.IDLE) reset(client);
-            return;
-        }
-        if (phase == Phase.IDLE && !restorePending && ticks >= nextStartTick) {
-            begin(client);
-        }
+    protected void onEnable() {
+        nextBed = System.nanoTime();
     }
 
     @Override
-    public void tickInput(Minecraft client) {
-        if (!isEnabled() || !active(client) || !safe(client)
-                || SlotSelection.isOwned() && !ownsSelection(client)) {
-            if (phase != Phase.IDLE) reset(client);
-            return;
-        }
-        if (phase == Phase.PLACE) {
-            place(client);
-            return;
-        }
-        if (phase == Phase.BREAK) {
-            breakBed(client);
-        }
-    }
-
-    private void begin(Minecraft client) {
-        var player = client.player;
-        var inventory = player.getInventory();
-        int bed = InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.BEDS));
-        if (bed < 0 || !SlotSelection.begin(this, inventory)) {
-            return;
-        }
-        var found = findPlan(client);
-        if (found == null) {
-            SlotSelection.complete(this, -1);
-            return;
-        }
-        plan = found;
-        target = found.target();
-        swappedPlayer = player;
-        originalSlot = inventory.getSelectedSlot();
-        bedSlot = bed;
-        phase = Phase.PLACE;
-        switchTick = -1;
-        SaturnClient.TARGETS.report(target);
-        CombatLabState.report("BedMacro", "Plan", CombatLabState.Phase.SEARCH,
-                target.getName().getString(), originalSlot, "owned");
-        requestAim(client, plan.aim());
-    }
-
-    private Plan findPlan(Minecraft client) {
-        var player = client.player;
-        var eyes = player.getEyePosition();
-        Plan best = null;
-        Player bestTarget = null;
-        double bestScore = Double.POSITIVE_INFINITY;
-        for (var enemy : client.level.players()) {
-            if (!Targets.attackable(client, enemy) || !TargetFinder.eligible(client, enemy, false)) {
-                continue;
-            }
-            var point = AttackUtils.aimPoint(enemy, eyes, false, 0);
-            if (!CombatCone.contains(new Rotation(player.getYRot(), player.getXRot()), eyes, point, fov.get())) {
-                continue;
-            }
-            var feet = BlockPos.containing(enemy.position());
-            for (int dx = -2; dx <= 2; dx++) {
-                for (int dz = -2; dz <= 2; dz++) {
-                    for (int dy = -1; dy <= 1; dy++) {
-                        var candidate = placement(client, feet.offset(dx, dy, dz), enemy);
-                        if (candidate == null) {
-                            continue;
-                        }
-                        double score = Vec3.atCenterOf(candidate.position()).distanceToSqr(enemy.position());
-                        if (score < bestScore) {
-                            best = candidate;
-                            bestTarget = enemy;
-                            bestScore = score;
-                        }
-                    }
-                }
-            }
-        }
-        return bestTarget == null ? null : new Plan(best.position(), best.support(), best.aim(), bestTarget);
-    }
-
-    private Plan placement(Minecraft client, BlockPos pos, Player enemy) {
-        var player = client.player;
-        var state = client.level.getBlockState(pos);
-        if (!player.isWithinBlockInteractionRange(pos, 0) || !state.canBeReplaced()
-                || new AABB(pos).intersects(player.getBoundingBox().inflate(0.5))) {
-            return null;
-        }
-        Vec3 center = Vec3.atCenterOf(pos);
-        if (center.distanceTo(player.position()) < selfDistance.get()
-                || center.distanceTo(enemy.position()) > targetDistance.get()) {
-            return null;
-        }
-        if (requireAirAbove.get()) {
-            var above = client.level.getBlockState(pos.above());
-            var higher = client.level.getBlockState(pos.above(2));
-            if (!above.canBeReplaced() || !higher.canBeReplaced()) {
-                return null;
-            }
-        }
-        for (var direction : Direction.values()) {
-            var support = pos.relative(direction);
-            var supportState = client.level.getBlockState(support);
-            if (supportState.canBeReplaced() || supportState.getShape(client.level, support).isEmpty()) {
-                continue;
-            }
-            var aim = center.add(direction.getStepX() * 0.5, direction.getStepY() * 0.5,
-                    direction.getStepZ() * 0.5);
-            var rotation = RotationUtils.lookAt(player.getEyePosition(), aim);
-            var hit = RotationRaycast.blocks(rotation, player.blockInteractionRange(), ClipContext.Fluid.NONE);
-            if (!matchesSupport(hit, support, direction.getOpposite(), pos)) {
-                continue;
-            }
-            return new Plan(pos.immutable(), hit, hit.getLocation(), enemy);
-        }
-        return null;
-    }
-
-    private void place(Minecraft client) {
-        if (!ensureBedSlot(client) || !safe(client)) {
-            reset(client);
-            return;
-        }
-        if (switchTick >= 0 && ticks - switchTick < switchDelay.get()) {
-            return;
-        }
-        var player = client.player;
-        var rotation = SaturnClient.ROTATIONS.packetRotation();
-        if (rotation == null) {
-            return;
-        }
-        var hit = RotationRaycast.blocks(rotation, player.blockInteractionRange(), ClipContext.Fluid.NONE);
-        if (!matchesSupport(hit, plan.support().getBlockPos(), plan.support().getDirection(), plan.position())) {
-            reset(client);
-            return;
-        }
-        var stack = player.getMainHandItem();
-        int count = stack.getCount();
-        var animation = stack.getInteractAnimation();
-        var result = client.gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit);
-        if (!(result instanceof InteractionResult.Success success)) {
-            // Nothing was consumed, so the bed chain did not start.
-            reset(client, true);
-            return;
-        }
-        if (success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
-            player.swing(InteractionHand.MAIN_HAND, animation, false);
-            if (!stack.isEmpty() && (stack.getCount() != count || player.hasInfiniteMaterials())) {
-                player.itemUsed(InteractionHand.MAIN_HAND);
-            }
-        }
-        phase = Phase.BREAK;
-        breaking = false;
-        breakAtTick = timing.get().equals("Same tick") ? ticks : ticks + 1;
-        restoreDueTick = ticks + 1;
-        restorePending = true;
-        CombatLabState.report("BedMacro", "Bed placed", CombatLabState.Phase.PLACE,
-                target == null ? "-" : target.getName().getString(), bedSlot, "next tick");
-    }
-
-    private void breakBed(Minecraft client) {
-        if (!ownsSelection(client) || client.player.getInventory().getSelectedSlot() != bedSlot) {
-            reset(client);
-            return;
-        }
-        if (ticks < breakAtTick) {
-            return;
-        }
-        var state = client.level.getBlockState(plan.position());
-        if (!(state.getBlock() instanceof BedBlock)) {
-            reset(client, true);
-            return;
-        }
-        var rotation = SaturnClient.ROTATIONS.packetRotation();
-        if (rotation == null) {
-            return;
-        }
-        var hit = RotationRaycast.blocks(rotation, client.player.blockInteractionRange(), ClipContext.Fluid.NONE);
-        if (!matchesBed(hit, plan.position())) {
-            reset(client, true);
-            return;
-        }
-        if (!breaking) {
-            client.gameMode.startDestroyBlock(plan.position(), hit.getDirection());
-            breakingDirection = hit.getDirection();
-            breaking = true;
-            breakDeadline = ticks + 12;
-            CombatLabState.report("BedMacro", "Bed break", CombatLabState.Phase.BREAK,
-                    target == null ? "-" : target.getName().getString(), bedSlot, "pending");
-            return;
-        }
-        if (ticks >= breakDeadline || !(client.level.getBlockState(plan.position()).getBlock() instanceof BedBlock)) {
-            reset(client, true);
-            return;
-        }
-        client.gameMode.continueDestroyBlock(plan.position(), breakingDirection);
-    }
-
-    private boolean ensureBedSlot(Minecraft client) {
-        if (!ownsSelection(client)) {
-            return false;
-        }
-        var inventory = client.player.getInventory();
-        int bed = InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.BEDS));
-        if (bed < 0) {
-            return false;
-        }
-        bedSlot = bed;
-        if (inventory.getSelectedSlot() != bed) {
-            SlotSelection.select(this, inventory, bed);
-            SlotSelection.syncCarriedItem(client);
-            switchTick = ticks;
-        }
-        return inventory.getSelectedSlot() == bed && SlotSelection.owns(this, inventory);
-    }
-
-    private static boolean matchesSupport(BlockHitResult hit, BlockPos support, Direction direction, BlockPos placed) {
-        return hit != null && hit.getType() == HitResult.Type.BLOCK
-                && hit.getBlockPos().equals(support) && hit.getDirection() == direction
-                && support.relative(hit.getDirection()).equals(placed);
-    }
-
-    private static boolean matchesBed(BlockHitResult hit, BlockPos bed) {
-        return hit != null && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(bed);
-    }
-
-    private void requestAim(Minecraft client, Vec3 aim) {
-        var rotation = RotationUtils.lookAt(client.player.getEyePosition(), aim);
-        SaturnClient.ROTATIONS.requestSilent(rotation, 180, 9);
-    }
-
-    private boolean safe(Minecraft client) {
-        var player = client.player;
-        if (player.getHealth() < minHealth.get() * 2f || player.isInLiquid()) {
-            return false;
-        }
-        // MC 26.3 replaced DimensionType.bedWorks() with the BED_RULE environment attribute.
-        BedRule rule = client.level.dimensionType().attributes()
-                .applyModifier(EnvironmentAttributes.BED_RULE, EnvironmentAttributes.BED_RULE.defaultValue());
-        return !rule.destroyOnUse();
-    }
-
-    private boolean ownsSelection(Minecraft client) {
-        return swappedPlayer != null && client.player == swappedPlayer && client.level == swappedPlayer.level()
-                && SlotSelection.owns(this, swappedPlayer.getInventory());
-    }
-
-    private void stopBreaking() {
-        if (breaking && Minecraft.getInstance().gameMode != null) {
-            Minecraft.getInstance().gameMode.stopDestroyBlock();
-        }
-        breaking = false;
-        breakingDirection = null;
-    }
-
-    private void restore(Minecraft client) {
-        if (client.player != null && client.level != null && SlotSelection.owns(this, client.player.getInventory())) {
-            SlotSelection.complete(this, originalSlot);
-            SlotSelection.syncCarriedItem(client);
-            CombatLabState.report("BedMacro", "Slot restored", CombatLabState.Phase.RESTORE,
-                    "-", originalSlot, "free");
-        }
-        swappedPlayer = null;
-        originalSlot = -1;
-        bedSlot = -1;
-        restorePending = false;
-        restoreDueTick = -1;
-        stopBreaking();
-    }
-
-    private void reset(Minecraft client) {
-        reset(client, false);
-    }
-
-    private void reset(Minecraft client, boolean deferRestore) {
-        if (deferRestore && originalSlot >= 0 && ownsSelection(client)) {
-            restoreDueTick = ticks + 1;
-            restorePending = true;
-        } else {
-            restore(client);
-        }
-        clearChain();
-        nextStartTick = ticks + ticks(cooldown.get());
-    }
-
-    private void clearChain() {
-        plan = null;
-        target = null;
-        phase = Phase.IDLE;
-        switchTick = -1;
-        breakAtTick = 0;
-        breakDeadline = 0;
-        breaking = false;
-        breakingDirection = null;
-        SaturnClient.ROTATIONS.clear();
-    }
-
-    private static boolean active(Minecraft client) {
-        var player = client.player;
-        return player != null && client.level != null && client.gameMode != null && player.isAlive()
-                && !player.isSpectator() && !player.isHandsBusy() && Gameplay.canAct(client)
-                && player.containerMenu == player.inventoryMenu;
-    }
-
-    private static int ticks(int milliseconds) {
-        return Math.max(0, Math.round(milliseconds / 50f));
+    protected void onDisable() {
+        interaction.disable();
     }
 
     @Override
@@ -425,14 +257,18 @@ public final class BedMacroModule extends Module {
         return true;
     }
 
-    @EventHandler(priority = 160)
+    @EventHandler(priority = 218)
     private void onPreTick(PreTickEvent event) {
-        ticks++;
-        if (restorePending && ticks >= restoreDueTick) {
-            restore(event.client());
-        }
-        if (isEnabled() && phase != Phase.IDLE && event.client().player != null && !active(event.client())) {
-            reset(event.client());
-        }
+        interaction.tickSwap(event.client());
+    }
+
+    @EventHandler(priority = 38)
+    private void onManualUse(ManualUseEvent event) {
+        if (!interaction.allowManualUse(event.client())) event.cancel();
+    }
+
+    @EventHandler(priority = 38)
+    private void onTickBoundary(TickBoundaryEvent event) {
+        interaction.afterTickBoundary();
     }
 }

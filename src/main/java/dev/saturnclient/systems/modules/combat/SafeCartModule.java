@@ -93,7 +93,7 @@ public final class SafeCartModule extends Module {
     }
 
     public SafeCartModule() {
-        super("SafeCart", "Protects you from the blast of your own TNT minecart.", Category.COMBAT);
+        super("Safe Cart", "Protects you from the blast of your own TNT minecart.", Category.COMBAT);
         interaction.setDefaultDelays(0, 0);
     }
 

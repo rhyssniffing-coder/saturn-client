@@ -32,7 +32,7 @@ public final class BlockHitModule extends Module {
     private boolean originalUseDown;
 
     public BlockHitModule() {
-        super("BlockHit", "Beta block-hit timing that restores the original use-key state; no bypass claimed.", Category.COMBAT);
+        super("Block Hit", "Blocks for a moment right after each hit, then goes back to what you were holding.", Category.COMBAT);
     }
 
     private void attacked(Minecraft client, int entityId) {

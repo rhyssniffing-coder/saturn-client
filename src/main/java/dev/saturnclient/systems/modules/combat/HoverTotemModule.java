@@ -30,7 +30,7 @@ public final class HoverTotemModule extends Module {
     private long hoverStarted;
 
     public HoverTotemModule() {
-        super("HoverTotem", "Moves a hovered totem into the offhand or chosen hotbar slot.", Category.COMBAT);
+        super("Hover Totem", "Moves the totem under your cursor into the offhand or a chosen hotbar slot.", Category.COMBAT);
     }
 
     @Override

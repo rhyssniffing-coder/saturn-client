@@ -83,7 +83,7 @@ public final class AutoWebModule extends Module {
         }
 
     public AutoWebModule() {
-        super("AutoWeb", "Catches airborne players in webs and traps grounded ones.", Category.PLAYER);
+        super("Auto Web", "Places cobwebs on nearby players to trap them, on the ground or in the air.", Category.COMBAT);
         this.interaction = new BlockInteractionController<>(this, this::isEnabled, this::addSetting, true) {
             @Override protected Target findTarget(Minecraft c) { return AutoWebModule.this.findTarget(c); }
             @Override protected boolean validTarget(Minecraft c, Target t) { return AutoWebModule.this.validTarget(c, t); }
@@ -100,7 +100,8 @@ public final class AutoWebModule extends Module {
     public void afterTickBoundary() { interaction.afterTickBoundary(); }
 
     private BlockHitResult traceTarget(Minecraft client, Target target, Rotation rotation) {
-        return RotationRaycast.blocks(rotation, client.player.blockInteractionRange(), ClipContext.Fluid.NONE);
+        return RotationRaycast.blocks(rotation, client.player.blockInteractionRange(), ClipContext.Fluid.NONE,
+                raycast.target() ? target.hit().getBlockPos() : null);
     }
 
     private List<WebCatchPrediction.Step> catchPath(Player player) {

@@ -18,7 +18,7 @@
         },
         {
           "sampler_name": "Character",
-          "location": "saturnclient:textures/sky/characters.png",
+          "location": "saturnclient:sky/characters",
           "width": 2048,
           "height": 1920,
           "bilinear": true

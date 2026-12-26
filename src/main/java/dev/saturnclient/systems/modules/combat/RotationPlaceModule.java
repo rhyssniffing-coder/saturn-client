@@ -55,7 +55,7 @@ public final class RotationPlaceModule extends Module {
     }
 
     public RotationPlaceModule() {
-        super("RotationPlace", "Beta placement that checks the first full-world raycast block; no bypass claimed.", Category.COMBAT);
+        super("Rotation Place", "Keeps placing the block you are holding wherever you aim, including where another module aims for you.", Category.COMBAT);
     }
 
     @Override

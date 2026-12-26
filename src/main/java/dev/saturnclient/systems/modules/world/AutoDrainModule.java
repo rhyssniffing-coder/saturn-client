@@ -1,6 +1,8 @@
 package dev.saturnclient.systems.modules.world;
 
+import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.IncomingPacketEvent;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
@@ -13,6 +15,7 @@ import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationRaycast;
 import dev.saturnclient.utils.rotation.RotationUtils;
 import dev.saturnclient.utils.world.BlockInteractionController;
+import dev.saturnclient.utils.world.FluidPlacers;
 import dev.saturnclient.utils.world.PlacedFluidTracker;
 
 import net.minecraft.client.Minecraft;
@@ -33,8 +36,10 @@ import net.minecraft.world.level.block.state.BlockState;
 
 public final class AutoDrainModule extends Module {
     private final BooleanSetting ignoreSelf = addSetting(new BooleanSetting("Ignore self", true));
+    private final BooleanSetting ignoreFriends = addSetting(new BooleanSetting("Ignore friends", true));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final PlacedFluidTracker placedFluids = new PlacedFluidTracker();
+    private final FluidPlacers placers = new FluidPlacers();
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, false) {
         @Override
@@ -74,7 +79,7 @@ public final class AutoDrainModule extends Module {
     }
 
     public AutoDrainModule() {
-        super("AutoDrain", "Empties nearby water and lava source blocks with buckets.", Category.PLAYER);
+        super("Auto Drain", "Removes nearby water and lava sources with a bucket, or by filling them with cobwebs.", Category.PLAYER);
     }
 
     @Override
@@ -102,6 +107,7 @@ public final class AutoDrainModule extends Module {
 
     public void tickSwap(Minecraft client) {
         placedFluids.update(client.level);
+        placers.tick(client);
         interaction.tickSwap(client);
     }
 
@@ -121,7 +127,7 @@ public final class AutoDrainModule extends Module {
 
     private Target findTarget(Minecraft client) {
         boolean bucket = InventoryUtils.findHotbar(client.player.getInventory(), Items.BUCKET) >= 0;
-        boolean web = InventoryUtils.findHotbar(client.player.getInventory(), Items.COBWEB) >= 0;
+        boolean web = InventoryUtils.findHotbar(client.player.getInventory(), Items.COBWEB) >= 0 && useCobwebs.get();
         if (!bucket && !web) {
             return null;
         }
@@ -183,23 +189,22 @@ public final class AutoDrainModule extends Module {
         if (ignoreSelf.get() && placedFluids.contains(pos)) {
             return false;
         }
+        if (ignoreFriends.get() && SaturnClient.FRIENDS.isFriend(placers.placer(pos))) {
+            return false;
+        }
         var state = client.level.getBlockState(pos);
         var fluid = state.getFluidState();
         if (!fluid.isSource() || (!fluid.is(FluidTags.WATER) && !fluid.is(FluidTags.LAVA))) {
             return false;
         }
         if (item == Items.COBWEB) {
-            // Cobweb placement: need a solid block to attach to
-            if (!blockSupport.get()) return true;
-            BlockPos supportPos = pos.above();
-            BlockState supportState = client.level.getBlockState(supportPos);
-            if (supportState.isFaceSturdy(client.level, supportPos, Direction.DOWN)) return true;
-            return false;
+            // webTarget finds the neighbouring block it is placed against.
+            return true;
         }
         return state.getBlock() instanceof BucketPickup;
     }
 
-    private final BooleanSetting blockSupport = addSetting(new BooleanSetting("Block support", true));
+    private final BooleanSetting useCobwebs = addSetting(new BooleanSetting("Use cobwebs", true));
 
     private boolean validTarget(Minecraft client, Target target) {
         return validLiquid(client, target.position(), target.item()) && visible(client, target);
@@ -222,6 +227,11 @@ public final class AutoDrainModule extends Module {
     @Override
     protected boolean alwaysListening() {
         return true;
+    }
+
+    @EventHandler(priority = 190)
+    private void onIncomingPacket(IncomingPacketEvent event) {
+        placers.onPacket(Minecraft.getInstance(), event.packet());
     }
 
     @EventHandler(priority = 190)

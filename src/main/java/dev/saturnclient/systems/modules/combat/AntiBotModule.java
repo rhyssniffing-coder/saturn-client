@@ -49,7 +49,7 @@ public final class AntiBotModule extends Module {
     private ClientPacketListener connection;
 
     public AntiBotModule() {
-        super("AntiBot", "Filters likely server bots out of combat target selection.", Category.COMBAT);
+        super("Anti Bot", "Stops combat modules from targeting likely server bots.", Category.COMBAT);
     }
 
     private boolean ready(Minecraft client) {

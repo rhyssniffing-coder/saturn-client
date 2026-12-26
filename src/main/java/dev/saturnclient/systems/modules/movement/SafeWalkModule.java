@@ -18,7 +18,7 @@ public final class SafeWalkModule extends Module {
     private final BooleanSetting releaseOnForward = addSetting(new BooleanSetting("Release On Forward", false));
 
     public SafeWalkModule() {
-        super("Safe Walk", "Stops the player at block edges with vanilla's sneak edge clip.", Category.MOVEMENT);
+        super("Safe Walk", "Stops you at block edges, as if you were sneaking.", Category.MOVEMENT);
     }
 
     /** Called from PlayerEdgeClipMixin while vanilla decides whether to clip at the ledge. */

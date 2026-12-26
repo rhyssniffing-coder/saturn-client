@@ -8,7 +8,7 @@ public final class HudEditorModule extends Module {
     private final ModuleManager manager;
 
     public HudEditorModule(ModuleManager manager) {
-        super("HudEditor", "Opens the editor for moving, resizing, and toggling Saturn Client HUD elements.", Category.CLIENT);
+        super("HUD Editor", "Opens the editor for moving, resizing and switching HUD elements.", Category.CLIENT);
         this.manager = manager;
     }
 

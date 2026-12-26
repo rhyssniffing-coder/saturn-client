@@ -5,13 +5,9 @@ import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
-import dev.saturnclient.systems.hud.PlacedHudElement;
-import dev.saturnclient.utils.hud.HudPlacement;
 import dev.saturnclient.mixin.EntityEventPacketAccessor;
 import dev.saturnclient.mixin.KeyMappingAccessor;
 import dev.saturnclient.mixin.LocalPlayerInputAccess;
-import dev.saturnclient.renderer.Renderer2D;
-import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
@@ -51,7 +47,6 @@ import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.Locale;
 import java.util.Random;
 import java.util.function.Predicate;
 
@@ -74,8 +69,7 @@ import java.util.function.Predicate;
  *       {@link SlotSelection}, and applies the combo cooldown.</li>
  * </ol>
  */
-public final class SpearMaceModule extends Module implements PlacedHudElement {
-    private final HudPlacement placement = new HudPlacement(0.5f, 0.78f, false).withCenterSnap();
+public final class SpearMaceModule extends Module {
     private enum Phase {
         IDLE, CHARGING, WAITING_MACE, STRUCK
     }
@@ -110,7 +104,6 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
     private final ModeSetting aimMode = addSetting(new ModeSetting("Aim mode", "Multipoint", "Multipoint", "Head"));
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
     private final IntSetting cooldown = addSetting(new IntSetting("Cooldown", 5, 0, 40));
-    private final BooleanSetting showIndicator = addSetting(new BooleanSetting("Show indicator", true));
     private final RotationSettings rotations = new RotationSettings(this::addSetting);
 
     private Phase phase = Phase.IDLE;
@@ -144,8 +137,9 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
 
     public SpearMaceModule() {
         super("Spear Mace Double Tap",
-                "Detects a Spear Charge (kinetic) hit and follows up with a falling Mace smash.",
+                "Follows a charged spear hit with a falling mace smash.",
                 Category.COMBAT);
+        humanize.labelled("Random mace delay");
         shieldSwitchDelay.visibleWhen(shieldBreaker::get);
         autoRepeat.visibleWhen(this::fullAuto);
     }
@@ -789,62 +783,6 @@ public final class SpearMaceModule extends Module implements PlacedHudElement {
         if (isEnabled() && (phase == Phase.WAITING_MACE || phase == Phase.STRUCK || suppressHeldUse)) {
             event.cancel();
         }
-    }
-
-    @Override
-    public void render(Minecraft client, net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
-        if (!showIndicator.get()) {
-            return;
-        }
-        String text = indicatorText(client);
-        if (text == null) {
-            return;
-        }
-        try (Renderer2D r = new Renderer2D(graphics, TextRenderer.Font.INTER)) {
-            float size = 8;
-            float width = r.text.measure(text, size).width();
-            float height = r.text.lineHeight(size);
-            placement.clearSize();
-            placement.updateAnchored(client, width, height, height);
-            r.text.draw(text, placement.x(), placement.y(), size, 0xFFFFFFFF, true);
-        }
-    }
-
-    @Override
-    public HudPlacement placement() {
-        return placement;
-    }
-
-    private String indicatorText(Minecraft client) {
-        if (phase == Phase.STRUCK) {
-            return "MACE OFF";
-        }
-        if (phase == Phase.CHARGING) {
-            return "CHARGING SPEAR";
-        }
-        if (phase == Phase.WAITING_MACE && comboTarget != null) {
-            if (shieldHit) {
-                return "SHIELD BROKEN - MACE SOON";
-            }
-            if (ticks < maceDue) {
-                return String.format(Locale.ROOT, "MACE IN %.1fs", Math.max(0, maceDue - ticks) / 20f);
-            }
-            var player = client.player;
-            if (player != null) {
-                if (!canSmash(player)) {
-                    return "WAITING FOR SMASH";
-                }
-                int mace = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(Items.MACE));
-                if (mace >= 0 && !inWeaponRange(player, player.getInventory().getItem(mace), comboTarget)) {
-                    return "WAITING FOR REACH";
-                }
-            }
-            return "MACE READY";
-        }
-        if (pendingTarget != null) {
-            return "SPEAR HIT - QUEUED";
-        }
-        return null;
     }
 
     @Override

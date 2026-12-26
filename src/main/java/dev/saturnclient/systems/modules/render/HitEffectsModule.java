@@ -78,7 +78,7 @@ public final class HitEffectsModule extends Module {
     }
 
     public HitEffectsModule() {
-        super("HitEffects", "Spawns 3D spark bursts, crescent slash arcs, and shockwave rings on hits.", Category.RENDER);
+        super("Hit Effects", "Adds sparks, slash arcs and shockwave rings to your hits.", Category.RENDER);
         particleCount.visibleWhen(() -> "All".equals(mode.get()) || "Sparks".equals(mode.get()));
         customColor.visibleWhen(() -> "Custom".equals(colorMode.get()));
     }

@@ -5,15 +5,14 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.saturnclient.systems.config.SafeFiles;
 import net.minecraft.world.entity.player.Player;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,9 +33,15 @@ public final class Friends {
         try {
             if (Files.size(file) > 1_048_576) throw new IOException("Friends file is too large");
             var friends = JsonParser.parseString(Files.readString(file)).getAsJsonObject().getAsJsonArray("friends");
-            for (var entry : friends) add(entry.getAsString(), false);
+            boolean skipped = false;
+            for (var entry : friends) {
+                if (entry.isJsonPrimitive()) add(entry.getAsString(), false);
+                else skipped = true;
+            }
+            if (skipped) SafeFiles.keepUnreadable(file);
         } catch (IOException | RuntimeException error) {
             LoggerFactory.getLogger(Friends.class).error("Could not load the Saturn Client friends list", error);
+            SafeFiles.keepUnreadable(file);
         }
     }
 
@@ -58,6 +63,18 @@ public final class Friends {
         return false;
     }
 
+    public synchronized boolean addName(String name) {
+        if (name == null || name.isBlank() || names.containsKey(key(name))) return false;
+        add(name, true);
+        return true;
+    }
+
+    public synchronized boolean removeName(String name) {
+        if (name == null || names.remove(key(name)) == null) return false;
+        save();
+        return true;
+    }
+
     private void add(String name, boolean persist) {
         if (name == null || name.isBlank()) return;
         names.put(key(name), name);
@@ -74,18 +91,7 @@ public final class Friends {
         var root = new JsonObject();
         root.add("friends", array);
         try {
-            Files.createDirectories(file.getParent());
-            Path temporary = Files.createTempFile(file.getParent(), ".friends-", ".tmp");
-            try {
-                Files.writeString(temporary, GSON.toJson(root));
-                try {
-                    Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException ignored) {
-                    Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
+            SafeFiles.write(file, GSON.toJson(root));
         } catch (IOException error) {
             LoggerFactory.getLogger(Friends.class).error("Could not save the Saturn Client friends list", error);
         }

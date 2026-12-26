@@ -34,7 +34,7 @@ public final class SprintResetModule extends Module {
     private int tapUntil = Integer.MIN_VALUE;
 
     public SprintResetModule() {
-        super("SprintReset", "No packet writes: local Input simulation only. W-Tap / S-Tap / SprintTap windows for consistent critical timing.", Category.COMBAT);
+        super("Sprint Reset", "Resets your sprint after each hit so the next one knocks back further. Pick Sprint Tap, W-Tap or S-Tap.", Category.COMBAT);
         resprint.visibleWhen(() -> mode.get().equals("SprintTap") || mode.get().equals("STap"));
         delay.visibleWhen(() -> mode.get().equals("WTap"));
         release.visibleWhen(() -> mode.get().equals("WTap"));

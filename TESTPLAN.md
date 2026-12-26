@@ -46,7 +46,6 @@ Run only the beta jar that matches the published SHA-256, on a throwaway world/s
 - No guaranteed anticheat bypass; server behaviour is not validated by the maintainer.
 - Presence relay/outfit sharing is opt-in, local-only by default; no login, token, HWID or telemetry.
 - Custom skybox folder creation is present; rendering hooks are best-effort and need user verification.
-- No runtime testing by the assistant unless explicitly requested.
 
 Found a problem? Open a beta bug report with the jar SHA-256, Java version, Minecraft version, a fresh log from
 this build, and reproduction steps.

@@ -1,12 +1,14 @@
 ﻿# Beta status â€” Saturn Client
 
+This page describes the betas before Saturn 1.0 and is kept for history.
+
 > **Saturn Client beta.** No guaranteed anticheat bypass is claimed;
 > gameplay modules are described as reducing mechanical mismatches locally.
 
 Snapshot: 2026-11-30 Â· Version line `1.1.7-beta` Â· Minecraft 26.3 Â· Java 25.
 
 "Checked" means present and reviewed in this checkout or verified with an offline command. "Unchecked" means it
-needs a real in-game beta test by the user. The assistant does not run runtime tests unless explicitly asked.
+needs a real in-game beta test by the user.
 
 ## Checked in this beta
 

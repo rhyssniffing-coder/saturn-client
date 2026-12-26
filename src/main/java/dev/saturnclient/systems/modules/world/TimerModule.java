@@ -15,7 +15,7 @@ public final class TimerModule extends Module {
     });
 
     public TimerModule() {
-        super("Timer", "Changes the client side game tick speed.", Category.PLAYER);
+        super("Timer", "Changes how fast your game ticks.", Category.PLAYER);
     }
 
     public float multiplier() {

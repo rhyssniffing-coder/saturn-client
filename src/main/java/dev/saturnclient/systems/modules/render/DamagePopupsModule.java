@@ -1,5 +1,7 @@
 package dev.saturnclient.systems.modules.render;
 
+import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
+import dev.saturnclient.events.IncomingPacketEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.events.PreTickEvent;
@@ -45,13 +47,16 @@ public final class DamagePopupsModule extends Module {
     private final Map<Integer, Float> nextHealth = new HashMap<>();
     private final List<Popup> popups = new ArrayList<>();
     private final Random random = new Random();
+    /** Entities the server just showed crit particles on, with the time it did. */
+    private final Map<Integer, Long> critted = new HashMap<>();
+    private static final long CRIT_WINDOW = 400_000_000L;
     private ClientLevel lastLevel;
 
-    private record Popup(double x, double y, double z, double vx, double vz, float delta, long spawnNanos) {
+    private record Popup(double x, double y, double z, double vx, double vz, float delta, boolean crit, long spawnNanos) {
     }
 
     public DamagePopupsModule() {
-        super("DamagePopups", "Displays floating damage, crit, and heal popups above hit entities.", Category.RENDER);
+        super("Damage Popups", "Shows floating damage, crit and heal numbers above entities when their health changes.", Category.RENDER);
     }
 
     @Override
@@ -63,6 +68,7 @@ public final class DamagePopupsModule extends Module {
         lastHealth.clear();
         nextHealth.clear();
         popups.clear();
+        critted.clear();
         lastLevel = null;
     }
 
@@ -80,6 +86,7 @@ public final class DamagePopupsModule extends Module {
         }
         nextHealth.clear();
         long now = System.nanoTime();
+        critted.values().removeIf(time -> now - time > CRIT_WINDOW);
         for (var entity : client.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living) || entity == client.player || !living.isAlive()) continue;
             if (playersOnly.get() && !(entity instanceof Player)) continue;
@@ -100,13 +107,21 @@ public final class DamagePopupsModule extends Module {
                             entity.getZ() + (random.nextDouble() - 0.5) * 0.35,
                             Math.cos(angle) * drift,
                             Math.sin(angle) * drift,
-                            diff, now));
+                            diff, diff < 0 && critted.remove(entity.getId()) != null, now));
                 }
             }
             nextHealth.put(entity.getId(), hp);
         }
         lastHealth.clear();
         lastHealth.putAll(nextHealth);
+    }
+
+    @EventHandler(priority = 90)
+    private void onIncomingPacket(IncomingPacketEvent event) {
+        if (isEnabled() && event.packet() instanceof ClientboundAnimatePacket packet
+                && packet.getAction() == ClientboundAnimatePacket.CRITICAL_HIT) {
+            critted.put(packet.getId(), System.nanoTime());
+        }
     }
 
     @EventHandler(priority = 80)
@@ -147,7 +162,7 @@ public final class DamagePopupsModule extends Module {
                 if (sx < -40 || sx > viewportW + 40 || sy < -40 || sy > viewportH + 40) continue;
 
                 boolean heal = p.delta > 0f;
-                boolean heavy = !heal && p.delta <= -6.0f;
+                boolean heavy = p.crit;
                 float popBounce = 1f + (float) (Math.exp(-t * 14.0) * Math.sin(t * 26.0 - 0.9) * 0.28);
                 float fontSize = BASE_FONT_SIZE * userScale * popBounce * (heavy ? 1.16f : 1f);
                 float alpha = t < 0.12f ? FrameClock.smoothStep(t / 0.12f)

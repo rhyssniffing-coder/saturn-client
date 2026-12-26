@@ -14,7 +14,7 @@ public final class TotemFlowModule extends Module {
     private int wait;
 
     public TotemFlowModule() {
-        super("TotemFlow", "Refills the offhand totem automatically after it pops.", Category.PLAYER);
+        super("Instant Totem", "Refills your offhand totem after a pop without opening the inventory or moving the mouse. Auto Totem is the slower, adjustable version.", Category.COMBAT);
     }
 
     @Override

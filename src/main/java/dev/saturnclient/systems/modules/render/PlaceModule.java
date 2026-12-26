@@ -33,7 +33,7 @@ public final class PlaceModule extends Module {
     private BlockState[] before;
 
     public PlaceModule() {
-        super("Place", "Highlights blocks you place with a configurable overlay.", Category.RENDER);
+        super("Place Highlight", "Highlights the blocks you place.", Category.RENDER);
     }
 
     public void beforeUse(LocalPlayer player, InteractionHand hand, BlockHitResult hit) {

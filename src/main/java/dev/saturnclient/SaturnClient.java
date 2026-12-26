@@ -52,6 +52,7 @@ public class SaturnClient implements ClientModInitializer {
         MODULES.tick(client);
         ROTATIONS.apply(client);
         MODULES.afterTick(client);
+        CONFIGS.tickAutosave();
     }
 
     public static Identifier id(String path) {

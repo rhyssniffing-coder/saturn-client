@@ -1,10 +1,22 @@
 package dev.saturnclient.systems.modules;
 
+import dev.saturnclient.utils.player.InputTaps;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ModuleToggleEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.settings.BindModeSetting;
+import dev.saturnclient.systems.bots.AutoBotModule;
+import dev.saturnclient.systems.bots.BotStatusModule;
+import dev.saturnclient.systems.bots.CartBotModule;
+import dev.saturnclient.systems.bots.CrystalBotModule;
+import dev.saturnclient.systems.bots.DiamondSmpBotModule;
+import dev.saturnclient.systems.bots.ElytraMaceBotModule;
+import dev.saturnclient.systems.bots.PvpBotModule;
+import dev.saturnclient.systems.bots.RocketMaceBotModule;
+import dev.saturnclient.systems.bots.SmpBotModule;
+import dev.saturnclient.systems.bots.SpearMaceBotModule;
+import dev.saturnclient.systems.bots.SwordBotModule;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.modules.client.CycleThemeModule;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
@@ -15,6 +27,7 @@ import dev.saturnclient.systems.modules.combat.BowBotModule;
 import dev.saturnclient.systems.modules.combat.BacktrackModule;
 import dev.saturnclient.systems.modules.combat.FakeLagModule;
 import dev.saturnclient.systems.modules.combat.KnockbackDelayModule;
+import dev.saturnclient.systems.modules.combat.KnockbackDisplacementModule;
 import dev.saturnclient.systems.modules.combat.SprintResetModule;
 import dev.saturnclient.systems.modules.combat.AntiBotModule;
 import dev.saturnclient.systems.modules.combat.StickyTargetModule;
@@ -52,7 +65,6 @@ import dev.saturnclient.systems.modules.combat.CombatLabModule;
 import dev.saturnclient.systems.modules.combat.CombatProfileModule;
 import dev.saturnclient.systems.modules.combat.RotationPlaceModule;
 import dev.saturnclient.systems.modules.combat.StunSlamModule;
-import dev.saturnclient.systems.modules.combat.TapTimingModule;
 import dev.saturnclient.systems.modules.movement.OmnisprintModule;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
 import dev.saturnclient.systems.modules.movement.NoSlowModule;
@@ -78,7 +90,6 @@ import dev.saturnclient.systems.modules.player.CustomFovModule;
 import dev.saturnclient.systems.modules.player.FullBrightModule;
 import dev.saturnclient.systems.modules.player.NoSignScreenModule;
 import dev.saturnclient.systems.modules.player.AntiResourcePackModule;
-import dev.saturnclient.systems.modules.player.MiddleClickFriendModule;
 import dev.saturnclient.systems.modules.player.OptimizerModule;
 import dev.saturnclient.systems.modules.player.MultiActionsModule;
 import dev.saturnclient.systems.modules.player.SpinbotModule;
@@ -147,13 +158,19 @@ import dev.saturnclient.systems.modules.render.ClientUsersModule;
 import dev.saturnclient.systems.modules.world.AutoDrainModule;
 import dev.saturnclient.systems.modules.world.AutoWebModule;
 import dev.saturnclient.systems.modules.world.TimerModule;
+import dev.saturnclient.systems.stars.BotUnlock;
+import dev.saturnclient.systems.stars.StarBank;
+import dev.saturnclient.systems.stars.StarCatcherModule;
 import dev.saturnclient.utils.player.SlotSelection;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.gui.screens.inventory.BookEditScreen;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -197,6 +214,7 @@ public class ModuleManager {
         register(new BacktrackModule());
         register(new FakeLagModule());
         register(new KnockbackDelayModule());
+        register(new KnockbackDisplacementModule());
         register(new SprintResetModule());
         register(new AutoJumpResetModule());
         register(new AutoGAppleModule());
@@ -226,14 +244,12 @@ public class ModuleManager {
         register(new BedMacroModule());
         register(new StunSlamModule());
         register(new RotationPlaceModule());
-        register(new TapTimingModule());
         register(new BlockHitModule());
         register(new ClickerModule());
         register(new BurstClickerModule());
         register(new CombatDebugModule());
         register(new CombatLabModule());
         register(spinbot);
-        register(new MiddleClickFriendModule());
         register(new FriendsModule());
         register(new AutoMlgModule());
         register(new AutoExpModule());
@@ -330,7 +346,19 @@ public class ModuleManager {
         register(cycleTheme);
         register(new StreamProofModule());
         register(new CinematicMenuModule());
+        register(new StarCatcherModule());
         register(new HudEditorModule(this));
+        // In the order they unlock.
+        register(new AutoBotModule());
+        register(new BotStatusModule());
+        register(new SwordBotModule());
+        register(new CrystalBotModule());
+        register(new ElytraMaceBotModule());
+        register(new RocketMaceBotModule());
+        register(new SpearMaceBotModule());
+        register(new CartBotModule());
+        register(new DiamondSmpBotModule());
+        register(new SmpBotModule());
         initialized = true;
     }
 
@@ -364,6 +392,8 @@ public class ModuleManager {
     public void register(Module module) {
         for (Module existing : modules) {
             if (existing.name().equalsIgnoreCase(module.name())) {
+                LoggerFactory.getLogger(ModuleManager.class).error("Module {} is registered twice; {} was ignored",
+                        module.name(), module.getClass().getSimpleName());
                 return;
             }
         }
@@ -383,13 +413,29 @@ public class ModuleManager {
     }
 
     public void handleBinds(Minecraft client) {
+        InputTaps.tick();
+        boolean botRunning = PvpBotModule.running();
         for (Module module : modulesSnapshot) {
             BindState state = bindStates.computeIfAbsent(module, ignored -> new BindState());
             int key = module.bind().get();
-            boolean pressed = !module.toggleBindBlocked() && module.bind().isDown();
+            boolean pressed = !module.toggleBindBlocked()
+                    && (module.bind().isDown() || InputTaps.tapped(key));
             BindModeSetting.Mode mode = module.bindMode().get();
-            updateBind(module, state, key, mode, pressed, canUseBind(client, module));
+            if (botRunning && pausedByBots(module)) pauseBind(module, state, pressed);
+            else updateBind(module, state, key, mode, pressed, canUseBind(client, module));
         }
+    }
+
+    /** While a bot runs, only the bots and the menu answer to their keys. */
+    private static boolean pausedByBots(Module module) {
+        return module.category() != Category.BOTS && !(module instanceof ClickGuiModule);
+    }
+
+    /** Lets go of a held module, and keeps track of the key so it does not fire when the bot stops. */
+    private static void pauseBind(Module module, BindState state, boolean pressed) {
+        if (state.holdingBind) module.setEnabled(false);
+        state.holdingBind = false;
+        state.pressed = pressed;
     }
 
     private static boolean canUseBind(Minecraft client, Module module) {
@@ -429,13 +475,26 @@ public class ModuleManager {
                 state.holdingBind = false;
                 module.setEnabled(false);
             } else if (canUseBind && pressed && !state.pressed) {
-                state.holdingBind = true;
-                module.setEnabled(true);
+                if (module.locked()) {
+                    tellLocked(module);
+                } else {
+                    state.holdingBind = true;
+                    module.setEnabled(true);
+                }
             }
         } else if (canUseBind && pressed && !state.pressed) {
-            module.toggle();
+            if (module.locked()) tellLocked(module);
+            else module.toggle();
         }
         state.pressed = pressed;
+    }
+
+    private static void tellLocked(Module module) {
+        var player = Minecraft.getInstance().player;
+        BotUnlock unlock = BotUnlock.of(module);
+        if (player == null || unlock == null) return;
+        player.sendSystemMessage(Component.literal(module.name() + " is locked: " + BotUnlock.format(StarBank.points()) + " of "
+                + BotUnlock.format(unlock.points) + " star points. Catch shooting stars on the title screen, or enter a code under Bots.").withStyle(ChatFormatting.YELLOW));
     }
 
     private static class BindState {
@@ -450,14 +509,14 @@ public class ModuleManager {
             // Menus / disconnect screens: only modules that opted in keep running.
             for (Module module : modules) {
                 if (module.isEnabled() && module.runsWithoutPlayer()) {
-                    module.tick(client);
+                    ModuleFaults.guard(module, () -> module.tick(client));
                 }
             }
             return;
         }
         for (Module module : modules) {
             if (module.isEnabled()) {
-                module.tick(client);
+                ModuleFaults.guard(module, () -> module.tick(client));
             }
         }
     }
@@ -468,7 +527,7 @@ public class ModuleManager {
         }
         for (Module module : modulesSnapshot) {
             if (module.isEnabled()) {
-                module.tickInput(client);
+                ModuleFaults.guard(module, () -> module.tickInput(client));
             }
         }
     }

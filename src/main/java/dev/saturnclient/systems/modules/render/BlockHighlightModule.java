@@ -33,7 +33,7 @@ public final class BlockHighlightModule extends Module {
     private boolean placed;
 
     public BlockHighlightModule() {
-        super("BlockHighlight", "Applies custom shaders to the block currently under your crosshair.", Category.RENDER);
+        super("Block Highlight", "Adds a glowing outline to the block you are looking at.", Category.RENDER);
     }
 
     public boolean active() {

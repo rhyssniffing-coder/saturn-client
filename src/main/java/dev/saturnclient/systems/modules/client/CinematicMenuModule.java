@@ -26,15 +26,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
 
-/** Controls the animated bus-stop main menu and its shared shader/audio layer. */
+/** Controls the animated Saturn title screen and its sounds. */
 public final class CinematicMenuModule extends Module {
     private static final String CINEMATIC = "Cinematic";
-    private static final String ORBIT = "Orbit";
     private static final String VANILLA = "Vanilla";
     private static final String OBSERVATORY = "Observatory";
 
     private final ModeSetting backgroundMode = addSetting(new ModeSetting("Background", CINEMATIC,
-            CINEMATIC, ORBIT, VANILLA));
+            CINEMATIC, VANILLA));
     private final ModeSetting scene = addSetting(new ModeSetting("Scene", OBSERVATORY, OBSERVATORY));
     private final ModeSetting skyTheme = addSetting(new ModeSetting("Sky theme", "Nebula", ObservatoryPalette.THEMES));
     private final ColorSetting customNebulaA = addSetting(new ColorSetting("Custom nebula A", 0xFF8B45F0));
@@ -53,17 +52,14 @@ public final class CinematicMenuModule extends Module {
     private final IntSetting hoverGlow = addSetting(new IntSetting("Hover glow", 80, 0, 100));
     private final IntSetting hoverBloom = addSetting(new IntSetting("Hover bloom", 12, 0, 24));
     private final BooleanSetting audio = addSetting(new BooleanSetting("Audio", true));
+    private final BooleanSetting updateCheck = addSetting(new BooleanSetting("Check for updates", true));
     private final BooleanSetting masterMute = addSetting(new BooleanSetting("Master mute", false));
     private final BooleanSetting music = addSetting(new BooleanSetting("Music", false));
     private final BooleanSetting loopMusic = addSetting(new BooleanSetting("Loop music", true));
     private final PercentSetting musicVolume = addSetting(new PercentSetting("Music volume", 70));
-    private final BooleanSetting engineAudio = addSetting(new BooleanSetting("Engine audio", false));
-    private final BooleanSetting doorAudio = addSetting(new BooleanSetting("Door audio", false));
-    private final BooleanSetting footstepAudio = addSetting(new BooleanSetting("Footstep audio", false));
     private final BooleanSetting thunderAudio = addSetting(new BooleanSetting("Thunder audio", true));
     private final BooleanSetting rainAudio = addSetting(new BooleanSetting("Rain audio", false));
     private final PercentSetting ambientVolume = addSetting(new PercentSetting("Ambient volume", 100));
-    private final PercentSetting engineVolume = addSetting(new PercentSetting("Engine volume", 22));
     private final PercentSetting rainVolume = addSetting(new PercentSetting("Rain volume", 18));
     private final PercentSetting thunderVolume = addSetting(new PercentSetting("Thunder volume", 12));
     private final SecondsSetting thunderInterval = addSetting(new SecondsSetting("Thunder interval", 4200, 300, 9000));
@@ -77,10 +73,13 @@ public final class CinematicMenuModule extends Module {
     {
         musicVolume.visibleWhen(music::get);
         loopMusic.visibleWhen(music::get);
-        engineVolume.visibleWhen(engineAudio::get);
         thunderVolume.visibleWhen(thunderAudio::get);
         rainVolume.visibleWhen(rainAudio::get);
         parallax.visibleWhen(() -> !lowMotion());
+        // Only the older scene used these, and there is a single scene now.
+        for (var unused : java.util.List.of(scene, glassOpacity, blurRadius, grain, skySaturn, earphoneSlider, earphoneX, earphoneY)) {
+            unused.visibleWhen(() -> !observatorySelected());
+        }
         skyTheme.visibleWhen(this::observatorySelected);
         shootingStars.visibleWhen(this::observatorySelected);
         aurora.visibleWhen(this::observatorySelected);
@@ -110,7 +109,7 @@ public final class CinematicMenuModule extends Module {
     private float thunderPulse;
     private int nextThunder = nextThunderInterval();
     public CinematicMenuModule() {
-        super("CinematicMenu", "Replaces the main menu with an animated Saturn bus-stop scene, shader GUI, and interactive audio.",
+        super("Cinematic Menu", "Replaces the title screen with the animated Saturn scene, with optional sounds and music.",
                 Category.CLIENT);
         setEnabled(true);
     }
@@ -152,6 +151,12 @@ public final class CinematicMenuModule extends Module {
         return isEnabled() && !VANILLA.equals(backgroundMode.get());
     }
 
+    /** Turns the animated title screen on, which is where the shooting star game runs. */
+    public void showStars() {
+        setEnabled(true);
+        if (!customMenu()) backgroundMode.selectChoice(CINEMATIC);
+    }
+
     /** True whenever the bus-stop background is selected, even if frames are still loading. */
     public boolean cinematicSelected() {
         return customMenu() && CINEMATIC.equals(backgroundMode.get());
@@ -181,10 +186,6 @@ public final class CinematicMenuModule extends Module {
         } catch (RuntimeException missing) {
             return false;
         }
-    }
-
-    public boolean orbit() {
-        return customMenu() && ORBIT.equals(backgroundMode.get());
     }
 
     public boolean skySaturn() {
@@ -229,18 +230,6 @@ public final class CinematicMenuModule extends Module {
         return audioEnabled() && music.get();
     }
 
-    public boolean engineEnabled() {
-        return audioEnabled() && engineAudio.get();
-    }
-
-    public boolean doorEnabled() {
-        return audioEnabled() && doorAudio.get();
-    }
-
-    public boolean footstepEnabled() {
-        return audioEnabled() && footstepAudio.get();
-    }
-
     public boolean thunderEnabled() {
         return audioEnabled() && thunderAudio.get();
     }
@@ -265,10 +254,6 @@ public final class CinematicMenuModule extends Module {
         return 0;
     }
 
-    public int engineVolume() {
-        return engineVolume.get();
-    }
-
     public boolean loopMusic() {
         return loopMusic.get();
     }
@@ -289,6 +274,10 @@ public final class CinematicMenuModule extends Module {
     /** Visual rain density only; the menu rain sound has been removed. */
     public int rainVolume() {
         return rainVolume.get();
+    }
+
+    public boolean checksForUpdates() {
+        return updateCheck.get();
     }
 
     public int thunderVolume() {

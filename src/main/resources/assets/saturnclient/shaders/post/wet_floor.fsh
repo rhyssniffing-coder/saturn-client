@@ -15,24 +15,28 @@ float noise(vec2 p){
   vec2 u=f*f*(3.0-2.0*f);
   return mix(mix(a,b,u.x)+(c-a)*u.y*(1.0-u.x)+(d-b)*u.x*u.y, 0.5, 0.0);
 }
+// Camera-relative position; Tint.w says whether clip depth runs from 0 to 1 or from -1 to 1.
 vec3 unproject(vec2 uv, float depth){
-  float z = depth * 2.0 - 1.0;
+  float z = Tint.w > 0.5 ? depth : depth * 2.0 - 1.0;
   vec4 w = InverseViewProjection * vec4(uv*2.0-1.0, z, 1.0);
-  return w.xyz / max(abs(w.w), 0.00001);
+  return abs(w.w) > 0.000001 ? w.xyz / w.w : vec3(0.0);
 }
 void main(){
   vec4 src = texture(InSampler, texCoord);
   float depth = texture(DepthSampler, texCoord).r;
-  if(depth >= 1.0){ fragColor = src; return; }
+  // The depth buffer is reversed: 0 is the empty sky.
+  if(depth <= 0.0 || depth >= 1.0){ fragColor = src; return; }
 
-  vec3 world = unproject(texCoord, depth);
-  vec3 rel = world - Camera.xyz;
+  vec3 rel = unproject(texCoord, depth);
+  vec3 world = rel + Camera.xyz;
   float dist = length(rel.xz);
 
   // V2: true floor mask from the surface normal (world-space derivatives),
   // instead of the old view-direction heuristic. Floors face up; walls do not.
-  vec3 n = normalize(cross(dFdx(world), dFdy(world)));
-  float floorMask = smoothstep(0.35, 0.85, abs(n.y));
+  vec3 n = cross(dFdx(rel), dFdy(rel));
+  n /= max(length(n), 1.0e-12);
+  // Surfaces above eye level that face up or down are ceilings, not floors.
+  float floorMask = smoothstep(0.35, 0.85, abs(n.y)) * (1.0 - step(0.0, rel.y));
 
   float nearMask = 1.0 - smoothstep(6.0, 40.0, dist);
   float wet = Config.y;

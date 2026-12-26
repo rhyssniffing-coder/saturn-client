@@ -30,7 +30,8 @@ __pycache__/
 *.jks
 .aws/
 .ssh/
-CLAUDE.md
 Grim-2.0/
 
 src/main/java/dev/saturnclient.zip
+src/main/java/dev/saturnclient/gui.zip
+.wrangler/

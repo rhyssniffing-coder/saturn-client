@@ -3,16 +3,14 @@ package dev.saturnclient.systems.modules.render;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ModuleToggleEvent;
-import dev.saturnclient.renderer.AccentWave;
 import dev.saturnclient.renderer.DigitAnimation;
 import dev.saturnclient.renderer.FrameClock;
-import dev.saturnclient.renderer.Glass;
 import dev.saturnclient.renderer.HudPopAnimation;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.SpringAnimation;
 import dev.saturnclient.renderer.TextRenderer;
-import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
@@ -31,29 +29,26 @@ import java.util.List;
 import java.util.Map;
 
 public final class DynamicIslandModule extends Module implements PlacedHudElement {
-    private static final float HEIGHT = 30;
-    private static final float EXPANDED_HEIGHT = 50;
-    private static final float RADIUS = 15;
-    private static final float PADDING = 12;
-    private static final float FONT_SIZE = 15;
+    private static final float HEIGHT = 24;
+    private static final float EXPANDED_HEIGHT = 34;
+    private static final float RADIUS = HudStyle.RADIUS;
+    /** How far the sides run in towards the bottom; the notch is wide at the screen edge. */
+    private static final float TAPER = 0.55f;
+    private static final float PADDING = 24;
+    private static final float FONT_SIZE = 13;
     private static final float DETAIL_GAP = 12;
-    private static final float TIMED_WIDTH = 150;
-    private static final float BAR_INSET = 8;
-    private static final float BAR_RADIUS = RADIUS - BAR_INSET;
-    private static final float BAR_HEIGHT = BAR_RADIUS * 2;
-    private static final float BAR_TOP = EXPANDED_HEIGHT - BAR_INSET - BAR_HEIGHT;
+    private static final float TIMED_WIDTH = 170;
+    private static final float BAR_HEIGHT = 4;
+    private static final float BAR_TOP = 23;
+    private static final int BAR_BLOCKS = 12;
+    private static final float LINE = 2.5f;
     private static final float COUNTER_SPEED = 1000;
     private static final long FINISHED_LINGER = 150_000_000L;
     private static final long DURATION = 1_000_000_000L;
-    private static final String BRAND_TEXT = "Saturn Client";
-    private static final Identifier LOGO = SaturnClient.id("icons/saturn-logo.png");
-    private static final float LOGO_U0 = 92 / 1024f;
-    private static final float LOGO_V0 = 253 / 1024f;
-    private static final float LOGO_U1 = 932 / 1024f;
-    private static final float LOGO_V1 = 771 / 1024f;
-    private static final float LOGO_ASPECT = 840 / 518f;
+    private static final String BRAND_TEXT = "SATURN  CLIENT";
+    private static final Identifier LOGO = SaturnClient.id("icons/saturn-mark.png");
+    private static final float LOGO_SIZE = 16;
     private static final float LOGO_GAP = 6;
-    private static final float LOGO_HEIGHT = 11;
     private final HudPlacement placement = new HudPlacement(0.5f, 0.016f, false).withCenterSnap();
     private final HudPopAnimation enablePop = new HudPopAnimation(true);
     private final FrameClock clock = new FrameClock();
@@ -65,7 +60,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
     private boolean muted;
 
     public DynamicIslandModule() {
-        super("DynamicIsland", "Shows Saturn Client notifications and status inside a dynamic island overlay.", Category.RENDER);
+        super("Dynamic Island", "Shows Saturn Client notifications and status in a notch at the top of the screen.", Category.RENDER);
         placement.restore(0.5f, 0.016f, 1, true);
     }
 
@@ -73,6 +68,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
         if (muted || !isEnabled() || module == this || module instanceof ClickGuiModule) return;
         var notice = post("module:" + module.name(), module.name());
         notice.detail = enabled ? "On" : "Off";
+        notice.toggle = true;
         notice.target = enabled ? 1 : 0;
         notice.accent = false;
         notice.timed = false;
@@ -119,6 +115,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
             if (notice == null) {
                 notice = post(key, module.name());
                 notice.detail = "On";
+                notice.toggle = true;
                 notice.target = 1;
                 notice.accent = false;
             }
@@ -184,10 +181,8 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
         pose.pushMatrix();
         float scale = placement.renderScale(client);
         pose.scale(scale);
-        try (var renderer = new Renderer2D(graphics)) {
-            TextRenderer title = renderer.text.withFont(TextRenderer.Font.INTER_MEDIUM);
-            float logoWidth = LOGO_HEIGHT * LOGO_ASPECT;
-            float contentLeft = PADDING + logoWidth + LOGO_GAP;
+        try (var renderer = new Renderer2D(graphics, TextRenderer.Font.HITMARKER)) {
+            float contentLeft = PADDING + LOGO_SIZE + LOGO_GAP;
             float digitWidth = 0;
             for (int digit = 0; digit <= 9; digit++) {
                 digitWidth = Math.max(digitWidth, renderer.text.measure(Integer.toString(digit), FONT_SIZE).width());
@@ -196,7 +191,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
                 var notice = layer.notice;
                 if (notice == null) continue;
                 if (!notice.shown) {
-                    notice.state.reset(Math.max(0, notice.target));
+                    notice.state.reset(notice.toggle && !notice.timed ? 1 - notice.target : Math.max(0, notice.target));
                     notice.shown = true;
                 }
                 if (notice.target >= 0) notice.state.update(notice.target, 30, 1, delta);
@@ -215,7 +210,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
                     notice.filled = false;
                 }
             }
-            float brandWidth = title.measure(BRAND_TEXT, FONT_SIZE).width();
+            float brandWidth = renderer.text.measure(BRAND_TEXT, FONT_SIZE).width();
             float targetWidth;
             float targetHeight = HEIGHT;
             if (sizing == null) {
@@ -224,11 +219,11 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
                 float counter = Long.toString(sizing.countdownLimit).length() * digitWidth
                         + renderer.text.measure(sizing.unit, FONT_SIZE).width();
                 targetWidth = Math.max(TIMED_WIDTH,
-                        contentLeft + title.measure(sizing.title, FONT_SIZE).width() + DETAIL_GAP + counter + PADDING);
+                        contentLeft + HudStyle.heavy(renderer, HudStyle.caps(sizing.title)).measure(HudStyle.caps(sizing.title), FONT_SIZE).width() + DETAIL_GAP + counter + PADDING);
                 targetHeight = EXPANDED_HEIGHT;
             } else {
-                float detail = renderer.text.measure(sizing.detail, FONT_SIZE).width();
-                targetWidth = contentLeft + title.measure(sizing.title, FONT_SIZE).width() + DETAIL_GAP + detail + PADDING;
+                float detail = HudStyle.heavy(renderer, HudStyle.caps(sizing.detail)).measure(HudStyle.caps(sizing.detail), FONT_SIZE).width();
+                targetWidth = contentLeft + HudStyle.heavy(renderer, HudStyle.caps(sizing.title)).measure(HudStyle.caps(sizing.title), FONT_SIZE).width() + DETAIL_GAP + detail + PADDING;
             }
             if (width.value() <= 0) {
                 width.reset(targetWidth);
@@ -239,21 +234,29 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
             placement.updateAnchored(client, panelWidth, panelHeight, HEIGHT);
             float x = placement.x();
             float y = placement.y();
-            int edges = placement.touchedEdges();
-            enablePop.apply(renderer, x, y, panelWidth, panelHeight, edges);
-            float radius = RADIUS;
+            enablePop.apply(renderer, x, y, panelWidth, panelHeight, placement.touchedEdges());
             float base = enablePop.value();
-            renderer.blur.frostedGlass(renderer, Glass.HUD, x, y, panelWidth, panelHeight, radius, ThemeColors.hudPanel());
+            // The notch hangs from the top edge of the screen. Its lower edge shows the state: lit for on, red for off.
+            float top = -4;
+            float full = y + panelHeight - top;
+            float in = panelHeight * TAPER;
+            int line = HudStyle.accent();
+            float lit = 1;
+            for (var layer : layers) {
+                var notice = layer.notice;
+                if (layer.leaving || notice == null) continue;
+                if (notice.toggle && !notice.timed) lit = Math.clamp(notice.state.value(), 0, 1);
+            }
+            line = SaturnStyle.mix(SaturnStyle.danger(), line, lit);
+            notch(renderer, x - 1.5f, panelWidth + 3, top, full + 2, in, 0x50000000);
+            notch(renderer, x, panelWidth, top, full, in, SaturnStyle.alpha(HudStyle.base(), 0xF0));
+            float slope = in / full * LINE;
+            HudStyle.shape(renderer, x + in - slope, x + panelWidth - in + slope, x + in, x + panelWidth - in,
+                    y + panelHeight - LINE, LINE, line, line);
             renderer.opacity(base);
 
-            float titleTop = title.topInBox(y, HEIGHT, FONT_SIZE);
-            float textTop = renderer.text.topInBox(y, HEIGHT, FONT_SIZE);
-            float baseline = titleTop + title.ascent(FONT_SIZE);
-            float logoX = x + PADDING;
-            float logoY = baseline - LOGO_HEIGHT;
-            SaturnStyle.orbit(renderer, logoX + logoWidth / 2, logoY + LOGO_HEIGHT / 2, LOGO_HEIGHT * 0.38f);
-            renderer.textures.iconRegion(LOGO, logoX, logoY, logoWidth, LOGO_HEIGHT,
-                    LOGO_U0, LOGO_V0, LOGO_U1, LOGO_V1, SaturnStyle.accent());
+            float textTop = renderer.text.topInBox(y - 2, HEIGHT, FONT_SIZE);
+            renderer.textures.icon(LOGO, x + PADDING, y - 2 + (HEIGHT - LOGO_SIZE) / 2, LOGO_SIZE, line);
 
             float left = x + contentLeft;
             float right = x + panelWidth - PADDING;
@@ -265,43 +268,47 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
                     renderer.opacity(opacity * base);
                     var notice = layer.notice;
                     if (notice == null) {
-                        title.draw(BRAND_TEXT, left, titleTop + shift, FONT_SIZE, SaturnStyle.text());
+                        renderer.text.draw(BRAND_TEXT, left, textTop + shift, FONT_SIZE, SaturnStyle.text());
                         continue;
                     }
-                    title.draw(notice.title, left, titleTop + shift, FONT_SIZE, SaturnStyle.text());
+                    String name = HudStyle.caps(notice.title);
+                    var heavy = HudStyle.heavy(renderer, name);
+                    heavy.draw(name, left, heavy.topInBox(y - 2, HEIGHT, FONT_SIZE) + shift, FONT_SIZE, SaturnStyle.text());
                     if (notice.timed) {
                         notice.digits.drawRight(renderer, right, textTop + shift, (glyphX, glyphY) -> SaturnStyle.text());
                     } else {
-                        int color = SaturnStyle.accent();
-                        float detailWidth = renderer.text.measure(notice.detail, FONT_SIZE).width();
-                        renderer.text.drawColored(notice.detail, right - detailWidth, textTop + shift, FONT_SIZE,
-                                AccentWave.text(color, notice.accent ? 1 : 0));
+                        String detail = HudStyle.caps(notice.detail);
+                        var small = HudStyle.heavy(renderer, detail);
+                        small.draw(detail, right - small.measure(detail, FONT_SIZE).width(),
+                                small.topInBox(y - 2, HEIGHT, FONT_SIZE) + shift, FONT_SIZE,
+                                notice.toggle ? SaturnStyle.mix(HudStyle.readable(SaturnStyle.danger()), HudStyle.accent(), Math.clamp(notice.state.value(), 0, 1))
+                                        : notice.accent ? HudStyle.accent() : SaturnStyle.muted());
                     }
                 }
             }
             float expanded = Math.clamp((panelHeight - HEIGHT) / (EXPANDED_HEIGHT - HEIGHT), 0, 1);
             if (expanded > 0.001f) {
-                float trackX = x + BAR_INSET;
-                float trackWidth = panelWidth - BAR_INSET * 2;
+                float trackX = x + PADDING;
+                float trackWidth = panelWidth - PADDING * 2;
                 for (var layer : layers) {
                     var notice = layer.notice;
                     float opacity = Math.clamp(layer.fade.value(), 0, 1) * expanded;
                     if (notice == null || !notice.timed || opacity <= 0.001f) continue;
                     renderer.opacity(opacity * base);
                     float barY = y + BAR_TOP + (1 - expanded) * -4;
-                    renderer.sdf.roundedRect(trackX, barY, trackWidth, BAR_HEIGHT, BAR_RADIUS, SaturnStyle.track());
-                    float progress = Math.clamp(notice.progress.value(), 0, 1);
-                    float fill = trackWidth * progress;
-                    if (fill > 0.5f) {
-                        renderer.sdf.clippedRoundedRect(trackX, barY, trackWidth, BAR_HEIGHT, BAR_RADIUS, SaturnStyle.ring(),
-                                trackX - 1, barY - 1, trackX + fill + (progress >= 1 ? 1 : 0), barY + BAR_HEIGHT + 1);
-                    }
+                    HudStyle.segments(renderer, trackX, barY, trackWidth, BAR_HEIGHT, BAR_BLOCKS, 2, 1, 0x24FFFFFF);
+                    HudStyle.segments(renderer, trackX, barY, trackWidth, BAR_HEIGHT, BAR_BLOCKS, 2,
+                            Math.clamp(notice.progress.value(), 0, 1), HudStyle.accent());
                 }
             }
             renderer.opacity(base);
         } finally {
             pose.popMatrix();
         }
+    }
+
+    private static void notch(Renderer2D renderer, float x, float width, float top, float height, float in, int color) {
+        HudStyle.shape(renderer, x, x + width, x + in, x + width - in, top, height, color, color);
     }
 
     private void showLayer(Notice target) {
@@ -403,6 +410,7 @@ public final class DynamicIslandModule extends Module implements PlacedHudElemen
         private String detail = "";
         private float target = -1;
         private boolean accent;
+        private boolean toggle;
         private boolean timed;
         private boolean shown;
         private boolean finished;

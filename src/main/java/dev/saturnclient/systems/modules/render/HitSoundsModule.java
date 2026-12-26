@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import net.minecraft.world.entity.LivingEntity;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.settings.BooleanSetting;
@@ -33,7 +34,7 @@ public final class HitSoundsModule extends Module {
     }
 
     public HitSoundsModule() {
-        super("HitSounds", "Plays hit feedback sounds and a chime when a hit target dies.", Category.RENDER);
+        super("Hit Sounds", "Plays a sound on each hit and a chime when your target dies.", Category.RENDER);
     }
 
     @EventHandler
@@ -47,7 +48,9 @@ public final class HitSoundsModule extends Module {
         if (hitSound.get() && client.player != null) {
             client.player.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, volume, 1.6f);
         }
-        if (killSound.get() && entity instanceof Player) {
+        if (killSound.get() && entity instanceof LivingEntity) {
+            // One watch per target, or a combo would ring once for every hit.
+            watches.removeIf(watch -> watch.entityId() == entity.getId());
             watches.add(new KillWatch(entity.getId(), System.currentTimeMillis()));
         }
     }
@@ -64,7 +67,8 @@ public final class HitSoundsModule extends Module {
         for (KillWatch watch : watches) {
             if (now - watch.at() > KILL_WINDOW_MS) continue;
             var entity = client.level.getEntity(watch.entityId());
-            boolean died = entity == null || !(entity instanceof Player target) || target.isDeadOrDying();
+            if (!(entity instanceof LivingEntity target)) continue; // left view, not killed
+            boolean died = target.isDeadOrDying();
             if (died && killSound.get() && client.player != null) {
                 client.player.playSound(SoundEvents.PLAYER_LEVELUP, vol, 1.25f);
             } else if (!died) {

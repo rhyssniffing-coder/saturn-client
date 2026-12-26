@@ -34,7 +34,7 @@ public final class CombatDebugModule extends Module {
     private final IntSetting reach = addSetting(new IntSetting("Reach", 3, 1, 6));
 
     public CombatDebugModule() {
-        super("Combat Debug", "Beta debug overlay: projected reach circle and hitboxes; no bypass claimed.", Category.COMBAT);
+        super("Combat Debug", "Draws your reach and nearby hitboxes, for testing.", Category.COMBAT);
     }
 
     private void render(Minecraft client, GuiGraphicsExtractor graphics) {
@@ -46,7 +46,7 @@ public final class CombatDebugModule extends Module {
         float width = graphics.guiWidth();
         float height = graphics.guiHeight();
         try (var renderer = new Renderer2D(graphics)) {
-            renderer.text.draw("Combat Debug - beta, local only", 8, 8, 9, ACCENT);
+            renderer.text.draw("Combat Debug - local only", 8, 8, 9, ACCENT);
             if (showReach.get()) {
                 reachCircle(renderer, client.player.position(), camera.position(), matrix,
                         width, height, reach.get(), ACCENT);

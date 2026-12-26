@@ -11,7 +11,9 @@ public enum Category {
     CLIENT("Client", "client"),
     MOVEMENT("Movement", "movement"),
     HUD("HUD", "hud"),
-    CONFIG("Config", "config");
+    CONFIG("Config", "config"),
+    BOTS("Bots", "bots"),
+    KEYBINDS("Keybinds", "keybinds");
 
     private final String title;
     private final Identifier icon;

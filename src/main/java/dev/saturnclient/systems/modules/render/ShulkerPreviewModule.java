@@ -22,7 +22,7 @@ public final class ShulkerPreviewModule extends Module {
     private final BooleanSetting showCounts = addSetting(new BooleanSetting("Show counts", true));
 
     public ShulkerPreviewModule() {
-        super("ShulkerPreview", "Previews shulker box contents when hovering the item.", Category.RENDER);
+        super("Shulker Preview", "Shows what is inside a shulker box when you hover over it.", Category.RENDER);
     }
 
     /** Called from the tooltip mixin; appends the container contents to the tooltip. */

@@ -22,7 +22,7 @@ public final class RotationsModule extends Module {
     private boolean wasSilent;
 
     public RotationsModule() {
-        super("Rotations", "Shows silent server side rotations on the HUD.", Category.RENDER);
+        super("Rotations", "Turns your own model in third person to where the server sees you looking.", Category.RENDER);
     }
 
     public void capture(Minecraft client) {

@@ -8,6 +8,7 @@ import dev.saturnclient.settings.Setting;
 import dev.saturnclient.systems.modules.Module;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -55,7 +56,7 @@ public final class CombatProfiles {
                     "VelocityModule", values("Mode", "Custom")
             ),
             "Cluster", Map.of(
-                    "BedMacroModule", values("Timing", "Next tick", "Self distance", 5, "Require air above", true),
+                    "BedMacroModule", values("Place delay", 2, "Self distance", 3, "Cooldown", 1000),
                     "AutoCrystalModule", values("Place delay", 2, "Break delay", 2),
                     "AnchorAuraModule", values("Explode delay", 2),
                     "AutoTotemModule", values("Mode", "Inventory")
@@ -110,11 +111,17 @@ public final class CombatProfiles {
         for (Change change : changes) {
             change.write(change.target());
         }
-        if (!changes.isEmpty() || !profile.equals(lastName)) {
-            lastApplied = List.copyOf(changes);
-            lastName = profile;
-        }
+        lastApplied = remember(lastApplied, changes);
+        lastName = profile;
         report("Apply", "Profile applied", profile, -1, changes.size() + " changed");
+    }
+
+    /** Profiles stack: revert always returns to the values from before the first one was applied. */
+    private static List<Change> remember(List<Change> earlier, List<Change> latest) {
+        Map<Setting<?>, Change> result = new LinkedHashMap<>();
+        for (Change change : earlier) result.put(change.setting(), change);
+        for (Change change : latest) result.putIfAbsent(change.setting(), change);
+        return List.copyOf(result.values());
     }
 
     public static void revert() {

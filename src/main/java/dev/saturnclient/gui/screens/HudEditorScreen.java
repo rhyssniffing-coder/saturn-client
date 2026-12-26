@@ -59,7 +59,6 @@ public final class HudEditorScreen extends Screen {
 
     @Override
     protected void init() {
-        if (hudPanel == null) UiSounds.play(SaturnSounds.PANEL_OPEN);
         overlay.init(width, height);
         hudPanel.init(width, height);
     }
@@ -80,8 +79,8 @@ public final class HudEditorScreen extends Screen {
         float scale = HudPlacement.scale(client);
         var viewport = GuiViewport.atScale(client, scale);
         float line = 1 / Math.max(client.getWindow().getGuiScale() * scale, 0.0001f);
-        int minor = SaturnStyle.divider();
-        int major = SaturnStyle.alpha(SaturnStyle.accent(), 0x28);
+        int minor = 0x0FFFFFFF;
+        int major = SaturnStyle.alpha(SaturnStyle.accent(), 0x34);
         int columns = (int) Math.ceil(viewport.width() / HudPlacement.GRID);
         int rows = (int) Math.ceil(viewport.height() / HudPlacement.GRID);
         graphics.pose().pushMatrix();

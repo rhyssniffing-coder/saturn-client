@@ -26,10 +26,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MaceItem;
 
 /**
- * Beta stun chain: two axe hits on a shielding target, then a locally counted
- * slot restore. No bypass is claimed and no web placement is performed.
+ * Stun slam: an axe hit disables the shield, and the mace smash follows a tick
+ * later while the victim cannot block. The axe hit deals no damage through the
+ * shield, so it neither uses up the fall nor starts the hurt cooldown.
  */
 public final class StunSlamModule extends Module {
     private static final int ROTATION_PRIORITY = 8;
@@ -37,8 +40,8 @@ public final class StunSlamModule extends Module {
     private final IntSetting range = addSetting(new IntSetting("Range", 3, 1, 6));
     private final IntSetting fov = addSetting(new IntSetting("FOV", 360, 0, 360));
     private final BooleanSetting shieldCheck = addSetting(new BooleanSetting("Shield check", true));
-    private final MillisecondsSetting hitDelay = addSetting(new MillisecondsSetting("Hit delay", 140, 0, 1000));
-    private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 10));
+    private final BooleanSetting needMace = addSetting(new BooleanSetting("Only with mace", true));
+    private final IntSetting slamDelay = addSetting(new IntSetting("Slam delay", 1, 1, 10));
     private final MillisecondsSetting cooldown = addSetting(new MillisecondsSetting("Cooldown", 500, 0, 5000));
 
     private enum Phase {
@@ -58,7 +61,7 @@ public final class StunSlamModule extends Module {
     private boolean attackSwapFailed;
 
     public StunSlamModule() {
-        super("Stun Slam", "Beta two-hit stun chain with locally counted slot restore; no bypass claimed.", Category.COMBAT);
+        super("Stun Slam", "While you fall onto someone holding up a shield: breaks the shield with your axe, then slams them with your mace.", Category.COMBAT);
     }
 
     @Override
@@ -87,6 +90,8 @@ public final class StunSlamModule extends Module {
         }
         if (phase == Phase.IDLE && !restorePending && ticks >= nextStartTick) {
             begin(client);
+        } else if (phase != Phase.IDLE && validTarget(client)) {
+            requestAim(client, aimPoint(client, target));
         }
     }
 
@@ -103,8 +108,10 @@ public final class StunSlamModule extends Module {
         if (phase == Phase.FIRST) {
             if (!swing(client)) return;
             phase = Phase.SECOND;
-            nextAttackTick = ticks + Math.max(1L, ticks(hitDelay.get()) + switchDelay.get());
-            return;
+            nextAttackTick = ticks + slamDelay.get();
+            // The slam only counts in the air, so it can't wait for a tick that starts on the ground.
+            if (!landsWithin(client.player, slamDelay.get())) return;
+            nextAttackTick = ticks;
         }
         if (ticks >= nextAttackTick && swing(client)) {
             reset(client, true);
@@ -117,6 +124,7 @@ public final class StunSlamModule extends Module {
         if (InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.AXES)) < 0) {
             return;
         }
+        if (needMace.get() && !canSlam(player)) return;
         var candidate = findTarget(client);
         if (candidate == null || !SlotSelection.begin(this, inventory)) {
             return;
@@ -130,6 +138,23 @@ public final class StunSlamModule extends Module {
         CombatLabState.report("StunSlam", "Target", CombatLabState.Phase.SEARCH, target.getName().getString(),
                 originalSlot, "owned");
         requestAim(client, aimPoint(client, target));
+    }
+
+    /** Falling far enough for the mace's smash bonus. */
+    private static boolean canSlam(LocalPlayer player) {
+        return !player.onGround() && !player.isFallFlying() && player.getDeltaMovement().y < 0
+                && player.fallDistance > MaceItem.SMASH_ATTACK_FALL_THRESHOLD
+                && InventoryUtils.findHotbar(player.getInventory(), Items.MACE) >= 0;
+    }
+
+    private static boolean landsWithin(LocalPlayer player, int ticks) {
+        double speed = player.getDeltaMovement().y;
+        double drop = 0;
+        for (int tick = 0; tick < ticks; tick++) {
+            drop += speed;
+            speed = (speed - player.getGravity()) * 0.98;
+        }
+        return !player.level().noCollision(player, player.getBoundingBox().expandTowards(0, drop, 0));
     }
 
     private Player findTarget(Minecraft client) {
@@ -159,18 +184,20 @@ public final class StunSlamModule extends Module {
             return;
         }
         var inventory = client.player.getInventory();
-        int axe = InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.AXES));
-        if (axe < 0 || !AttributeSwap.swap(client, axe)) {
+        boolean slam = phase == Phase.SECOND && canSlam(client.player);
+        int weapon = slam ? InventoryUtils.findHotbar(inventory, Items.MACE)
+                : InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.AXES));
+        if (weapon < 0 || !AttributeSwap.swap(client, weapon)) {
             attackSwapFailed = true;
             return;
         }
-        selectedSlot = axe;
-        if (inventory.getSelectedSlot() != axe || !SlotSelection.owns(this, inventory)) {
+        selectedSlot = weapon;
+        if (inventory.getSelectedSlot() != weapon || !SlotSelection.owns(this, inventory)) {
             attackSwapFailed = true;
             return;
         }
-        CombatLabState.report("StunSlam", "Axe swap", CombatLabState.Phase.SWAP,
-                target.getName().getString(), axe, "owned");
+        CombatLabState.report("StunSlam", slam ? "Mace swap" : "Axe swap", CombatLabState.Phase.SWAP,
+                target.getName().getString(), weapon, "owned");
     }
 
     private boolean swing(Minecraft client) {

@@ -18,7 +18,7 @@ public final class MultiActionsModule extends Module {
     private final BooleanSetting eat = addSetting(new BooleanSetting("Eat", true));
 
     public MultiActionsModule() {
-        super("MultiActions", "Allows attacking while eating, drinking, or shielding.", Category.PLAYER);
+        super("Multi Actions", "Lets you attack while eating, drinking or blocking with a shield.", Category.PLAYER);
     }
 
     @Override

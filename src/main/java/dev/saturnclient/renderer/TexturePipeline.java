@@ -25,6 +25,13 @@ public final class TexturePipeline {
         region(texture, x, y, width, height, 0, 0, 1, 1, tint);
     }
 
+    /** Full-colour item picture with crisp pixels. */
+    public void pixelArt(Identifier texture, float x, float y, float size, int tint) {
+        var loadedTexture = Minecraft.getInstance().getTextureManager().getTexture(texture);
+        quad(RenderPipelines.GUI_TEXTURED, loadedTexture.getTextureView(),
+                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), x, y, size, size, 0, 0, 1, 1, tint);
+    }
+
     public void icon(Identifier texture, float x, float y, float size, int tint) {
         var loadedTexture = IconTexture.get(texture);
         quad(Pipelines.ICON, loadedTexture.getTextureView(), loadedTexture.getSampler(),

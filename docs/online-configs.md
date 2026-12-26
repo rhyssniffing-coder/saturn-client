@@ -7,7 +7,7 @@ Configs are stored per config id (e.g. `mace`, `bedwars`). Anyone with the URL c
 **download** a config; uploading/deleting requires a shared token so random people
 can't overwrite your configs.
 
-## What you need to do once (requires your login — the assistant can't do this part)
+## What you need to do once (requires your login)
 
 1. Go to <https://dash.cloudflare.com> and sign in (Google SSO with your account is fine).
 2. Install Node.js if needed, then in a terminal:

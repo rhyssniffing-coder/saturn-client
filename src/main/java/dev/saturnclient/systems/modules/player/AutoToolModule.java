@@ -1,5 +1,8 @@
 package dev.saturnclient.systems.modules.player;
 
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.core.registries.Registries;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
@@ -32,8 +35,8 @@ public final class AutoToolModule extends Module {
     private boolean boundaryObserved;
 
     public AutoToolModule() {
-        super("AutoTool", "Beta: selects a locally best hotbar tool for the aimed block and restores the slot"
-                + " after a real tick boundary.", Category.PLAYER);
+        super("Auto Tool", "Switches to the fastest hotbar tool for the block you are mining and switches back"
+                + " afterwards.", Category.PLAYER);
     }
 
     @Override
@@ -58,8 +61,7 @@ public final class AutoToolModule extends Module {
                 return;
             }
             boolean stillMining = (!requireAttack.get() || client.options.keyAttack.isDown())
-                    && targetedBlock(client, current) != null
-                    && targetedBlock(client, current).equals(targetPos);
+                    && keepsTool(client, current);
             if (!stillMining) {
                 requestRestore();
             }
@@ -84,6 +86,17 @@ public final class AutoToolModule extends Module {
         restoreRequested = boundaryObserved = false;
     }
 
+    /** Moving on to another block that wants the same tool must not swap back and forth. */
+    private boolean keepsTool(Minecraft client, Inventory current) {
+        BlockPos pos = targetedBlock(client, current);
+        if (pos == null) return false;
+        if (!pos.equals(targetPos)) {
+            if (bestSlot(current, client.level.getBlockState(pos)) != selectedSlot) return false;
+            targetPos = pos;
+        }
+        return true;
+    }
+
     private BlockPos targetedBlock(Minecraft client, Inventory current) {
         if (!(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             return null;
@@ -102,13 +115,24 @@ public final class AutoToolModule extends Module {
             boolean correct = stack.isCorrectToolForDrops(state);
             if (preferCorrectTool.get() && !correct) continue;
             if (speed <= 1.0F && !correct) continue;
-            float score = speed + (correct ? 100.0F : 0.0F);
-            if (score > bestScore) {
+            if (speed > 1.0F) {
+                int efficiency = efficiency(stack);
+                if (efficiency > 0) speed += efficiency * efficiency + 1;
+            }
+            float score = speed + (correct ? 1000.0F : 0.0F);
+            if (score > bestScore || score == bestScore && slot == inventory.getSelectedSlot()) {
                 bestScore = score;
                 best = slot;
             }
         }
         return best;
+    }
+
+    private static int efficiency(ItemStack stack) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return 0;
+        return level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(Enchantments.EFFICIENCY)
+                .map(enchantment -> EnchantmentHelper.getItemEnchantmentLevel(enchantment, stack)).orElse(0);
     }
 
     private void requestRestore() {

@@ -51,6 +51,8 @@ java {
 }
 
 tasks.jar {
+	archiveFileName.set("Saturn ${project.version}.jar")
+
 	val projectName = project.name
 	inputs.property("projectName", projectName)
 
@@ -103,7 +105,7 @@ abstract class JarChecksumsTask : org.gradle.api.DefaultTask() {
 
 tasks.register<JarChecksumsTask>("jarChecksums") {
 	group = "verification"
-	description = "Print and write SHA-256 checksums for the built Saturn Client beta jars."
+	description = "Print and write SHA-256 checksums for the built Saturn Client jars."
 	jars.from(
 		tasks.named<Jar>("jar").flatMap(Jar::getArchiveFile),
 		tasks.named<Jar>("sourcesJar").flatMap(Jar::getArchiveFile)

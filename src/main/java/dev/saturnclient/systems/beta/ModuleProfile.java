@@ -14,7 +14,7 @@ public final class ModuleProfile {
     public record Info(String writes, String status, String tag, boolean newInBeta, boolean risky) {
     }
 
-    private static final String STATUS = "Beta";
+    private static final String STATUS = "1.0";
 
     public static Info of(Module module) {
         String description = module.description() == null ? "" : module.description().trim();
@@ -30,13 +30,13 @@ public final class ModuleProfile {
     /** Plain-language tooltip: beta build and no bypass claim. */
     public static String tooltip(Module module) {
         Info info = of(module);
-        return "Saturn Client beta. " + info.writes()
+        return "Saturn Client 1.0. " + info.writes()
                 + ". Effects are grouped by category, not audited per module. No anticheat bypass is claimed.";
     }
 
     private static String writes(Category category, String description) {
         String text = description.toLowerCase(Locale.ROOT);
-        if (category == Category.COMBAT || category == Category.MOVEMENT
+        if (category == Category.COMBAT || category == Category.MOVEMENT || category == Category.BOTS
                 || text.contains("packet") || text.contains("rotation") || text.contains("input")) {
             return "May affect input, state or packets (not audited)";
         }
@@ -51,7 +51,7 @@ public final class ModuleProfile {
     }
 
     private static boolean risky(Category category, String description) {
-        if (category == Category.COMBAT || category == Category.MOVEMENT) return true;
+        if (category == Category.COMBAT || category == Category.MOVEMENT || category == Category.BOTS) return true;
         String text = description.toLowerCase(Locale.ROOT);
         return text.contains("packet") || text.contains("rotation") || text.contains("input");
     }
