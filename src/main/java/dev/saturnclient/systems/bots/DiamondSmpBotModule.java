@@ -4,13 +4,12 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
-import dev.saturnclient.settings.BooleanSetting;
-import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.bots.BotSupplies.Need;
 import dev.saturnclient.systems.modules.combat.ShieldbreakerModule;
 import dev.saturnclient.utils.combat.ShieldStates;
 import dev.saturnclient.utils.combat.TargetFinder;
 import dev.saturnclient.utils.combat.Targets;
+import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
 import dev.saturnclient.utils.projectile.WeaponShot;
 import dev.saturnclient.utils.rotation.MoveFix;
@@ -54,6 +53,12 @@ public final class DiamondSmpBotModule extends SmpBotModule {
     private static final int HIT_WINDOW = 10;
     private static final int WEB_COOLDOWN = 12;
     private static final int HIT_WEB_COOLDOWN = 60;
+    /** Beyond the reach of a sword, within the reach of a placement. */
+    private static final double RUSH_FROM = 3.2;
+    private static final double WEB_RANGE = 4.8;
+    private static final double RUSH_SPEED = 0.15;
+    /** Later than this they finish the apple before the first hit. */
+    private static final int EATEN_TICKS = 16;
     private static final int DRAIN_MEMORY = 200;
     private static final int DRAIN_LIMIT = 2;
     private static final double RETREAT_WEB_RANGE = 4.5;
@@ -71,17 +76,10 @@ public final class DiamondSmpBotModule extends SmpBotModule {
     private static final List<Need> WEBS = List.of(
             new Need("cobwebs", stack -> stack.is(Items.COBWEB), 1, 4, 2, false),
             new Need("experience bottles", stack -> stack.is(Items.EXPERIENCE_BOTTLE), 1, 0, 2, false));
-    private final BooleanSetting stunWeb = addSetting(new BooleanSetting("Stun web", true));
-    private final BooleanSetting hitWeb = addSetting(new BooleanSetting("Web after hits", true));
-    private final BooleanSetting headWeb = addSetting(new BooleanSetting("Head web on walls", true));
-    private final BooleanSetting drain = addSetting(new BooleanSetting("Web drain", true));
-    private final BooleanSetting retreatWeb = addSetting(new BooleanSetting("Web when leaving", true));
-    private final BooleanSetting bubble = addSetting(new BooleanSetting("Web bubble to heal", true));
-    private final IntSetting spareWebs = addSetting(new IntSetting("Webs to save", 6, 0, 32));
-    private final BooleanSetting safeMend = addSetting(new BooleanSetting("Safe mend", true));
-    private final BooleanSetting mendInWebs = addSetting(new BooleanSetting("Mend inside webs", true));
-    private final IntSetting mendAt = addSetting(new IntSetting("Mend at durability", 60, 20, 250));
-    private final BooleanSetting undress = addSetting(new BooleanSetting("Take off finished armor", true));
+    private static final Playstyle DEFENSIVE = Playstyle.of("Defensive", "attacks while ahead and leaves the trade when they could come back.", Playstyle.Approach.DEFENSIVE);
+    private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "head-on all the time, turns combos into crits and never lets them heal.", Playstyle.Approach.AGGRESSIVE);
+    private static final Playstyle SAFE_AGRO = Playstyle.of("Safe-agro", "only goes all in when they are low or far behind, backs off early.", Playstyle.Approach.SAFE_AGRO);
+    private static final Playstyle PASSIVE = Playstyle.of("Passive", "lets them run into its webs, answers their hits and mends early.", Playstyle.Approach.PATIENT);
 
     private final BotPlace place = new BotPlace();
     private final BotMend mend = new BotMend();
@@ -103,11 +101,7 @@ public final class DiamondSmpBotModule extends SmpBotModule {
     private boolean mining;
 
     public DiamondSmpBotModule() {
-        super("Diamond SMP", "Diamond SMP PvP without pearls: stun webs, head webs on walls, web drains and safe mending.", false);
-        spareWebs.visibleWhen(() -> hitWeb.get() || headWeb.get());
-        mendInWebs.visibleWhen(safeMend::get);
-        mendAt.visibleWhen(safeMend::get);
-        undress.visibleWhen(safeMend::get);
+        super("Diamond SMP", "Diamond SMP with webs, no pearls.", false, DEFENSIVE, AGGRESSIVE, SAFE_AGRO, PASSIVE);
     }
 
     @Override
@@ -166,9 +160,17 @@ public final class DiamondSmpBotModule extends SmpBotModule {
         return !place.busy();
     }
 
+    private int mendAt() {
+        return style() == PASSIVE ? 100 : style() == AGGRESSIVE ? 30 : 60;
+    }
+
+    private int spareWebs() {
+        return style() == PASSIVE ? 4 : 6;
+    }
+
     @Override
     protected String errand(Minecraft client) {
-        return safeMend.get() && mend.wanted(client, mendAt.get()) ? "mend" : null;
+        return mend.wanted(client, mendAt()) ? "mend" : null;
     }
 
     @Override
@@ -197,11 +199,11 @@ public final class DiamondSmpBotModule extends SmpBotModule {
         if (!mend.busy()) {
             // The server may not have accepted every piece in one go.
             if (mend.undressed()) mend.dress(client);
-            if (!safeMend.get() || !quiet(threat) || !player.onGround() || player.isInWater() || inWeb(client)
-                    || place.busy() || itemUse.busy() || !mend.wanted(client, mendAt.get())) return false;
+            if (!quiet(threat) || !player.onGround() || player.isInWater() || inWeb(client)
+                    || place.busy() || itemUse.busy() || !mend.wanted(client, mendAt())) return false;
             mend.begin(client);
             mendSince = player.tickCount;
-            webbingIn = mendWebbed = mendInWebs.get() && webs(client) >= 2;
+            webbingIn = mendWebbed = webs(client) >= 2;
         }
         boolean covered = web(client, player.blockPosition()) && web(client, player.blockPosition().above());
         double distance = threat == null ? Double.POSITIVE_INFINITY : player.distanceTo(threat);
@@ -219,7 +221,7 @@ public final class DiamondSmpBotModule extends SmpBotModule {
         note((covered ? "inside webs, " : mendWebbed ? "webs did not hold, " : "") + mend.status(client));
         // With the enemy close the armor goes back on, and mending goes on for as long as the webs hold.
         if (danger) mend.dress(client);
-        mend.tick(client, itemUse, undress.get() && !danger);
+        mend.tick(client, itemUse, !danger);
         return mend.busy();
     }
 
@@ -266,7 +268,7 @@ public final class DiamondSmpBotModule extends SmpBotModule {
         var player = client.player;
         int age = player.tickCount - bubbleSince;
         if (!bubbling) {
-            if (!bubble.get() || !retreating() || threat == null || player.tickCount < bubbleReady || !player.onGround()
+            if (!retreating() || threat == null || player.tickCount < bubbleReady || !player.onGround()
                     || player.tickCount - retreatSince < BUBBLE_AFTER || player.distanceTo(threat) > BUBBLE_RANGE
                     || trapped(client, threat) || threat.getMainHandItem().has(DataComponents.KINETIC_WEAPON)
                     || player.isInWater() || webs(client) < 2 || place.busy() || itemUse.busy() || inWeb(client)) return false;
@@ -338,14 +340,14 @@ public final class DiamondSmpBotModule extends SmpBotModule {
 
     private void chooseWeb(Minecraft client, Player target) {
         int now = client.player.tickCount;
-        if (drain.get() && now - webbedAt < DRAIN_MEMORY && web(client, source(client, target.blockPosition(), FluidTags.WATER), "draining their water with a web")) return;
-        if (drain.get() && web(client, source(client, client.player.blockPosition(), FluidTags.LAVA), "covering lava with a web")) return;
+        if (now - webbedAt < DRAIN_MEMORY && web(client, source(client, target.blockPosition(), FluidTags.WATER), "draining their water with a web")) return;
+        if (web(client, source(client, client.player.blockPosition(), FluidTags.LAVA), "covering lava with a web")) return;
         // One web is enough: a second one would only shield them from our hits.
         if (now - webbedAt < WEB_COOLDOWN || trapped(client, target)) return;
         double distance = client.player.distanceTo(target);
         BlockPos feet = landing(client, target);
         if (retreating()) {
-            if (retreatWeb.get() && distance < RETREAT_WEB_RANGE && webFeet(client, target, feet, "webbing them to get away")) return;
+            if (distance < RETREAT_WEB_RANGE && webFeet(client, target, feet, "webbing them to get away")) return;
             return;
         }
         int sinceBreak = now - stunnedAt;
@@ -355,12 +357,20 @@ public final class DiamondSmpBotModule extends SmpBotModule {
             note("shield broken, hitting again to pop them up");
             return;
         }
-        boolean spare = webs(client) > spareWebs.get();
-        if (headWeb.get() && (stunned || spare) && (target.onGround() || stunned) && againstWall(client, target)
+        boolean spare = webs(client) > spareWebs();
+        if ((stunned || spare) && (target.onGround() || stunned) && againstWall(client, target)
                 && web(client, target.blockPosition().above(), "head web, they are against a wall")) return;
-        if (stunWeb.get() && stunned && webFeet(client, target, feet, "stun web, they are popped up with no shield")) return;
+        if (stunned && webFeet(client, target, feet, "stun web, they are popped up with no shield")) return;
+        if (distance < WEB_RANGE && shieldDown(client)
+                && webFeet(client, target, feet, "my shield is down, webbing them")) return;
+        if (style() != AGGRESSIVE && distance < WEB_RANGE && BotMelee.open(target) && target.getTicksUsingItem() < EATEN_TICKS
+                && webFeet(client, target, feet, "webbing them while they eat")) return;
+        Vec3 inward = client.player.position().subtract(target.position()).multiply(1, 0, 1).normalize();
+        if (style() == PASSIVE && spare && now - webbedAt > HIT_WEB_COOLDOWN && distance > RUSH_FROM && distance < WEB_RANGE
+                && target.onGround() && target.hurtTime == 0 && WeaponShot.motion(target).dot(inward) > RUSH_SPEED
+                && webFeet(client, target, feet, "webbing the floor in front of them")) return;
         boolean landed = target.getId() == attackedId && now - attackedAt < HIT_WINDOW && target.hurtTime > 0;
-        if (hitWeb.get() && spare && landed && now - webbedAt > HIT_WEB_COOLDOWN && !ShieldStates.INSTANCE.isUsingItem(target)) {
+        if (style() != AGGRESSIVE && spare && landed && now - webbedAt > HIT_WEB_COOLDOWN && !ShieldStates.INSTANCE.isUsingItem(target)) {
             webFeet(client, target, feet, "webbing them after a hit");
         }
     }
@@ -409,6 +419,14 @@ public final class DiamondSmpBotModule extends SmpBotModule {
             if (client.level.getBlockState(wall).isFaceSturdy(client.level, wall, side.getOpposite()) && reach.intersects(new AABB(wall))) return true;
         }
         return false;
+    }
+
+    private static boolean shieldDown(Minecraft client) {
+        var player = client.player;
+        var held = player.getOffhandItem();
+        if (held.is(Items.SHIELD)) return player.getCooldowns().isOnCooldown(held);
+        int slot = InventoryUtils.findHotbar(player.getInventory(), Items.SHIELD);
+        return slot >= 0 && player.getCooldowns().isOnCooldown(player.getInventory().getItem(slot));
     }
 
     private static boolean trapped(Minecraft client, Player target) {

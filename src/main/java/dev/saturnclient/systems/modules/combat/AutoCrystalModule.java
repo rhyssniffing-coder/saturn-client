@@ -25,11 +25,15 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Random;
 
 public final class AutoCrystalModule extends Module {
     private static final int FINISH_TICKS = 20;
+    /** Ticks without a crystal or base under the crosshair before your own item comes back. */
+    private static final int SWAP_BACK_TICKS = 10;
+    private static final int NO_LIMIT = 40;
     private static final Random RANDOM = new Random();
 
     private final IntSetting switchDelay = addSetting(new IntSetting("Switch delay", 1, 0, 20));
@@ -38,6 +42,14 @@ public final class AutoCrystalModule extends Module {
     private final BooleanSetting randomizeDelay = addSetting(new BooleanSetting("Randomize delay", true));
     private final BooleanSetting damageCheck = addSetting(new BooleanSetting("Damage check", false));
     private final HeartsSetting minDamage = addSetting(new HeartsSetting("Min damage", 2, 0, 20));
+    private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 16, 0, NO_LIMIT) {
+        @Override
+        protected String formatValue(int value) {
+            return value >= NO_LIMIT ? "No limit" : super.formatValue(value);
+        }
+    });
+    private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
+    private final BooleanSetting swapBack = addSetting(new BooleanSetting("Swap back", true));
     private final BooleanSetting breakLast = addSetting(new BooleanSetting("Break last", true));
     private final BooleanSetting obby = addSetting(new BooleanSetting("Obby", false));
     private long ticks;
@@ -45,6 +57,10 @@ public final class AutoCrystalModule extends Module {
     private long nextPlace;
     private long nextBreak;
     private int selectedSlot = -1;
+    /** Your own slot from before the module switched, and the slot it switched to. */
+    private int originalSlot = -1;
+    private int ownSlot = -1;
+    private long lastWork;
     private boolean pendingObby;
     private EndCrystal finishTarget;
     private long finishDeadline = -1;
@@ -60,6 +76,8 @@ public final class AutoCrystalModule extends Module {
         nextPlace = 0;
         nextBreak = 0;
         selectedSlot = -1;
+        originalSlot = ownSlot = -1;
+        lastWork = 0;
         pendingObby = obby.get();
         finishTarget = null;
         finishDeadline = -1;
@@ -79,11 +97,14 @@ public final class AutoCrystalModule extends Module {
             switchTick = selectedSlot < 0 ? ticks - switchDelay.get() : ticks;
             selectedSlot = currentSlot;
         }
+        if (ownSlot >= 0 && ownSlot != currentSlot) originalSlot = ownSlot = -1;
+        if (working(client)) lastWork = ticks;
+        else if (ticks - lastWork > SWAP_BACK_TICKS) restoreSlot(client);
 
         HitResult inputHit = client.hitResult;
         if (inputHit instanceof EntityHitResult hit && hit.getEntity() instanceof EndCrystal crystal) {
             if (ticks >= nextBreak && crystal.isAlive() && AttackUtils.isInRange(player, hit)) {
-                if (damageCheck.get() && !damagesEnemy(client, crystal)) {
+                if (damageCheck.get() && !damagesEnemy(client, crystal) || !safeForSelf(client, crystal.position())) {
                     return;
                 }
                 var stack = player.getMainHandItem();
@@ -104,7 +125,8 @@ public final class AutoCrystalModule extends Module {
 
         if (CrystalAuraModule.base(client.level.getBlockState(hit.getBlockPos()))) {
             pendingObby = false;
-            if (ticks < nextPlace || !canPlaceCrystal(client, hit.getBlockPos())) {
+            if (ticks < nextPlace || !canPlaceCrystal(client, hit.getBlockPos())
+                    || !safeForSelf(client, Vec3.atBottomCenterOf(hit.getBlockPos().above()))) {
                 return;
             }
             InteractionHand hand = prepareItem(client, Items.END_CRYSTAL);
@@ -121,6 +143,37 @@ public final class AutoCrystalModule extends Module {
         Player enemy = AnchorAuraModule.closestEnemy(client, false);
         return enemy != null
                 && AnchorDamage.crystalHealthDamage(client, enemy, crystal.position()) >= minDamage.get();
+    }
+
+    /** False when the blast would cost you more than you allow, or kill you. */
+    private boolean safeForSelf(Minecraft client, Vec3 crystal) {
+        var player = client.player;
+        if (AnchorDamage.harmless(player)) return true;
+        float damage = AnchorDamage.crystalHealthDamage(client, player, crystal);
+        if (maxSelfDamage.get() < NO_LIMIT && damage > maxSelfDamage.get()) return false;
+        // A totem in hand turns a deadly blast into a pop, which is your choice to make.
+        return !antiSuicide.get() || player.getMainHandItem().is(Items.TOTEM_OF_UNDYING)
+                || player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+                || damage < player.getHealth() + player.getAbsorptionAmount() - 1;
+    }
+
+    private static boolean working(Minecraft client) {
+        if (client.hitResult instanceof EntityHitResult hit) return hit.getEntity() instanceof EndCrystal;
+        return client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
+                && CrystalAuraModule.base(client.level.getBlockState(hit.getBlockPos()));
+    }
+
+    /** Puts your own item back, unless you have changed slots yourself since. */
+    private void restoreSlot(Minecraft client) {
+        var player = client.player;
+        if (player != null && swapBack.get() && originalSlot >= 0 && ownSlot == player.getInventory().getSelectedSlot()
+                && !SlotSelection.isOwned()) {
+            player.getInventory().setSelectedSlot(originalSlot);
+            SlotSelection.syncCarriedItem(client);
+            selectedSlot = originalSlot;
+            switchTick = ticks;
+        }
+        originalSlot = ownSlot = -1;
     }
 
     /** Extra 0..delay ticks so repeated actions don't land on a metronome. */
@@ -181,6 +234,8 @@ public final class AutoCrystalModule extends Module {
             if (slot < 0) {
                 return null;
             }
+            if (originalSlot < 0) originalSlot = player.getInventory().getSelectedSlot();
+            ownSlot = slot;
             player.getInventory().setSelectedSlot(slot);
             SlotSelection.syncCarriedItem(client);
             selectedSlot = slot;
@@ -198,10 +253,11 @@ public final class AutoCrystalModule extends Module {
         // Toggling off with a crystal under the crosshair still lands that one break.
         var client = Minecraft.getInstance();
         finishTarget = null;
+        restoreSlot(client);
         if (breakLast.get() && client.player != null && client.level != null
                 && client.hitResult instanceof EntityHitResult hit
                 && hit.getEntity() instanceof EndCrystal crystal && crystal.isAlive()
-                && AttackUtils.isInRange(client.player, hit)) {
+                && AttackUtils.isInRange(client.player, hit) && safeForSelf(client, crystal.position())) {
             finishTarget = crystal;
             finishDeadline = client.player.tickCount + FINISH_TICKS;
         }

@@ -34,7 +34,6 @@ public final class CombatProfiles {
                     "CrystalAuraModule", values("Break delay", 2, "Max self damage", 8, "Raycast", "Normal"),
                     "AutoCrystalModule", values("Break delay", 2, "Place delay", 2),
                     "AutoTotemModule", values("Mode", "Inventory"),
-                    "CriticalsModule", values("Mode", "Legit"),
                     "VelocityModule", values("Mode", "Conservative")
             ),
             "Anchor Balanced", Map.of(
@@ -45,7 +44,6 @@ public final class CombatProfiles {
             ),
             "Saturn Guard", Map.of(
                     "AutoTotemModule", values("Mode", "Inventory"),
-                    "CriticalsModule", values("Mode", "Legit"),
                     "VelocityModule", values("Mode", "Conservative"),
                     "CrystalAuraModule", values("Max self damage", 4, "Raycast", "Normal")
             ),

@@ -26,13 +26,14 @@ public final class ClickerModule extends Module {
     private final MillisecondsSetting minDelay = addSetting(new MillisecondsSetting("Min delay", 80, 20, 500));
     private final MillisecondsSetting maxDelay = addSetting(new MillisecondsSetting("Max delay", 140, 20, 1000));
     private final IntSetting jitter = addSetting(new IntSetting("Jitter (ms)", 25, 0, 200));
+    private final BooleanSetting waitForCooldown = addSetting(new BooleanSetting("Wait for cooldown", true));
     private final BooleanSetting requireHold = addSetting(new BooleanSetting("Require hold", true));
     private final BooleanSetting playersOnly = addSetting(new BooleanSetting("Players only", true));
 
     private long nextClick = Long.MAX_VALUE;
 
     public ClickerModule() {
-        super("Clicker", "Keeps hitting at a steady, slightly random pace while you hold attack.", Category.COMBAT);
+        super("Clicker", "Keeps hitting while you hold attack, each time your weapon is fully charged. Turn off Wait for cooldown for fast clicking on old-combat servers.", Category.COMBAT);
     }
 
     @Override
@@ -58,6 +59,9 @@ public final class ClickerModule extends Module {
         }
         long now = System.nanoTime();
         if (now < nextClick) {
+            return;
+        }
+        if (waitForCooldown.get() && !AttackUtils.fullStrength(player)) {
             return;
         }
         Rotation rotation = SaturnClient.ROTATIONS.packetRotation();

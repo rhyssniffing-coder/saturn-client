@@ -6,6 +6,7 @@ import dev.saturnclient.gui.screens.GambleScreen;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.modules.render.CapeModule;
+import dev.saturnclient.systems.stars.BoardNotice;
 import dev.saturnclient.systems.stars.StarGame;
 import dev.saturnclient.utils.network.RecentServers;
 
@@ -276,6 +277,8 @@ public final class ObservatoryMenuRenderer {
         try (var fade = r.pushOpacity(intro)) {
             StarGame.drawHud(r, PALETTE, left, right, top, first.h + 10 * ui, corner, mouseX, mouseY, still);
         }
+        float noticeY = corner ? top + first.h + 43 * ui : accountY + accountH + 8 * ui;
+        BoardNotice.draw(r, accountX + accountW, noticeY, ui, frameDelta, intro * StarGame.menuOpacity(), mouseX, mouseY);
     }
 
     /** True over anything the menu itself reacts to. */
@@ -452,7 +455,7 @@ public final class ObservatoryMenuRenderer {
     public static boolean clicked(MouseButtonEvent event) {
         if (!active || screen == null || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         double mx = event.x(), my = event.y();
-        if (StarGame.clicked(mx, my, overButton(mx, my))) return true;
+        if (BoardNotice.clicked(mx, my) || StarGame.clicked(mx, my, overButton(mx, my))) return true;
         Minecraft minecraft = Minecraft.getInstance();
         Slot last = stackSlot(Kind.LAST_PLAYED);
 

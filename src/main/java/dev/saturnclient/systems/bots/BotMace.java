@@ -2,7 +2,6 @@ package dev.saturnclient.systems.bots;
 
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.utils.combat.AttackUtils;
-import dev.saturnclient.utils.combat.EnemyRaycast;
 import dev.saturnclient.utils.combat.ShieldBlockUtils;
 import dev.saturnclient.utils.player.AttributeSwap;
 import dev.saturnclient.utils.player.InventoryUtils;
@@ -13,6 +12,7 @@ import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.ItemTags;
@@ -37,14 +37,21 @@ final class BotMace {
     private static final double SIDE_DRAG = 0.91;
     private static final int MAX_FALL_TICKS = 80;
     private static final double REACH = 2.95;
+    /** A spear hits from up to 4.5 blocks away, and the hit still counts after a swap in the same tick. */
+    private static final double SPEAR_REACH = 4.4;
 
     /** Lunge pushes this much per level along the look direction. */
     private static final double LUNGE_PER_LEVEL = 0.458;
     private static final int LUNGE_FOOD = 7;
-    private static final int LUNGE_COOLDOWN = 25;
+    private static final int LUNGE_COOLDOWN = 13;
     private static final int LUNGE_TICKS = 4;
     private static final double LUNGE_TOLERANCE = 4;
+    private static final double BEHIND = 1.6;
 
+    private static final int SPEAR_CHARGE_TICKS = 24;
+    private static final double STEERED_MISS = 1.5;
+    private boolean reach;
+    private boolean holding;
     private boolean lunging;
     private Rotation lunge;
     private int lungeSince;
@@ -122,6 +129,34 @@ final class BotMace {
         lunging = allowed;
     }
 
+    /** Dives with the spear in the hand and swaps in the tick of the hit, which reaches further than the mace. */
+    void spearing(boolean reach) {
+        this.reach = reach;
+    }
+
+    boolean lungeReady(Minecraft client) {
+        return canLunge(client) && client.player.tickCount >= lungeReady && !SlotSelection.isOwned();
+    }
+
+    /** Takes the spear into the hand for a dive that only its reach can still save. */
+    private void holdSpear(Minecraft client, Player target) {
+        LocalPlayer player = client.player;
+        if (holding && (player.onGround() || player.isInWater() || player.isFallFlying())) finish(client);
+        if (!reach || player.onGround() || player.isInWater() || player.isFallFlying()) return;
+        if (!holding) {
+            // Every switch empties the charge, and a smash without one loses most of its Density.
+            int ticks = landing(player, target);
+            double miss = miss(player, target, ticks).horizontalDistance();
+            if (ticks < SPEAR_CHARGE_TICKS || ticks >= MAX_FALL_TICKS || miss > SPEAR_REACH || miss < STEERED_MISS || canLunge(client)) return;
+            int slot = spear(player);
+            if (slot < 0 || lunge != null || originalSlot >= 0 || SlotSelection.isOwned() || player.isUsingItem()
+                    || !SlotSelection.begin(this, player.getInventory())) return;
+            originalSlot = player.getInventory().getSelectedSlot();
+            holding = true;
+            AttributeSwap.swap(client, slot);
+        }
+    }
+
     boolean canLunge(Minecraft client) {
         return lunging && client.player.getFoodData().getFoodLevel() >= LUNGE_FOOD && lungeLevel(client) > 0;
     }
@@ -147,6 +182,10 @@ final class BotMace {
                     || player.isFallFlying() || player.isInWater() || !canLunge(client)) return false;
             int ticks = landing(player, target);
             Vec3 miss = miss(player, target, ticks);
+            // Behind a shield there is no block, so without an axe the lunge goes past them.
+            if (target.isBlocking() && InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES)) < 0) {
+                miss = miss.add(BotNavigator.flat(miss).scale(BEHIND));
+            }
             double steerable = 0.012 * ticks * ticks * 0.5;
             if (ticks < 5 || miss.horizontalDistance() < Math.max(1.5, steerable)) return false;
             double reach = LUNGE_PER_LEVEL * lungeLevel(client) * glide(ticks);
@@ -182,17 +221,19 @@ final class BotMace {
     boolean strike(Minecraft client, Player target) {
         LocalPlayer player = client.player;
         restore(client);
-        if (originalSlot >= 0 || SlotSelection.isOwned() || player.isHandsBusy() || !falling(player)
+        holdSpear(client, target);
+        if (!holding && (originalSlot >= 0 || SlotSelection.isOwned()) || player.isHandsBusy() || !falling(player)
                 || fallen <= SMASH_FALL || !target.isAlive()) return false;
         int mace = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(Items.MACE));
-        if (mace < 0 || BotMelee.gap(player, target) > BotMelee.REACH) return false;
+        if (mace < 0 || BotMelee.gap(player, target) > (holding ? SPEAR_REACH : BotMelee.REACH)) return false;
         if (reachesNextTick(player, target)) return false;
         Rotation sent = SaturnClient.ROTATIONS.serverRotation();
-        if (sent == null || EnemyRaycast.trace(client, target, sent) == null || !player.hasLineOfSight(target)
+        if (sent == null || !aimedAt(player, target, sent) || !player.hasLineOfSight(target)
                 || !AttackUtils.canAttack(client, target)) return false;
         if (player.isUsingItem()) client.gameMode.releaseUsingItem(player);
-        int selected = player.getInventory().getSelectedSlot();
-        if (!SlotSelection.begin(this, player.getInventory())) return false;
+        int selected = holding ? originalSlot : player.getInventory().getSelectedSlot();
+        if (!holding && !SlotSelection.begin(this, player.getInventory())) return false;
+        holding = false;
         if (ShieldBlockUtils.wouldBlockAttack(client, target)) {
             int axe = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES));
             if (axe >= 0) AttributeSwap.attackWithSlot(client, target, axe);
@@ -202,6 +243,14 @@ final class BotMace {
         restoreTick = player.tickCount + 1;
         if (hit) fallen = 0;
         return hit;
+    }
+
+    /** The crosshair is on the enemy within reach of what is in the hand; the spear cannot hit anyone up close, the mace can. */
+    private boolean aimedAt(LocalPlayer player, Player target, Rotation sent) {
+        Vec3 eyes = player.getEyePosition();
+        var box = target.getBoundingBox();
+        double range = holding ? SPEAR_REACH : BotMelee.REACH;
+        return box.contains(eyes) || box.clip(eyes, eyes.add(sent.direction().scale(range))).isPresent();
     }
 
     /**
@@ -236,12 +285,13 @@ final class BotMace {
     }
 
     void restore(Minecraft client) {
-        if (originalSlot < 0 || client.player != null && client.player.tickCount < restoreTick
+        if (holding || originalSlot < 0 || client.player != null && client.player.tickCount < restoreTick
                 && client.player.tickCount >= restoreTick - 1) return;
         finish(client);
     }
 
     void finish(Minecraft client) {
+        holding = false;
         if (originalSlot < 0) return;
         boolean mine = client.player != null && SlotSelection.owns(this, client.player.getInventory());
         SlotSelection.complete(this, mine ? originalSlot : -1);

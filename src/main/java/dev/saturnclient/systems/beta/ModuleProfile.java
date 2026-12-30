@@ -14,7 +14,7 @@ public final class ModuleProfile {
     public record Info(String writes, String status, String tag, boolean newInBeta, boolean risky) {
     }
 
-    private static final String STATUS = "1.0";
+    private static final String STATUS = BetaBuildInfo.version();
 
     public static Info of(Module module) {
         String description = module.description() == null ? "" : module.description().trim();
@@ -30,7 +30,7 @@ public final class ModuleProfile {
     /** Plain-language tooltip: beta build and no bypass claim. */
     public static String tooltip(Module module) {
         Info info = of(module);
-        return "Saturn Client 1.0. " + info.writes()
+        return "Saturn Client " + BetaBuildInfo.version() + ". " + info.writes()
                 + ". Effects are grouped by category, not audited per module. No anticheat bypass is claimed.";
     }
 

@@ -2,7 +2,6 @@ package dev.saturnclient.systems.bots;
 
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.mixin.LocalPlayerInputAccess;
-import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.bots.BotSupplies.Need;
 import dev.saturnclient.utils.projectile.WeaponShot;
 import dev.saturnclient.utils.rotation.Rotation;
@@ -28,10 +27,11 @@ public final class ElytraMaceBotModule extends PvpBotModule {
             new Need("flight armor", stack -> BotInventory.elytra(stack) || BotInventory.chestplate(stack), 1, 0, 0, false),
             new Need("wind charges", stack -> stack.is(Items.WIND_CHARGE), 1, 4, 1, false));
     private static final double GLIDE_HEIGHT = 2;
-    private final IntSetting launchRange = addSetting(new IntSetting("Launch range", 16, 4, 32));
-    private final IntSetting dive = addSetting(new IntSetting("Dive angle", 40, 30, 50));
-    private final IntSetting pull = addSetting(new IntSetting("Pull up angle", 25, 10, 45));
-    private final IntSetting drop = addSetting(new IntSetting("Drop height", 3, 2, 8));
+    private static final int DIVE_ANGLE = 40;
+    private static final int PULL_ANGLE = 25;
+    private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "short hops on top of them, one after the other.", Playstyle.Approach.AGGRESSIVE);
+    private static final Playstyle HIT_AND_RUN = Playstyle.of("Hit and run", "one dive, gets away on foot and flies back in from range.", Playstyle.Approach.HIT_AND_RUN);
+    private static final Playstyle OPPORTUNIST = Playstyle.of("Opportunist", "fights on the ground and takes off when they eat, get hit or are low.", Playstyle.Approach.OPPORTUNIST);
 
     private GlidePlanner.Plan plan;
     private int planned;
@@ -40,7 +40,7 @@ public final class ElytraMaceBotModule extends PvpBotModule {
     private boolean startedInChestplate;
 
     public ElytraMaceBotModule() {
-        super("Elytra Mace Bot", "Rocket-free elytra mace: wind charge takeoff, planned glide, chestplate swap and smash.", true);
+        super("Elytra Mace Bot", "Elytra mace without rockets.", true, AGGRESSIVE, HIT_AND_RUN, OPPORTUNIST);
     }
 
     @Override
@@ -82,6 +82,8 @@ public final class ElytraMaceBotModule extends PvpBotModule {
             return;
         }
         plan = null;
+        if (player.onGround() && style() == OPPORTUNIST && !opening(target)) return;
+        if (player.onGround() && style() != AGGRESSIVE && pearlCatch(client, target)) return;
         if (player.onGround()) {
             takeOff(client, horizontal);
             return;
@@ -99,7 +101,7 @@ public final class ElytraMaceBotModule extends PvpBotModule {
     }
 
     private void takeOff(Minecraft client, double horizontal) {
-        if (horizontal > launchRange.get() || !canWindLaunch(client)) return;
+        if (horizontal > (style() == HIT_AND_RUN ? 24 : style() == AGGRESSIVE ? 8 : 16) || !canWindLaunch(client)) return;
         if (!BotInventory.wearingElytra(client) && horizontal > Math.max(FLIGHT_DISTANCE, releaseRadius(client))
                 && BotInventory.flightArmor(client)) {
             swap(client, true);
@@ -110,7 +112,7 @@ public final class ElytraMaceBotModule extends PvpBotModule {
 
     private void glide(Minecraft client, Player target, double horizontal, double above) {
         var player = client.player;
-        if (horizontal <= releaseRadius(client) && above >= drop.get() && swap(client, false)) return;
+        if (horizontal <= releaseRadius(client) && above >= dropHeight() && swap(client, false)) return;
         int age = player.tickCount - planned;
         if (plan == null || age < 0 || age >= PLAN_TICKS) {
             planned = player.tickCount;
@@ -120,7 +122,7 @@ public final class ElytraMaceBotModule extends PvpBotModule {
             Vec3 motion = WeaponShot.motion(target);
             var cursor = new BlockPos.MutableBlockPos();
             plan = GlidePlanner.plan(new GlidePlanner.Flight(position.x, position.y, position.z, speed.x, speed.y, speed.z),
-                    new GlidePlanner.Goal(enemy.x, enemy.y, enemy.z, motion.x, motion.z, drop.get()), -pull.get(), dive.get(),
+                    new GlidePlanner.Goal(enemy.x, enemy.y, enemy.z, motion.x, motion.z, dropHeight()), -PULL_ANGLE, DIVE_ANGLE,
                     (x, y, z) -> {
                         for (int corner = 0; corner < 4; corner++) {
                             cursor.set(Mth.floor(x + (corner % 2 == 0 ? -WALL_MARGIN : WALL_MARGIN)), Mth.floor(y + 0.3),
@@ -133,6 +135,10 @@ public final class ElytraMaceBotModule extends PvpBotModule {
         note(plan.crashes() ? "no clear way, gliding as long as possible" : plan.arrives() ? "gliding in for the smash"
                 : plan.pitch() < 0 ? "gaining height" : "building speed");
         SaturnClient.ROTATIONS.requestSilent(new Rotation(Mth.wrapDegrees(plan.yaw()), plan.pitch()), 25, ROTATION_PRIORITY);
+    }
+
+    private int dropHeight() {
+        return style() == HIT_AND_RUN ? 5 : style() == AGGRESSIVE ? 2 : 3;
     }
 
     /** Start the drop early enough that the remaining glide speed carries the player onto the target. */

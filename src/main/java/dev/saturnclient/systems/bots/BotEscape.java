@@ -15,6 +15,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BaseFireBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,6 +25,7 @@ import java.util.List;
 
 /** Ways out of trouble: where to land, where to hide and where to throw a pearl. */
 final class BotEscape {
+    private static final int GROUND_SEARCH = 32;
     private static final int[] TURNS = {0, 45, -45, 90, -90, 135, -135, 180};
     private static final int AIR_TICKS = 60;
     private static final double AIR_CONTROL = 0.02;
@@ -59,6 +61,7 @@ final class BotEscape {
         return way != null ? way : steer(client, wanted, ignoreFall, true);
     }
 
+    /** {@code ignoreFire} also accepts landing in a web. */
     private static Vec3 steer(Minecraft client, Vec3 wanted, boolean ignoreFall, boolean ignoreFire) {
         if (landsSafely(client, wanted, ignoreFall, ignoreFire)) return wanted;
         Vec3 base = wanted.lengthSqr() > 1.0e-6 ? wanted : new Vec3(0, 0, 1);
@@ -94,6 +97,8 @@ final class BotEscape {
                 for (double[] corner : CORNERS) {
                     cursor.set(Mth.floor(x + corner[0]), cell, Mth.floor(z + corner[1]));
                     var state = level.getBlockState(cursor);
+                    // Being stuck in a web is worth steering around, but it breaks the fall.
+                    if (state.is(Blocks.COBWEB)) return ignoreFire;
                     if (BotNavigator.harmful(state) && !(ignoreFire && state.getBlock() instanceof BaseFireBlock)) return false;
                     if (state.getFluidState().is(FluidTags.WATER)) return true;
                     var shape = state.getCollisionShape(level, cursor);
@@ -115,6 +120,16 @@ final class BotEscape {
     private static boolean solid(ClientLevel level, BlockPos.MutableBlockPos cursor, double x, double y, double z) {
         cursor.set(Mth.floor(x), Mth.floor(y), Mth.floor(z));
         return !level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty();
+    }
+
+    /** Height above the block underneath, or infinity over the void. */
+    static double ground(ClientLevel level, LocalPlayer player) {
+        var cursor = new BlockPos.MutableBlockPos();
+        for (int down = 0; down < GROUND_SEARCH; down++) {
+            cursor.set(player.getX(), player.getY() - down, player.getZ());
+            if (!BotNavigator.empty(level, cursor)) return player.getY() - cursor.getY() - 1;
+        }
+        return Double.POSITIVE_INFINITY;
     }
 
     /** A reachable spot away from the enemy, out of their sight if possible, that they cannot get to first. */

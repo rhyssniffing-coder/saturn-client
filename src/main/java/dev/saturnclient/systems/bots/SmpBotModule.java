@@ -1,9 +1,5 @@
 package dev.saturnclient.systems.bots;
 
-import dev.saturnclient.settings.BooleanSetting;
-import dev.saturnclient.settings.HeartsSetting;
-import dev.saturnclient.settings.IntSetting;
-import dev.saturnclient.settings.PercentSetting;
 import dev.saturnclient.systems.bots.BotSupplies.Need;
 import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationUtils;
@@ -33,13 +29,13 @@ public class SmpBotModule extends PvpBotModule {
     private static final List<Holder<MobEffect>> BUFFS = List.of(MobEffects.STRENGTH, MobEffects.SPEED,
             MobEffects.FIRE_RESISTANCE, MobEffects.REGENERATION);
     private static final List<Need> KIT = List.of(new Need("buff potions", SmpBotModule::buff, 2, 0, 4, false));
-    private final HeartsSetting totemHealth = addSetting(new HeartsSetting("Totem health", 12, 2, 20));
-    private final PercentSetting gappleHealth = addSetting(new PercentSetting("Gapple health", 65));
-    private final BooleanSetting shield = addSetting(new BooleanSetting("Shield when healthy", true));
-    private final BooleanSetting potions = addSetting(new BooleanSetting("Buff potions", true));
-    private final IntSetting buffTimer = addSetting(new IntSetting("Rebuff seconds", 3, 1, 10));
-    private final BooleanSetting pearls = new BooleanSetting("Pearl chase", true);
-    private final IntSetting pearlDistance = new IntSetting("Pearl distance", 18, 10, 40);
+    private static final int REBUFF_TICKS = 60;
+    private static final int PEARL_DISTANCE = 18;
+    private static final int RUSH_PEARL_DISTANCE = 10;
+    private static final Playstyle DEFENSIVE = Playstyle.of("Defensive", "attacks while ahead and leaves the trade when they could come back.", Playstyle.Approach.DEFENSIVE);
+    private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "head-on all the time, turns combos into crits and never lets them heal.", Playstyle.Approach.AGGRESSIVE);
+    private static final Playstyle SAFE_AGRO = Playstyle.of("Safe-agro", "only goes all in when they are low or far behind, backs off early.", Playstyle.Approach.SAFE_AGRO);
+    private static final Playstyle PASSIVE = Playstyle.of("Passive", "lets them come, answers their hits, heals to full and drains their supplies.", Playstyle.Approach.PATIENT);
     private final boolean pearlKit;
 
     private boolean needsTotem;
@@ -48,19 +44,18 @@ public class SmpBotModule extends PvpBotModule {
     private int pearlReady;
 
     public SmpBotModule() {
-        this("SMP Bot", "Survival PvP: totem or shield by health, golden apples, buff potions, pearl chases and sword fighting.", true);
+        this("SMP Bot", "Survival PvP.", true, DEFENSIVE, AGGRESSIVE, SAFE_AGRO, PASSIVE);
     }
 
-    /** {@code pearlKit} is false for kits without ender pearls: no pearl settings, chases or escapes. */
-    protected SmpBotModule(String name, String description, boolean pearlKit) {
-        super(name, description, true);
+    /** {@code pearlKit} is false for kits without ender pearls: no chases or escapes. */
+    protected SmpBotModule(String name, String description, boolean pearlKit, Playstyle... styles) {
+        super(name, description, true, styles);
         this.pearlKit = pearlKit;
-        if (pearlKit) {
-            addSetting(pearls);
-            addSetting(pearlDistance);
-        }
-        buffTimer.visibleWhen(potions::get);
-        pearlDistance.visibleWhen(pearls::get);
+    }
+
+    /** Stays on the enemy with a totem instead of a shield. */
+    private boolean rushes() {
+        return approach() == Playstyle.Approach.AGGRESSIVE;
     }
 
     @Override
@@ -85,14 +80,9 @@ public class SmpBotModule extends PvpBotModule {
     }
 
     @Override
-    protected int healPercent() {
-        return gappleHealth.get();
-    }
-
-    @Override
     protected void equip(Minecraft client, BotLoadout loadout, Player target) {
         keepOffhand(client);
-        if (potions.get()) throwPotion(client, target);
+        throwPotion(client, target);
     }
 
     @Override
@@ -107,7 +97,7 @@ public class SmpBotModule extends PvpBotModule {
 
     private void keepOffhand(Minecraft client) {
         var player = client.player;
-        needsTotem = !shield.get() || BotMath.latch(needsTotem, health(), totemHealth.get(), TOTEM_MARGIN);
+        needsTotem = rushes() || BotMath.latch(needsTotem, health(), style().potion(), TOTEM_MARGIN);
         if (player.tickCount < offhandReady || player.isUsingItem() || itemUse.busy()) return;
         boolean totem = needsTotem || !player.getOffhandItem().is(Items.SHIELD)
                 && !BotInventory.owns(client, stack -> stack.is(Items.SHIELD));
@@ -125,7 +115,7 @@ public class SmpBotModule extends PvpBotModule {
         for (var buff : BUFFS) {
             if (thrown) break;
             var current = player.getEffect(buff);
-            boolean lasting = current != null && (current.isInfiniteDuration() || current.getDuration() > buffTimer.get() * 20);
+            boolean lasting = current != null && (current.isInfiniteDuration() || current.getDuration() > REBUFF_TICKS);
             // A stronger potion is worth throwing over a weaker one that still runs.
             int least = lasting ? current.getAmplifier() + 1 : 0;
             for (int level = STRONGEST; level >= least && !thrown; level--) {
@@ -139,10 +129,10 @@ public class SmpBotModule extends PvpBotModule {
     @Override
     protected void think(Minecraft client, Player target) {
         var player = client.player;
-        if (!pearlKit || !pearls.get() || retreating() || itemUse.busy() || player.tickCount < pearlReady || !player.onGround()
+        if (!pearlKit || !presses(target) || retreating() || itemUse.busy() || player.tickCount < pearlReady || !player.onGround()
                 || !player.hasLineOfSight(target)) return;
         double distance = player.distanceTo(target);
-        double needed = pearledAway(client, target) ? MIRROR_DISTANCE : pearlDistance.get();
+        double needed = pearledAway(client, target) ? MIRROR_DISTANCE : rushes() ? RUSH_PEARL_DISTANCE : PEARL_DISTANCE;
         if (distance < needed) return;
         Vec3 offset = target.position().subtract(player.getEyePosition());
         float pitch = BotMath.pearlPitch(offset.horizontalDistance(), offset.y);

@@ -1,7 +1,5 @@
 package dev.saturnclient.systems.bots;
 
-import dev.saturnclient.settings.BooleanSetting;
-import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.bots.BotSupplies.Need;
 
 import net.minecraft.client.Minecraft;
@@ -15,18 +13,19 @@ import java.util.List;
 public final class SpearMaceBotModule extends PvpBotModule {
     private static final List<Need> KIT = List.of(new Need("wind charges", stack -> stack.is(Items.WIND_CHARGE), 1, 4, 1, false));
     private static final double LUNGE_LAUNCH_RANGE = 11;
-    private final BooleanSetting windLaunch = addSetting(new BooleanSetting("Wind charge launch", true));
-    private final IntSetting launchRange = addSetting(new IntSetting("Launch range", 5, 2, 10));
-    private final BooleanSetting spear = addSetting(new BooleanSetting("Spear lunge", true));
+    private static final double LAUNCH_RANGE = 5;
+    private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "launches again and again so they never get to breathe.", Playstyle.Approach.EVASIVE);
+    private static final Playstyle HIT_AND_RUN = Playstyle.of("Hit and run", "one smash, gets away, heals and comes back from range.", Playstyle.Approach.HIT_AND_RUN);
+    private static final Playstyle OPPORTUNIST = Playstyle.of("Opportunist", "fights on the ground and launches when they eat, get hit or are low.", Playstyle.Approach.OPPORTUNIST);
 
     public SpearMaceBotModule() {
-        super("Spear Mace Bot", "Launches with wind charges, lunges over with the spear, smashes with the mace; sword in between.", true);
-        launchRange.visibleWhen(windLaunch::get);
+        super("Spear Mace Bot", "Mace smashes from wind charges.", true, AGGRESSIVE, HIT_AND_RUN, OPPORTUNIST);
     }
 
     @Override
     protected void equip(Minecraft client, BotLoadout loadout, Player target) {
-        mace.lunging(spear.get());
+        mace.lunging(true);
+        mace.spearing(true);
     }
 
     @Override
@@ -36,10 +35,12 @@ public final class SpearMaceBotModule extends PvpBotModule {
 
     @Override
     protected void think(Minecraft client, Player target) {
-        if (!windLaunch.get() || !canWindLaunch(client)) return;
+        if (style() == OPPORTUNIST && !opening(target)) return;
+        if (pearlCatch(client, target)) return;
+        if (!canWindLaunch(client)) return;
         double distance = client.player.distanceTo(target);
         // With a lunge spear the flight itself covers the distance.
-        double far = mace.canLunge(client) ? LUNGE_LAUNCH_RANGE : launchRange.get();
+        double far = mace.canLunge(client) ? LUNGE_LAUNCH_RANGE : LAUNCH_RANGE;
         if (distance <= far && target.getY() - client.player.getY() < 3 && windLaunch(client)) note("launching with a wind charge");
     }
 

@@ -19,7 +19,6 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.UUID;
@@ -104,7 +103,6 @@ public final class AntiBotModule extends Module {
         float health = player.getHealth();
         return !Float.isFinite(pitch) || Math.abs(pitch) > 90
                 || !Float.isFinite(health) || health > player.getMaxHealth()
-                || player.getAttributeValue(Attributes.SCALE) != 1
                 || player.getId() < 0;
     }
 

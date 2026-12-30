@@ -28,6 +28,7 @@ public final class BurstClickerModule extends Module {
     private final MillisecondsSetting gap = addSetting(new MillisecondsSetting("Gap", 60, 10, 500));
     private final MillisecondsSetting rest = addSetting(new MillisecondsSetting("Rest", 800, 100, 5000));
     private final IntSetting jitter = addSetting(new IntSetting("Jitter (ms)", 20, 0, 200));
+    private final BooleanSetting waitForCooldown = addSetting(new BooleanSetting("Wait for cooldown", true));
     private final BooleanSetting requireHold = addSetting(new BooleanSetting("Require hold", true));
     private final BooleanSetting playersOnly = addSetting(new BooleanSetting("Players only", true));
 
@@ -71,6 +72,9 @@ public final class BurstClickerModule extends Module {
         }
         long now = System.nanoTime();
         if (now < nextClick) {
+            return;
+        }
+        if (waitForCooldown.get() && !AttackUtils.fullStrength(player)) {
             return;
         }
         if (!bursting) {

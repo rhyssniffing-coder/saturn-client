@@ -23,7 +23,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
-/** Ranking of everyone who joined, by points of the shooting star game. */
+/** Ranking of everyone who plays, by points. */
 public final class LeaderboardScreen extends Screen {
     private static final int WHITE = 0xFFFFFFFF;
     private static final int SOFT = 0xFFB9BDD6;
@@ -33,7 +33,7 @@ public final class LeaderboardScreen extends Screen {
     private final Screen parent;
     private final boolean fromMenu;
     private final FrameClock clock = new FrameClock();
-    private final float[] main = new float[4], close = new float[4], again = new float[4];
+    private final float[] close = new float[4], again = new float[4];
     private float age;
     private float scroll, target;
     private float listHeight = 1;
@@ -113,18 +113,9 @@ public final class LeaderboardScreen extends Screen {
         yours(r, ui, accent, x, y + h + 7 * ui, w, board);
 
         float by = height - 41 * ui, bh = 25 * ui, bw = 150 * ui;
-        boolean online = Leaderboard.online(), joined = StarBank.shared();
-        if (online) {
-            String text = Leaderboard.busy() ? "One moment..." : joined ? "Leave the leaderboard" : "Join the leaderboard";
-            button(r, main, width / 2f - bw - 4 * ui, by, bw, bh, ui, text, joined || Leaderboard.busy() ? 0xFF1B1931 : StarArt.GOLD,
-                    joined || Leaderboard.busy() ? WHITE : 0xFF17131F, mx, my);
-            button(r, close, width / 2f + 4 * ui, by, bw, bh, ui, "Back", 0xFF1B1931, WHITE, mx, my);
-        } else {
-            java.util.Arrays.fill(main, 0);
-            button(r, close, width / 2f - bw / 2, by, bw, bh, ui, "Back", 0xFF1B1931, WHITE, mx, my);
-        }
+        button(r, close, width / 2f - bw / 2, by, bw, bh, ui, "Back", 0xFF1B1931, WHITE, mx, my);
         String note = !Leaderboard.problem().isEmpty() ? Leaderboard.problem()
-                : online && !joined ? "Joining shows your Minecraft name, points and best streak to everyone." : "";
+                : Leaderboard.online() ? "Everyone who plays is ranked here with their Minecraft name, points and best streak." : "";
         r.text.centered(note, width / 2f, height - 12.5f * ui, 8.5f * ui, Leaderboard.problem().isEmpty() ? SOFT : 0xFFFF8A94);
     }
 
@@ -136,7 +127,7 @@ public final class LeaderboardScreen extends Screen {
             String line, small;
             if (!Leaderboard.online()) {
                 line = "The online leaderboard isn't open yet";
-                small = "Your points already count. You can join when it opens.";
+                small = "Your points already count for it.";
             } else if (Leaderboard.busy()) {
                 line = "Loading...";
                 small = "";
@@ -149,7 +140,7 @@ public final class LeaderboardScreen extends Screen {
                 again[3] = h;
             } else {
                 line = "Nobody is on the board yet";
-                small = "Join and take first place.";
+                small = "Catch a star and take first place.";
             }
             StarArt.podium(r, x + w / 2, y + h / 2 - 22 * ui, 34 * ui, StarArt.GOLD, .8f);
             bold.centered(line, x + w / 2, y + h / 2 + 4 * ui, 13 * ui, WHITE);
@@ -205,7 +196,7 @@ public final class LeaderboardScreen extends Screen {
 
     /** The player's own score, always in view. */
     private void yours(Renderer2D r, float ui, int accent, float x, float y, float w, Leaderboard.Board board) {
-        Leaderboard.Row you = board == null || !StarBank.shared() ? null : board.you();
+        Leaderboard.Row you = board == null ? null : board.you();
         float h = 24 * ui, pad = 6 * ui;
         if (you != null) {
             row(r, ui, accent, x + pad, y, w - pad * 2, h, you);
@@ -243,11 +234,6 @@ public final class LeaderboardScreen extends Screen {
         if (inside(close, event.x(), event.y())) {
             UiSounds.play(SaturnSounds.CLICK);
             onClose();
-        } else if (inside(main, event.x(), event.y())) {
-            if (Leaderboard.busy()) return true;
-            UiSounds.play(SaturnSounds.CLICK);
-            if (StarBank.shared()) Leaderboard.leave();
-            else Leaderboard.join();
         } else if (inside(again, event.x(), event.y())) {
             UiSounds.play(SaturnSounds.CLICK);
             Leaderboard.refresh();

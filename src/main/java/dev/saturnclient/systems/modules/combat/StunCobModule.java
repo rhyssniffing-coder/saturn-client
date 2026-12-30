@@ -9,6 +9,8 @@ import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.MillisecondsSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.systems.modules.player.TeamsModule;
+import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.player.AttributeSwap;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.InventoryUtils;
@@ -321,6 +323,9 @@ public final class StunCobModule extends Module {
             return;
         }
         if (ignoreFriends.get() && SaturnClient.FRIENDS.isFriend(target)) {
+            return;
+        }
+        if (Targets.bot(target) || SaturnClient.MODULES.get(TeamsModule.class).blocks(target)) {
             return;
         }
         if (onlyMyHits.get() && (target != lastHit || System.currentTimeMillis() - lastHitAt > 1500)) {

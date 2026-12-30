@@ -1,7 +1,7 @@
 package dev.saturnclient.systems.bots;
 
 import dev.saturnclient.SaturnClient;
-import dev.saturnclient.settings.IntSetting;
+import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.stars.BotUnlock;
@@ -19,8 +19,11 @@ public final class AutoBotModule extends Module {
     private static final int CHECK_TICKS = 10;
     private static AutoBotModule running;
 
-    private final IntSetting switchSeconds = addSetting(new IntSetting("Seconds between switches", 3, 1, 20));
-    private final IntSetting advantage = addSetting(new IntSetting("Switch advantage", 10, 0, 40));
+    private static final String OFTEN = "Often";
+    private static final String NORMAL = "Normal";
+    private static final String RARELY = "Rarely";
+
+    private final ModeSetting switching = addSetting(new ModeSetting("Switch bots", NORMAL, OFTEN, NORMAL, RARELY));
     private final Set<PvpBotModule> broken = Collections.newSetFromMap(new IdentityHashMap<>());
     private PvpBotModule current;
     private LocalPlayer player;
@@ -77,7 +80,7 @@ public final class AutoBotModule extends Module {
             player = client.player;
             level = client.level;
             broken.clear();
-            switchedAt = player.tickCount - switchSeconds.get() * 20;
+            switchedAt = player.tickCount - pause();
         }
         if (!player.isAlive()) return;
         PvpBotModule active = PvpBotModule.active();
@@ -97,7 +100,7 @@ public final class AutoBotModule extends Module {
         if (player.tickCount % CHECK_TICKS != 0) return;
         PvpBotModule best = best(client);
         if (best == null || best == current) return;
-        if (current != null && (current.busy(client) || player.tickCount - switchedAt < switchSeconds.get() * 20)) return;
+        if (current != null && (current.busy(client) || player.tickCount - switchedAt < pause())) return;
         start(client, best);
     }
 
@@ -114,13 +117,30 @@ public final class AutoBotModule extends Module {
         switchedAt = client.player.tickCount;
     }
 
+    private int pause() {
+        return switch (switching.get()) {
+            case OFTEN -> 20;
+            case RARELY -> 200;
+            default -> 60;
+        };
+    }
+
+    /** How much better another bot has to fit before it takes over. */
+    private int advantage() {
+        return switch (switching.get()) {
+            case OFTEN -> 0;
+            case RARELY -> 25;
+            default -> 10;
+        };
+    }
+
     private PvpBotModule best(Minecraft client) {
         PvpBotModule best = null;
         int bestScore = 0;
         for (Module module : SaturnClient.MODULES.modules()) {
             if (!(module instanceof PvpBotModule bot) || bot.locked() || broken.contains(bot)) continue;
             int score = bot.suitability(client);
-            if (score > 0 && bot == current) score += advantage.get();
+            if (score > 0 && bot == current) score += advantage();
             if (score > bestScore) {
                 bestScore = score;
                 best = bot;

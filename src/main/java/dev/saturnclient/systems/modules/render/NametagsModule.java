@@ -2,6 +2,7 @@ package dev.saturnclient.systems.modules.render;
 
 import net.minecraft.world.entity.EntityTypes;
 import java.util.Locale;
+import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.OverlayRenderEvent;
 import dev.saturnclient.renderer.DigitAnimation;
@@ -26,6 +27,7 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -35,7 +37,10 @@ import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public final class NametagsModule extends Module {
@@ -47,11 +52,27 @@ public final class NametagsModule extends Module {
     private static final float ICON_GAP = 5;
     private static final float MAX_DISTANCE_SCALE = 4;
     private static final double TAG_LIFT = 0.5;
+    private static final int GEAR_STEP = 19;
+    private static final float ENCHANT_SIZE = 7.5f;
+    private static final float ENCHANT_LINE = 7.5f;
+    private static final int MAX_ENCHANTS = 3;
+    /** Short names for the enchantments that decide a fight, most important first. Others are left out. */
+    private static final Map<String, String> ENCHANT_NAMES = enchantNames();
     private final BooleanSetting players = addSetting(new BooleanSetting("Players", true));
     private final BooleanSetting items = addSetting(new BooleanSetting("Items", true));
     private final BooleanSetting others = addSetting(new BooleanSetting("Others", false));
     private final BooleanSetting health = addSetting(new BooleanSetting("Health", true));
     private final BooleanSetting ping = addSetting(new BooleanSetting("Ping", false));
+    private final BooleanSetting friendColor = addSetting(new BooleanSetting("Friend color", true));
+    private final BooleanSetting armor = addSetting(new BooleanSetting("Armor", true));
+    private final BooleanSetting heldItems = addSetting(new BooleanSetting("Held items", true));
+    private final BooleanSetting enchantments = addSetting(new BooleanSetting("Enchantments", true));
+    private final IntSetting gearRange = addSetting(new IntSetting("Gear range", 48, 8, 256) {
+        @Override
+        protected String formatValue(int value) {
+            return value + " blocks";
+        }
+    });
     private final BooleanSetting shadows = addSetting(new BooleanSetting("Shadows", true));
     private final BooleanSetting distanceScale = addSetting(new BooleanSetting("Distance scale", true));
     private final BooleanSetting streamSafe = addSetting(new BooleanSetting("Stream safe local", false));
@@ -63,7 +84,9 @@ public final class NametagsModule extends Module {
     });
 
     public NametagsModule() {
-        super("Nametags", "Replaces name tags with clearer ones that show player health and ping.", Category.RENDER);
+        super("Nametags", "Replaces name tags with clearer ones that show health, ping, armor, held items and enchantments.", Category.RENDER);
+        gearRange.visibleWhen(() -> armor.get() || heldItems.get());
+        enchantments.visibleWhen(() -> armor.get() || heldItems.get());
     }
 
     /** Vanilla tags stay for whatever this module is set not to draw. */
@@ -83,6 +106,7 @@ public final class NametagsModule extends Module {
         var entities = new ArrayList<Entity>();
         for (var entity : client.level.entitiesForRendering()) if (shown(client, entity)) entities.add(entity);
         entities.sort(Comparator.comparingDouble((Entity entity) -> entity.distanceToSqr(client.player)).reversed());
+        var gear = new ArrayList<Gear>();
         graphics.pose().pushMatrix();
         graphics.pose().scale(scale);
         try (var renderer = new Renderer2D(graphics)) {
@@ -97,10 +121,117 @@ public final class NametagsModule extends Module {
                 if (centerX < 0 || centerX > viewportWidth || bottomY < 0 || bottomY > viewportHeight) continue;
                 float depth = distanceScale.get() ? DistanceScale.depth(projected.w, matrix) : 0;
                 drawTag(renderer, label(client, entity), centerX, bottomY, depth);
+                if (entity instanceof Player player && player.distanceToSqr(client.player) <= (double) gearRange.get() * gearRange.get()) {
+                    var worn = gear(player);
+                    if (!worn.isEmpty()) gear.add(new Gear(worn, centerX, bottomY, tagScale(depth)));
+                }
             }
+            for (var entry : gear) drawEnchantments(renderer, entry);
         } finally {
             graphics.pose().popMatrix();
         }
+        if (gear.isEmpty()) return;
+        graphics.nextStratum();
+        graphics.pose().pushMatrix();
+        graphics.pose().scale(scale);
+        try {
+            for (var entry : gear) drawItems(client, graphics, entry);
+        } finally {
+            graphics.pose().popMatrix();
+        }
+    }
+
+    private record Gear(List<ItemStack> items, float centerX, float bottomY, float scale) {
+        float left() {
+            return -(items.size() * GEAR_STEP - (GEAR_STEP - 16)) / 2f;
+        }
+
+        void place(org.joml.Matrix3x2fStack pose) {
+            pose.translate(centerX, bottomY);
+            pose.scale(scale);
+        }
+    }
+
+    /** Main hand, armor from head to feet, then the other hand; empty slots take no room. */
+    private List<ItemStack> gear(Player player) {
+        var result = new ArrayList<ItemStack>();
+        for (var slot : GEAR_SLOTS) {
+            boolean hand = slot == EquipmentSlot.MAINHAND || slot == EquipmentSlot.OFFHAND;
+            var stack = player.getItemBySlot(slot);
+            if ((hand ? heldItems : armor).get() && !stack.isEmpty()) result.add(stack);
+        }
+        return result;
+    }
+
+    private static final EquipmentSlot[] GEAR_SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND};
+
+    private float gearTop() {
+        return -FONT_SIZE * 1.4f - 18;
+    }
+
+    private void drawItems(Minecraft client, GuiGraphicsExtractor graphics, Gear gear) {
+        var pose = graphics.pose();
+        pose.pushMatrix();
+        try {
+            gear.place(pose);
+            pose.translate(gear.left(), gearTop());
+            for (var stack : gear.items()) {
+                graphics.fakeItem(stack, 0, 0);
+                graphics.itemDecorations(client.font, stack, 0, 0);
+                pose.translate(GEAR_STEP, 0);
+            }
+        } finally {
+            pose.popMatrix();
+        }
+    }
+
+    private void drawEnchantments(Renderer2D renderer, Gear gear) {
+        if (!enchantments.get()) return;
+        var pose = renderer.graphics().pose();
+        pose.pushMatrix();
+        try {
+            gear.place(pose);
+            float x = gear.left() + 8;
+            for (var stack : gear.items()) {
+                var names = enchantments(stack);
+                float y = gearTop() - 2 - names.size() * ENCHANT_LINE;
+                for (var name : names) {
+                    float width = renderer.text.measure(name, ENCHANT_SIZE).width();
+                    renderer.text.draw(name, x - width / 2, y, ENCHANT_SIZE, SaturnStyle.text(), true);
+                    y += ENCHANT_LINE;
+                }
+                x += GEAR_STEP;
+            }
+        } finally {
+            pose.popMatrix();
+        }
+    }
+
+    private static List<String> enchantments(ItemStack stack) {
+        var levels = new HashMap<String, Integer>();
+        for (var entry : stack.getEnchantments().entrySet()) levels.put(entry.getKey().getRegisteredName(), entry.getIntValue());
+        var result = new ArrayList<String>();
+        if (levels.isEmpty()) return result;
+        for (var name : ENCHANT_NAMES.entrySet()) {
+            Integer level = levels.get("minecraft:" + name.getKey());
+            if (level != null && result.size() < MAX_ENCHANTS) result.add(name.getValue() + level);
+        }
+        return result;
+    }
+
+    private static Map<String, String> enchantNames() {
+        var names = new LinkedHashMap<String, String>();
+        String[] pairs = {"protection", "P", "blast_protection", "BP", "projectile_protection", "PP", "fire_protection", "FP",
+                "sharpness", "S", "density", "D", "breach", "B", "lunge", "L", "power", "Pw", "wind_burst", "WB", "quick_charge", "QC",
+                "piercing", "Pi", "multishot", "MS", "impaling", "I", "riptide", "R", "fire_aspect", "FA", "flame", "F",
+                "knockback", "KB", "punch", "Pu", "feather_falling", "FF", "thorns", "T", "efficiency", "E", "unbreaking", "U", "mending", "M"};
+        for (int i = 0; i < pairs.length; i += 2) names.put(pairs[i], pairs[i + 1]);
+        return names;
+    }
+
+    private float tagScale(float depth) {
+        return (distanceScale.get() ? DistanceScale.atDepth(depth, MAX_DISTANCE_SCALE) : 1f) * size.get() / 100f;
     }
 
     private boolean shown(Minecraft client, Entity entity) {
@@ -124,6 +255,10 @@ public final class NametagsModule extends Module {
         }
         var segments = segments(entity.getDisplayName());
         if (!(entity instanceof Player player)) return segments;
+        if (friendColor.get() && SaturnClient.FRIENDS.isFriend(player)) {
+            int color = SaturnStyle.alpha(SaturnStyle.accent(), 0xFF);
+            segments.replaceAll(segment -> new Segment(segment.text(), color));
+        }
         if (health.get()) {
             float total = player.getHealth() + player.getAbsorptionAmount();
             float fraction = Math.clamp(player.getHealth() / Math.max(1, player.getMaxHealth()), 0, 1);
@@ -181,8 +316,7 @@ public final class NametagsModule extends Module {
         pose.pushMatrix();
         try {
             pose.translate(centerX, bottomY);
-            float distanceFactor = distanceScale.get() ? DistanceScale.atDepth(depth, MAX_DISTANCE_SCALE) : 1f;
-            pose.scale(distanceFactor * size.get() / 100f);
+            pose.scale(tagScale(depth));
             float[] widths = new float[segments.size()];
             float width = 0;
             for (int i = 0; i < widths.length; i++) {

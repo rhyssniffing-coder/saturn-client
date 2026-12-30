@@ -1,6 +1,5 @@
 package dev.saturnclient.systems.bots;
 
-import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.systems.bots.BotSupplies.Need;
 import dev.saturnclient.utils.combat.TargetFinder;
 import dev.saturnclient.utils.player.InventoryUtils;
@@ -48,9 +47,9 @@ public final class CartBotModule extends PvpBotModule {
             new Need("crossbow", stack -> stack.is(Items.CROSSBOW), 1, 0, 0, false),
             new Need("flint and steel", stack -> stack.is(Items.FLINT_AND_STEEL), 1, 0, 0, false),
             new Need("arrows", CartBotModule::arrow, 0, 8, 1, false));
-    private final BooleanSetting shieldBlast = addSetting(new BooleanSetting("Block own blast", true));
-    private final BooleanSetting crossbow = addSetting(new BooleanSetting("Crossbow carts", true));
-    private final BooleanSetting silent = addSetting(new BooleanSetting("Silent aim", false));
+    private static final Playstyle OPPORTUNIST = Playstyle.of("Opportunist", "sword first, a cart whenever a hit, an apple or distance makes room for it.", Playstyle.Approach.EVASIVE);
+    private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "cart after cart from up close, and pushes on after every pop.", Playstyle.Approach.AGGRESSIVE);
+    private static final Playstyle HIT_AND_RUN = Playstyle.of("Hit and run", "one cart, then away to reload and heal before the next.", Playstyle.Approach.HIT_AND_RUN);
     private final CartCombo combo = new CartCombo();
 
     private int comboReady;
@@ -62,7 +61,7 @@ public final class CartBotModule extends PvpBotModule {
     private int loadReady;
 
     public CartBotModule() {
-        super("Cart Bot", "TNT minecart PvP: insta carts with a flame bow, crossbow carts through fire, and a block against the own blast.", true);
+        super("Cart Bot", "TNT minecart PvP.", true, AGGRESSIVE, OPPORTUNIST, HIT_AND_RUN);
     }
 
     @Override
@@ -93,7 +92,7 @@ public final class CartBotModule extends PvpBotModule {
     protected int suitability(Minecraft client) {
         boolean carts = BotInventory.owns(client, stack -> stack.is(Items.TNT_MINECART)) && BotInventory.owns(client, CartBotModule::rail);
         boolean bow = BotInventory.owns(client, stack -> flameBow(client, stack)) && BotInventory.owns(client, CartBotModule::arrow);
-        boolean bolts = crossbow.get() && BotInventory.owns(client, stack -> stack.is(Items.CROSSBOW))
+        boolean bolts = BotInventory.owns(client, stack -> stack.is(Items.CROSSBOW))
                 && BotInventory.owns(client, stack -> stack.is(Items.FLINT_AND_STEEL));
         return carts && (bow || bolts) ? 65 : 0;
     }
@@ -115,7 +114,7 @@ public final class CartBotModule extends PvpBotModule {
 
     /** An empty crossbow and everything else a crossbow cart takes. */
     private boolean needsLoading(Minecraft client) {
-        return crossbow.get() && cartKit(client) && BotInventory.hotbar(client, Items.FLINT_AND_STEEL)
+        return cartKit(client) && BotInventory.hotbar(client, Items.FLINT_AND_STEEL)
                 && BotInventory.hotbar(client, CartBotModule::unloaded) && BotInventory.owns(client, CartBotModule::arrow);
     }
 
@@ -140,6 +139,7 @@ public final class CartBotModule extends PvpBotModule {
             combo.tickInput(client);
             if (!combo.busy()) {
                 comboReady = player.tickCount + COMBO_COOLDOWN;
+                reset();
                 blastUntil = player.tickCount + BLAST_TICKS;
             }
             return;
@@ -210,9 +210,9 @@ public final class CartBotModule extends PvpBotModule {
     protected void think(Minecraft client, Player target) {
         var player = client.player;
         if (!combo.busy() && carting && !retreating() && loadSlot < 0 && !itemUse.busy() && player.onGround()
-                && player.tickCount >= comboReady && opening(player, target)) {
-            boolean started = boltKit(client) && combo.begin(client, target, true, false, silent.get())
-                    || bowKit(client) && combo.begin(client, target, false, shieldBlast.get(), silent.get());
+                && player.tickCount >= comboReady && (style() == AGGRESSIVE || room(player, target))) {
+            boolean started = boltKit(client) && combo.begin(client, target, true, false, !turnsCamera())
+                    || bowKit(client) && combo.begin(client, target, false, true, !turnsCamera());
             // Looking for a spot simulates a lot of arrows, so not in every tick.
             if (!started) {
                 comboReady = player.tickCount + RETRY_TICKS;
@@ -237,7 +237,7 @@ public final class CartBotModule extends PvpBotModule {
     }
 
     /** A combo takes a second of empty hands, so it waits until the enemy flies back from a hit, eats or is out of reach. */
-    private static boolean opening(LocalPlayer player, Player target) {
+    private static boolean room(LocalPlayer player, Player target) {
         return target.hurtTime >= JUST_HIT || BotMelee.gap(player, target) > CLEAR_GAP || target.isUsingItem();
     }
 
@@ -246,13 +246,13 @@ public final class CartBotModule extends PvpBotModule {
         if (!combo.busy() && loadSlot < 0) super.holdWeapon(client);
     }
 
-    private static boolean bowKit(Minecraft client) {
+    private boolean bowKit(Minecraft client) {
         return cartKit(client) && BotInventory.hotbar(client, stack -> flameBow(client, stack))
                 && BotInventory.owns(client, CartBotModule::arrow);
     }
 
     private boolean boltKit(Minecraft client) {
-        return crossbow.get() && cartKit(client) && BotInventory.hotbar(client, Items.FLINT_AND_STEEL)
+        return cartKit(client) && BotInventory.hotbar(client, Items.FLINT_AND_STEEL)
                 && BotInventory.hotbar(client, CartBotModule::loaded);
     }
 

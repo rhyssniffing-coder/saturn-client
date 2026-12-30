@@ -17,6 +17,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -26,6 +27,12 @@ import net.minecraft.world.phys.Vec3;
  * a hit turns into a crit when the bot is falling anyway, for example after being knocked up.
  */
 final class BotMelee {
+    /**
+     * COMBO steps out between hits. PRESS never backs off and turns a combo into crits. COUNTER is COMBO that answers
+     * a hit at the top of the knockback, while the enemy recharges and the answer can be a crit.
+     */
+    enum Footwork { COMBO, PRESS, COUNTER }
+
     static final double REACH = 3;
     private static final int PRIORITY = 5;
     private static final float FULL_CHARGE = 0.95f;
@@ -37,12 +44,17 @@ final class BotMelee {
     /** A jump starts to fall after 6 ticks. */
     private static final int JUMP_LEAD = 7;
 
+    private Footwork footwork = Footwork.COMBO;
     private int enemyId = -1;
     private int enemySwing;
     private int lastHit;
     private int comboHits;
     private boolean shieldHit;
     private boolean swung;
+
+    void footwork(Footwork footwork) {
+        this.footwork = footwork;
+    }
 
     void reset() {
         enemyId = -1;
@@ -108,7 +120,9 @@ final class BotMelee {
         Vec3 toMe = BotNavigator.flat(player.position().subtract(target.position()));
         double closing = Math.max(0, WeaponShot.motion(target).dot(toMe));
         if (open(target)) return gap > 2 ? 1 : gap < 1.2 ? -0.4 : 0;
+        if (rising(player)) return 1;
         if (wait <= 0) return gap > 2.4 ? 1 : gap < 1.6 ? -0.4 : 0.35;
+        if (footwork == Footwork.PRESS) return gap > 2.2 ? 1 : gap < 1.4 ? -0.4 : 0;
         double enemyReady = ENEMY_RECHARGE - (player.tickCount - enemySwing);
         // Arrive at the edge of the reach in the tick the weapon is ready.
         double arrive = REACH - EDGE + wait * (0.26 + closing);
@@ -117,18 +131,36 @@ final class BotMelee {
         return gap < SAFE_GAP ? -1 : 0;
     }
 
+    /** COUNTER answers a hit once the knockback stops carrying it up, which also makes the answer a crit. */
+    private boolean rising(LocalPlayer player) {
+        return footwork == Footwork.COUNTER && player.hurtTime > 0 && ticksToCharge(player) <= 0 && !player.onGround() && player.getDeltaMovement().y > -0.05;
+    }
+
+    /** A combo leaves the time to jump: every further hit can be a crit. */
+    private boolean chainsCrits(LocalPlayer player, Player target) {
+        // A jump at someone in a web ends inside the same web.
+        if (target.level().getBlockState(target.blockPosition()).is(Blocks.COBWEB)) return false;
+        return open(target) || footwork == Footwork.PRESS && comboHits >= 2 && helpless(player, target);
+    }
+
     /** Eating, drinking or drawing a bow: for a second or two they cannot hit back. */
     static boolean open(Player target) {
         return target.isUsingItem() && !target.isBlocking() && !target.getUseItem().is(Items.SHIELD);
     }
 
+    int sinceHit(LocalPlayer player) {
+        return player.tickCount - lastHit;
+    }
+
     /** Jumps so that the weapon is ready on the way down: against an enemy who cannot hit back every hit can be a crit. */
     boolean pounces(LocalPlayer player, Player target) {
-        return open(target) && player.onGround() && gap(player, target) < REACH && ticksToCharge(player) <= JUMP_LEAD;
+        return chainsCrits(player, target) && player.onGround() && gap(player, target) < REACH && ticksToCharge(player) <= JUMP_LEAD;
     }
 
     String thought(LocalPlayer player, Player target) {
         if (open(target)) return "they are busy, landing crits";
+        if (rising(player)) return "taking the hit to answer it";
+        if (footwork == Footwork.PRESS && ticksToCharge(player) > 0) return "staying on them while the weapon charges";
         if (ticksToCharge(player) > 0) return comboHits > 1 ? "comboing, weapon recharging" : "staying out of reach until the weapon is charged";
         return gap(player, target) > REACH ? "charged, running in for the first hit" : "swinging";
     }
@@ -141,7 +173,9 @@ final class BotMelee {
         if (sent == null || EnemyRaycast.trace(client, target, sent) == null || !player.hasLineOfSight(target)) return false;
         if (ShieldBlockUtils.wouldBlockAttack(client, target)) {
             int axe = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES));
-            if (axe < 0 || shieldHit) return false;
+            if (shieldHit) return false;
+            // Without an axe every full hit still wears the shield down.
+            if (axe < 0) return player.getAttackStrengthScale(0.5f) >= FULL_CHARGE && hit(client, target, mace);
             // Any axe hit disables a shield, charged or not; the next click pops them up while they cannot block.
             shieldHit = AttributeSwap.attackWithSlot(client, target, axe);
             return shieldHit;
@@ -150,11 +184,11 @@ final class BotMelee {
             shieldHit = false;
             return hit(client, target, mace);
         }
-        if (player.isUsingItem() || player.getAttackStrengthScale(0.5f) < FULL_CHARGE) return false;
+        if (rising(player) || player.isUsingItem() || player.getAttackStrengthScale(0.5f) < FULL_CHARGE) return false;
         if (crits && CriticalHitTiming.wouldCritical(player, true) && !leaving(player, target)) {
             CriticalHitTiming.stopSprint();
             if (player.isSprinting()) return false;
-        } else if (crits && (aboutToFall(player) || open(target) && !player.onGround() && player.getDeltaMovement().y > 0) && !leaving(player, target)) {
+        } else if (crits && (aboutToFall(player) || chainsCrits(player, target) && !player.onGround() && player.getDeltaMovement().y > 0) && !leaving(player, target)) {
             return false;
         }
         return hit(client, target, mace);

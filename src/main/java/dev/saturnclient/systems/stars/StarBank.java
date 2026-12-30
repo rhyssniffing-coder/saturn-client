@@ -36,8 +36,8 @@ public final class StarBank {
     private static int caught;
     private static int best;
     private static boolean tutorialSeen;
-    /** Player wants to be on the online leaderboard. */
-    private static boolean shared;
+    /** Player has been told that the leaderboard shows their name and points. */
+    private static boolean noticeSeen;
     /** Entered codes as {player, code}. Their signatures are checked again after every start, so the file cannot be used to unlock bots. */
     private static final List<String[]> CODES = new ArrayList<>();
     private static int codedBots;
@@ -121,15 +121,21 @@ public final class StarBank {
         save();
     }
 
-    public static boolean shared() {
+    /** True once there is a score to rank. */
+    static boolean played() {
         load();
-        return shared;
+        return caught > 0 || rounds > 0;
     }
 
-    public static void share(boolean value) {
+    static boolean noticeSeen() {
         load();
-        if (shared == value) return;
-        shared = value;
+        return noticeSeen;
+    }
+
+    static void markNoticeSeen() {
+        load();
+        if (noticeSeen) return;
+        noticeSeen = true;
         changed = true;
         save();
     }
@@ -180,7 +186,7 @@ public final class StarBank {
         root.addProperty("caught", caught);
         root.addProperty("bestStreak", best);
         root.addProperty("tutorialSeen", tutorialSeen);
-        root.addProperty("leaderboard", shared);
+        root.addProperty("leaderboardNotice", noticeSeen);
         var codes = new JsonArray();
         for (String[] entry : CODES) {
             var one = new JsonObject();
@@ -211,7 +217,9 @@ public final class StarBank {
             caught = Math.max(0, root.get("caught").getAsInt());
             best = Math.max(0, root.get("bestStreak").getAsInt());
             tutorialSeen = root.get("tutorialSeen").getAsBoolean();
-            shared = root.has("leaderboard") && root.get("leaderboard").getAsBoolean();
+            // Up to 1.0 players joined by themselves; "leaderboard" is true for those who did, and they know what it shows.
+            String notice = root.has("leaderboardNotice") ? "leaderboardNotice" : "leaderboard";
+            noticeSeen = root.has(notice) && root.get(notice).getAsBoolean();
             if (!root.has("codes")) return;
             for (var element : root.getAsJsonArray("codes")) {
                 JsonObject one = element.getAsJsonObject();

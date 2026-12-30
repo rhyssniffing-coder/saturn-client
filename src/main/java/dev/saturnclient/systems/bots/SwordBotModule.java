@@ -1,16 +1,16 @@
 package dev.saturnclient.systems.bots;
 
-import dev.saturnclient.settings.BooleanSetting;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 
-/** Steps in when the sword is charged, steps out of reach while it recharges. */
+/** Sword duels. */
 public final class SwordBotModule extends PvpBotModule {
-    private final BooleanSetting crits = addSetting(new BooleanSetting("Crits", true));
+    private static final Playstyle EVASIVE = Playstyle.of("Evasive", "in for a hit, then out of their reach until the next one.", Playstyle.Approach.EVASIVE);
+    private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "always on them, trades hits and turns combos into crits.", Playstyle.Approach.AGGRESSIVE);
+    private static final Playstyle PATIENT = Playstyle.of("Patient", "lets them come to it, answers hits with crits and does not chase.", Playstyle.Approach.PATIENT);
 
     public SwordBotModule() {
-        super("Sword Bot", "Duels with a sword: stays out of reach while recharging, sprint resets, crits and shield breaks.", false);
+        super("Sword Bot", "Sword duels.", false, EVASIVE, AGGRESSIVE, PATIENT);
     }
 
     @Override
@@ -20,11 +20,6 @@ public final class SwordBotModule extends PvpBotModule {
     @Override
     protected boolean swings(Minecraft client) {
         return true;
-    }
-
-    @Override
-    protected boolean crits() {
-        return crits.get();
     }
 
     /** Always possible, so it is what Auto Bot falls back to. */

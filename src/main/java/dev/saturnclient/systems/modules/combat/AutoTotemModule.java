@@ -8,7 +8,9 @@ import dev.saturnclient.mixin.AbstractContainerScreenInvoker;
 import dev.saturnclient.mixin.MouseHandlerAccessor;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.settings.IntSetting;
+import dev.saturnclient.systems.modules.player.TotemFlowModule;
 import dev.saturnclient.settings.MillisecondsSetting;
 import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.systems.modules.Category;
@@ -50,6 +52,12 @@ public final class AutoTotemModule extends Module {
     private final IntSetting candidates = addSetting(new IntSetting("Candidates", 4, 1, 9));
     private final BooleanSetting mouseMovement = addSetting(new BooleanSetting("Mouse movement", true));
     private final BooleanSetting lockMouse = addSetting(new BooleanSetting("Lock mouse", true));
+    private final HeartsSetting replaceBelow = addSetting(new HeartsSetting("Replace items below", 40, 0, 40) {
+        @Override
+        protected String formatValue(int value) {
+            return value == 0 ? "Never" : value >= 40 ? "Always" : super.formatValue(value);
+        }
+    });
     private boolean arrived;
     private boolean sentSprint;
     private Input sentInput = Input.EMPTY;
@@ -75,6 +83,7 @@ public final class AutoTotemModule extends Module {
         lockMouse.visibleWhen(() -> !wantsSilent() && mouseMovement.get());
         mouseMovement.visibleWhen(() -> !wantsSilent());
         candidates.visibleWhen(() -> !wantsSilent());
+        replaceBelow.visibleWhen(offhand::get);
         closeDelay.visibleWhen(() -> !grimSilent());
     }
 
@@ -295,7 +304,8 @@ public final class AutoTotemModule extends Module {
     private int destination(Minecraft client) {
         var player = client.player;
         var inventory = player.getInventory();
-        if (offhand.get() && !player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return Inventory.SLOT_OFFHAND;
+        if (offhand.get() && !player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+                && (player.getOffhandItem().isEmpty() || TotemFlowModule.low(player, replaceBelow.get()))) return Inventory.SLOT_OFFHAND;
         if (hotbarSlot.get() > 0 && !inventory.getItem(hotbarSlot.get() - 1).is(Items.TOTEM_OF_UNDYING)) {
             return hotbarSlot.get() - 1;
         }

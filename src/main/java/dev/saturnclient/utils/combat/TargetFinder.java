@@ -5,6 +5,7 @@ import dev.saturnclient.systems.modules.combat.StickyTargetModule;
 import dev.saturnclient.utils.rotation.RotationUtils;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -47,7 +48,7 @@ public final class TargetFinder {
         return targets;
     }
 
-    public static double hitboxDistanceSqr(Vec3 eyes, Player target) {
+    public static double hitboxDistanceSqr(Vec3 eyes, Entity target) {
         return eyes.distanceToSqr(RotationUtils.nearestPoint(eyes, target.getBoundingBox()));
     }
 }

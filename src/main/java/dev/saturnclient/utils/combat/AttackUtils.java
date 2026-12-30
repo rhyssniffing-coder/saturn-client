@@ -40,6 +40,11 @@ public final class AttackUtils {
                 || !SaturnClient.FRIENDS.isFriend(other) && Targets.attackable(client, other);
     }
 
+    /** True once the held weapon hits for full damage again. */
+    public static boolean fullStrength(Player player) {
+        return player.getAttackStrengthScale(0.5f) >= 1;
+    }
+
     public static boolean attack(Minecraft client, Entity target) {
         if (!canAttack(client, target)) {
             return false;
@@ -76,7 +81,7 @@ public final class AttackUtils {
                 : player.isWithinEntityInteractionRange(hit.getEntity(), 0);
     }
 
-    public static Vec3 aimPoint(Player target, Vec3 eyes, boolean head, double inset) {
+    public static Vec3 aimPoint(Entity target, Vec3 eyes, boolean head, double inset) {
         var hitbox = target.getBoundingBox();
         if (head || hitbox.contains(eyes)) return target.getEyePosition();
         return RotationUtils.nearestPoint(eyes, hitbox.deflate(hitbox.getXsize() * inset,

@@ -11,10 +11,13 @@ This project is not a paid product, an account service, or a verified bypass too
 - **No login or account gate.** The client never asks for Microsoft/Mojang credentials, session tokens, or codes.
   Unlock codes for bots are optional and are checked on the player's own computer.
 - **No HWID.** No hardware ID, machine fingerprint, or device identifier is collected or sent.
-- **No telemetry.** There is no analytics, crash phone-home, presence relay, or remote configuration endpoint.
-- **The leaderboard is opt-in.** Opening it downloads the ranking. Only after a player presses "Join the leaderboard" does
-  the client send their account id, name, points, best streak, stars caught and number of Gamble rounds, signed with their
-  Minecraft chat key. "Leave the leaderboard" deletes them. The server code is in `cloudflare/leaderboard`.
+- **No telemetry.** There is no analytics, crash phone-home, presence relay, or remote configuration endpoint. The
+  leaderboard below is the only thing that sends anything about a player by itself.
+- **The leaderboard is automatic.** Every player who has caught a star or played a Gamble round is on it, and the mod has
+  no switch for it. A notice on the title screen says so before the first score is sent. The client sends the account id,
+  name, points, best streak, stars caught and number of Gamble rounds when the points change, signed with the player's
+  Minecraft chat key. Everyone can see the name, points and best streak. Opening the leaderboard also sends the account id,
+  to find the player's own place. Whoever runs the server can remove a player. The server code is in `cloudflare/leaderboard`.
 - **Online configs are sent only when a player creates or shares one.** Public ones carry the player's name, a title, a
   description, tags and combat, movement and player settings. Private ones carry all module settings, keybinds and HUD places, and are given
   only to the same account; whoever runs the server can read them. Text settings, friends, waypoints and server addresses

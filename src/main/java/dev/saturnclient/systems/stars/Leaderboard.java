@@ -15,9 +15,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Online ranking of the shooting star game. Nothing is sent until the player joins. After that it is their name,
- * account id, points, best streak and stars caught, signed with the chat key of their Minecraft account so that
- * nobody else can post under their name. The server is in the folder cloudflare/leaderboard.
+ * Online ranking of everyone's points. Every player with points is on it: their name, account id, points, best streak,
+ * stars caught and Gamble rounds are sent by themselves, signed with the chat key of their Minecraft account so that
+ * nobody else can post under their name. {@link BoardNotice} tells them before the first time.
+ * The server is in the folder cloudflare/leaderboard.
  */
 public final class Leaderboard {
     private static final Logger LOGGER = LoggerFactory.getLogger(Leaderboard.class);
@@ -64,33 +65,32 @@ public final class Leaderboard {
 
     public static void refresh() {
         if (!online() || busy) return;
-        update();
-        if (busy) return;
-        UUID player = StarBank.shared() ? Minecraft.getInstance().getUser().getProfileId() : null;
-        run(() -> board = read(SaturnService.get("/top" + (player == null ? "" : "?player=" + player))));
-    }
-
-    public static void join() {
-        if (!online() || busy || StarBank.shared()) return;
+        boolean due = due();
+        UUID player = Minecraft.getInstance().getUser().getProfileId();
         run(() -> {
-            signed("score");
-            Minecraft.getInstance().execute(() -> StarBank.share(true));
+            SaturnService.Refused refused = null;
+            if (due) {
+                try {
+                    send();
+                    return;
+                } catch (SaturnService.Refused error) {
+                    refused = error;
+                }
+            }
+            // The ranking is there for everyone, also when the own score can't be sent.
+            board = read(SaturnService.get("/top?player=" + player));
+            if (refused != null) throw refused;
         });
     }
 
-    public static void leave() {
-        if (!online() || busy || !StarBank.shared()) return;
-        run(() -> {
-            signed("leave");
-            Minecraft.getInstance().execute(() -> StarBank.share(false));
-        });
-    }
-
-    /** Sends the new score of a player who has joined; called when a streak ends and when the title screen or the Gamble menu closes. */
+    /** Sends the player's new score; called when a streak ends and when the title screen or the Gamble menu closes. */
     public static void update() {
-        if (!StarBank.shared() || !online() || busy) return;
-        if (StarBank.points() == sentPoints || sentPoints >= 0 && System.nanoTime() - sentAt < SEND_EVERY) return;
-        run(() -> signed("score"));
+        if (online() && !busy && due()) run(Leaderboard::send);
+    }
+
+    private static boolean due() {
+        if (!StarBank.noticeSeen() || !StarBank.played() || StarBank.points() == sentPoints) return false;
+        return sentPoints < 0 || System.nanoTime() - sentAt >= SEND_EVERY;
     }
 
     private interface Job {
@@ -114,12 +114,12 @@ public final class Leaderboard {
         });
     }
 
-    private static void signed(String action) throws Exception {
+    private static void send() throws Exception {
         Minecraft client = Minecraft.getInstance();
         var user = client.getUser();
         int points = StarBank.points(), best = StarBank.best(), caught = StarBank.caught(), rounds = StarBank.rounds();
         long now = System.currentTimeMillis();
-        String text = String.join("\n", "saturn-leaderboard-v2", action, user.getProfileId().toString(), user.getName(),
+        String text = String.join("\n", "saturn-leaderboard-v2", "score", user.getProfileId().toString(), user.getName(),
                 String.valueOf(points), String.valueOf(best), String.valueOf(caught), String.valueOf(rounds), String.valueOf(now));
         var body = new JsonObject();
         body.addProperty("uuid", user.getProfileId().toString());
@@ -130,16 +130,16 @@ public final class Leaderboard {
         body.addProperty("rounds", rounds);
         body.addProperty("time", now);
         sentAt = System.nanoTime();
-        String answer = SaturnService.post("/" + action, body, text);
+        String answer = SaturnService.post("/score", body, text);
         sentPoints = points;
         board = read(answer);
     }
 
     private static String explain(String error) {
         return switch (error) {
-            case "no account" -> "Sign in with a Microsoft account to join.";
+            case "no account" -> "Sign in with a Microsoft account to be on the leaderboard.";
             case "clock" -> "Your computer's clock is wrong. Set it and try again.";
-            case "blocked" -> "This account can't join the leaderboard.";
+            case "blocked" -> "This account was taken off the leaderboard.";
             case "impossible score" -> "The leaderboard didn't accept this score.";
             case "signature", "expired key" -> "The leaderboard couldn't confirm your account. Restart Minecraft and try again.";
             case "too soon" -> "Wait a few seconds and try again.";

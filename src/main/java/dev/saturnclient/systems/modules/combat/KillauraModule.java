@@ -1,6 +1,7 @@
 package dev.saturnclient.systems.modules.combat;
 
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
 import dev.saturnclient.settings.PercentSetting;
@@ -19,8 +20,12 @@ import dev.saturnclient.utils.rotation.RotationSettings;
 import dev.saturnclient.utils.rotation.RotationUtils;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import dev.saturnclient.utils.combat.Targets;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -29,6 +34,10 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Random;
 
 public final class KillauraModule extends Module {
+    private final BooleanSetting players = addSetting(new BooleanSetting("Players", true));
+    private final BooleanSetting hostile = addSetting(new BooleanSetting("Hostile mobs", false));
+    private final BooleanSetting animals = addSetting(new BooleanSetting("Animals", false));
+    private final ModeSetting priority = addSetting(new ModeSetting("Priority", "Closest", "Closest", "Lowest health", "Smallest turn"));
     private final ModeSetting critMode = addSetting(new ModeSetting("Crit mode", "Off", "Off", "Smart", "Strict"));
     private final PercentSetting swordCooldown = addSetting(new PercentSetting("Sword cooldown", 90));
     private final PercentSetting itemCooldown = addSetting(new PercentSetting("Item cooldown", 100));
@@ -45,7 +54,7 @@ public final class KillauraModule extends Module {
     private long nextAttackTick;
 
     public KillauraModule() {
-        super("Kill Aura", "Attacks nearby valid targets within the configured range and angle.", Category.COMBAT);
+        super("Kill Aura", "Attacks nearby players, hostile mobs or animals, whichever you pick, within the range and angle you set.", Category.COMBAT);
         aimInset.visibleWhen(() -> aimMode.get().equals("Multipoint"));
     }
 
@@ -59,11 +68,11 @@ public final class KillauraModule extends Module {
     public void tick(Minecraft client) {
         ticks++;
         if (SaturnClient.MODULES.get(AutoTrapModule.class).trapping(client)) return;
-        var target = target(client);
+        var target = victim(client);
         if (target == null) return;
         // Weapon Only: no weapon in hand means no attack AND no aim tracking.
         if (weaponOnly.get() && !isWeapon(client)) return;
-        SaturnClient.TARGETS.report(target);
+        if (target instanceof Player player) SaturnClient.TARGETS.report(player);
         var eyes = client.player.getEyePosition();
         rotations.request(client, RotationUtils.lookAt(eyes, aimPoint(target, eyes)), 1);
     }
@@ -81,24 +90,57 @@ public final class KillauraModule extends Module {
         var rotation = SaturnClient.ROTATIONS.isSilent() && SaturnClient.ROTATIONS.serverRotation() != null
                 ? SaturnClient.ROTATIONS.serverRotation()
                 : RotationRaycast.interactionRotation(client, 1);
-        var enemy = raycast.target() ? target(client) : null;
+        var enemy = raycast.target() ? victim(client) : null;
         attack(client, enemy != null ? EnemyRaycast.trace(client, enemy, rotation) : client.hitResult);
     }
 
+    /** The player being attacked, or null when there is none or it is a mob. */
     public Player target(Minecraft client) {
+        return victim(client) instanceof Player player ? player : null;
+    }
+
+    private boolean allowed(Minecraft client, Entity entity, boolean throughWalls) {
+        if (entity instanceof Player player) return players.get() && TargetFinder.eligible(client, player, throughWalls);
+        return Targets.mob(client, entity, hostile.get(), animals.get())
+                && (throughWalls || client.player.hasLineOfSight(entity));
+    }
+
+    private double rank(LocalPlayer player, Vec3 eyes, LivingEntity target) {
+        return switch (priority.get()) {
+            case "Lowest health" -> target.getHealth() + target.getAbsorptionAmount();
+            case "Smallest turn" -> {
+                var turn = RotationUtils.lookAt(eyes, aimPoint(target, eyes));
+                yield Math.hypot(RotationUtils.yawDifference(player.getYRot(), turn.yaw()), turn.pitch() - player.getXRot());
+            }
+            default -> TargetFinder.hitboxDistanceSqr(eyes, target);
+        };
+    }
+
+    /** Whoever gets attacked next: a player or one of the chosen kinds of mob. */
+    public LivingEntity victim(Minecraft client) {
         if (!isEnabled() || !Gameplay.canAct(client)) return null;
         var player = client.player;
         var eyes = player.getEyePosition();
         double maxDistance = range.get() * range.get();
-        return TargetFinder.nearest(client, raycast.target(), target -> {
-            if (target == player || TargetFinder.hitboxDistanceSqr(eyes, target) > maxDistance) return false;
+        LivingEntity best = null;
+        double bestRank = Double.POSITIVE_INFINITY;
+        for (var entity : client.level.getEntities(player, player.getBoundingBox().inflate(range.get() + 2),
+                candidate -> candidate instanceof LivingEntity)) {
+            var target = (LivingEntity) entity;
+            if (TargetFinder.hitboxDistanceSqr(eyes, target) > maxDistance) continue;
             var point = aimPoint(target, eyes);
-            return eyes.distanceToSqr(point) >= 1.0e-8 && Math.abs(RotationUtils.yawDifference(
-                    player.getYRot(), RotationUtils.lookAt(eyes, point).yaw())) <= fov.get() / 2f;
-        }, target -> TargetFinder.hitboxDistanceSqr(eyes, target));
+            if (eyes.distanceToSqr(point) < 1.0e-8 || Math.abs(RotationUtils.yawDifference(
+                    player.getYRot(), RotationUtils.lookAt(eyes, point).yaw())) > fov.get() / 2f) continue;
+            double rank = rank(player, eyes, target);
+            if (rank < bestRank && allowed(client, target, raycast.target())) {
+                best = target;
+                bestRank = rank;
+            }
+        }
+        return best;
     }
 
-    private Vec3 aimPoint(Player target, Vec3 eyes) {
+    private Vec3 aimPoint(LivingEntity target, Vec3 eyes) {
         boolean multipoint = aimMode.get().equals("Multipoint");
         return AttackUtils.aimPoint(target, eyes, aimMode.get().equals("Head"), multipoint ? aimInset.get() / 200.0 : 0);
     }
@@ -106,15 +148,15 @@ public final class KillauraModule extends Module {
     private void attack(Minecraft client, HitResult targetHit) {
         var player = client.player;
         if (ticks < nextAttackTick) return;
-        if (!(targetHit instanceof EntityHitResult hit) || !(hit.getEntity() instanceof Player target)
-                || !TargetFinder.eligible(client, target, true) || !AttackUtils.isInRange(player, hit)) {
+        if (!(targetHit instanceof EntityHitResult hit) || !(hit.getEntity() instanceof LivingEntity target)
+                || !allowed(client, target, true) || !AttackUtils.isInRange(player, hit)) {
             return;
         }
         if (pauseOnPlace.get() && isPlacing(client)) return;
         if (weaponOnly.get() && !isWeapon(client)) return;
         var multiActions = SaturnClient.MODULES.get(MultiActionsModule.class);
         if (player.isUsingItem() && !multiActions.isEnabled()) return;
-        SaturnClient.TARGETS.report(target);
+        if (target instanceof Player enemy) SaturnClient.TARGETS.report(enemy);
 
         int cooldown = player.getMainHandItem().is(ItemTags.SWORDS) ? swordCooldown.get() : itemCooldown.get();
         if (player.getAttackStrengthScale(0) < cooldown / 100f) return;

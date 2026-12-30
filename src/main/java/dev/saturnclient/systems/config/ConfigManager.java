@@ -15,6 +15,7 @@ import dev.saturnclient.systems.modules.combat.CombatDebugModule;
 import dev.saturnclient.systems.modules.combat.CombatLabModule;
 import dev.saturnclient.systems.modules.combat.CombatProfileModule;
 import dev.saturnclient.systems.modules.combat.SprintResetModule;
+import dev.saturnclient.systems.modules.combat.velocity.VelocityModule;
 import dev.saturnclient.systems.modules.player.AntiCrashModule;
 import dev.saturnclient.systems.modules.player.AntiResourcePackModule;
 import dev.saturnclient.systems.modules.player.ArmorAlertModule;
@@ -626,6 +627,24 @@ public final class ConfigManager {
             }
             return true;
         }
+        // Velocity's Jump Reset does the same job now; a Velocity that is already on keeps its own setup.
+        if (module instanceof VelocityModule && !enabled && retiredOn(modules, "AutoJumpResetModule")) {
+            settings.addProperty("mode:Mode:1", "Jump Reset");
+            settings.addProperty("boolean:Only while sprinting:1", false);
+            settings.addProperty("mode:Jump cooldown:1", "Ticks");
+            if (modules.getAsJsonObject("AutoJumpResetModule").get("settings") instanceof JsonObject old) {
+                Map.of("number:Chance:1", "number:Chance:1",
+                        "number:Delay (ticks):1", "number:Jump delay:1",
+                        "number:Cooldown (ticks):1", "number:Ticks until jump:1",
+                        "boolean:Only From Players:1", "boolean:Only from players:1",
+                        "boolean:Only While Looking At Target:1", "boolean:Only while looking at them:1",
+                        "boolean:Cancel In Fire:1", "boolean:Not while burning:1",
+                        "bind:Bind:1", "bind:Bind:1").forEach((from, to) -> {
+                    if (old.has(from)) settings.add(to, old.get(from));
+                });
+            }
+            return true;
+        }
         if (module instanceof FriendsModule && !settings.has("boolean:Middle click:1") && retiredOn(modules, "MiddleClickFriendModule")) {
             settings.addProperty("boolean:Middle click:1", true);
             return true;
@@ -655,7 +674,7 @@ public final class ConfigManager {
         Map<String, Module> known = knownModules();
         for (var entry : element.getAsJsonObject().entrySet()) {
             Module module = known.get(entry.getKey());
-            if (entry.getKey().equals("TapTimingModule") || entry.getKey().equals("MiddleClickFriendModule")) continue;
+            if (entry.getKey().equals("TapTimingModule") || entry.getKey().equals("AutoJumpResetModule") || entry.getKey().equals("MiddleClickFriendModule")) continue;
             if (module == null) {
                 issues.add("Unknown module key: " + entry.getKey());
                 continue;

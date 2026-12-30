@@ -12,9 +12,9 @@ After a change to these files, start `deploy.bat` again. Scores and configs stay
 
 ## What it stores
 
-Leaderboard: only for players who press "Join the leaderboard": account id, name, points, best streak, stars caught, Gamble rounds played
-and the time.
-"Leave the leaderboard" deletes all of it.
+Leaderboard: for every player who has caught a star or played a Gamble round: account id, name, points, best streak, stars
+caught, Gamble rounds played and the time. The mod sends this by itself. Saturn 1.0 still asks first and can delete it with
+"Leave the leaderboard"; newer versions have no such button, so remove players who ask for it with the commands below.
 
 Configs: account id, name, the config, its title, description and tags, and whether it is public or private. Public ones can be read by
 everyone. Private ones are only given to the account that made them, but whoever runs this worker can read them in
@@ -31,7 +31,7 @@ false points. The board shows their points now, so Gamble losses lower them. The
     npx wrangler@4 secret put ADMIN_TOKEN
     curl -X POST https://<address>/admin -H "X-Saturn-Token: <token>" -d "{\"action\":\"block\",\"name\":\"Player\"}"
 
-Actions: `remove`, `block` (removes the score and all configs and keeps the player off) and `unblock`. To take down one
+Actions: `remove` (the score comes back when the player earns more points), `block` (removes the score and all configs and keeps the player off) and `unblock`. To take down one
 config, send `{"action":"remove-config","id":"<id>"}`; the ids are in `https://<address>/configs`.
 
 Configs are rebuilt from the parts that are allowed: module names, switches, numbers, colours and choices, plus keybinds and

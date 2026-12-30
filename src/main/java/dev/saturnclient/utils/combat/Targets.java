@@ -9,6 +9,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.animal.AgeableWaterCreature;
+import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.fish.AbstractFish;
+import net.minecraft.world.entity.monster.Enemy;
 
 public final class Targets {
     private Targets() {
@@ -21,6 +27,15 @@ public final class Targets {
         }
         return !bot(player) && !SaturnClient.FRIENDS.isFriend(player)
                 && !SaturnClient.MODULES.get(TeamsModule.class).blocks(player);
+    }
+
+    /** Mobs you may attack: hostile ones, or animals that nobody owns. */
+    public static boolean mob(Minecraft client, Entity entity, boolean hostile, boolean animals) {
+        if (!(entity instanceof Mob mob) || client.player == null || !mob.isAlive() || mob.isRemoved()
+                || mob.level() != client.level || !mob.isPickable()) return false;
+        if (mob instanceof Enemy) return hostile;
+        return animals && (mob instanceof Animal || mob instanceof AgeableWaterCreature || mob instanceof AbstractFish)
+                && !(mob instanceof OwnableEntity owned && owned.getOwnerReference() != null);
     }
 
     public static boolean hurtReady(Minecraft client, Player enemy) {

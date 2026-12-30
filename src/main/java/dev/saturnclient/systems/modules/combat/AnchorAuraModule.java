@@ -50,8 +50,13 @@ public final class AnchorAuraModule extends Module {
     private static final double ANCHOR_SEARCH = 3;
     private static final float MIN_BLAST = 1;
     private static final int BLACKLIST_TICKS = 40;
+    /** Damage to yourself counts half as much as damage to the enemy. */
+    private static final float SELF_WEIGHT = 0.5f;
+    /** Stay on the current spot until another one is clearly better, or the aim would jump around. */
+    private static final float KEEP_SPOT = 0.85f;
     private final IntSetting explodeSlot = addSetting(new IntSetting("Explode slot", 1, 1, 9).bounded());
     private final IntSetting explodeDelay = addSetting(new IntSetting("Explode delay", 1, 0, 20));
+    private final HeartsSetting minDamage = addSetting(new HeartsSetting("Min damage", 2, 0, 20));
     private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
     private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
     private final BooleanSetting hurtSync = addSetting(new BooleanSetting("Hurt sync", true));
@@ -91,6 +96,7 @@ public final class AnchorAuraModule extends Module {
     };
     private BlockPos detonating;
     private BlockPos charged;
+    private BlockPos lastSpot;
     private int chargedAt;
     private float planDamage;
     private float potential;
@@ -145,7 +151,6 @@ public final class AnchorAuraModule extends Module {
         planDamage = 0;
         Player enemy = closestEnemy(client, raycast.target());
         if (enemy == null) return null;
-        var spots = spots(enemy);
         if (client.level.environmentAttributes().getValue(EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, enemy.blockPosition())) return null;
         for (BlockPos anchor : nearbyAnchors(client, enemy)) {
             BlockHitResult hit = blockHit(client, anchor, only(anchor) != null);
@@ -156,21 +161,52 @@ public final class AnchorAuraModule extends Module {
         }
         if (InventoryUtils.findHotbar(player.getInventory(), Items.RESPAWN_ANCHOR) < 0) return null;
         if (SaturnClient.MODULES.get(SafeAnchorModule.class).busy(client)) return null;
-        for (BlockPos spot : spots) {
-            if (blacklisted(spot)) continue;
-            Target target = placement(client, spot);
-            if (target != null) {
-                // A spot we would refuse to detonate later is not worth placing.
-                if (AnchorDamage.healthDamage(client, player, spot, null) > maxSelfDamage.get()) {
-                    blacklist(spot);
-                    continue;
-                }
-                SaturnClient.TARGETS.report(enemy);
-                planDamage = AnchorDamage.healthDamage(client, enemy, spot, null);
-                return target;
-            }
+        Target best = null;
+        Spot bestSpot = null;
+        for (Spot spot : rankedSpots(client, enemy)) {
+            if (best != null && (!spot.position().equals(lastSpot) || spot.score() < bestSpot.score() * KEEP_SPOT)) continue;
+            Target target = placement(client, spot.position());
+            if (target == null) continue;
+            best = target;
+            bestSpot = spot;
+            if (lastSpot == null || spot.position().equals(lastSpot)) break;
         }
-        return null;
+        lastSpot = best == null ? null : best.position();
+        if (best == null) return null;
+        SaturnClient.TARGETS.report(enemy);
+        planDamage = bestSpot.damage();
+        return best;
+    }
+
+    private record Spot(BlockPos position, float damage, float score) {
+    }
+
+    /** Every free spot next to the enemy that hurts them enough and you not too much, best first. */
+    private List<Spot> rankedSpots(Minecraft client, Player enemy) {
+        var eyes = client.player.getEyePosition();
+        double reach = client.player.blockInteractionRange() + 1;
+        var ranked = new ArrayList<Spot>();
+        for (BlockPos position : spots(enemy)) {
+            if (blacklisted(position) || !client.level.getBlockState(position).canBeReplaced()
+                    || eyes.distanceToSqr(Vec3.atCenterOf(position)) > reach * reach) continue;
+            float damage = AnchorDamage.healthDamage(client, enemy, position, null);
+            if (damage <= 0 || damage < minDamage.get()) continue;
+            float self = selfDamage(client, position);
+            // A spot we would refuse to detonate later is not worth placing.
+            if (!survivable(client, self)) continue;
+            ranked.add(new Spot(position, damage, damage - self * SELF_WEIGHT));
+        }
+        // The sort is stable, so equally good spots keep the nearest-first order.
+        ranked.sort(Comparator.comparingDouble((Spot spot) -> spot.score()).reversed());
+        return ranked;
+    }
+
+    private static float selfDamage(Minecraft client, BlockPos anchor) {
+        return AnchorDamage.harmless(client.player) ? 0 : AnchorDamage.healthDamage(client, client.player, anchor, null);
+    }
+
+    private boolean survivable(Minecraft client, float self) {
+        return self <= maxSelfDamage.get() && (!antiSuicide.get() || self < client.player.getHealth() - 1);
     }
 
     private Target anchorTarget(Minecraft client, Player enemy, BlockPos anchor, BlockHitResult hit) {
@@ -195,9 +231,7 @@ public final class AnchorAuraModule extends Module {
         // again instead of exploding; a fully charged anchor detonates regardless.
         if (charge < RespawnAnchorBlock.MAX_CHARGES
                 && (item == Items.GLOWSTONE || player.getOffhandItem().is(Items.GLOWSTONE))) return null;
-        float self = AnchorDamage.healthDamage(client, player, anchor, null);
-        if (self > maxSelfDamage.get()
-                || antiSuicide.get() && self >= player.getHealth() - 1) {
+        if (!survivable(client, selfDamage(client, anchor))) {
             blacklist(anchor);
             return null;
         }
@@ -264,6 +298,7 @@ public final class AnchorAuraModule extends Module {
                     && AnchorDamage.blastDamage(enemy, pos, null) > MIN_BLAST) anchors.add(pos.immutable());
         }
         anchors.sort(Comparator.comparing((BlockPos pos) -> client.level.getBlockState(pos).getValue(RespawnAnchorBlock.CHARGE) == 0)
+                .thenComparing(pos -> -AnchorDamage.blastDamage(enemy, pos, null))
                 .thenComparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(center)));
         return anchors;
     }
@@ -361,6 +396,7 @@ public final class AnchorAuraModule extends Module {
         interaction.disable();
         detonating = null;
         charged = null;
+        lastSpot = null;
         blacklist.clear();
     }
 

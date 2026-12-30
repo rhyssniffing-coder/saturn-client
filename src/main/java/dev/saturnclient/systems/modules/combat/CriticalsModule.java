@@ -3,7 +3,10 @@ package dev.saturnclient.systems.modules.combat;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.InputEvent;
 import dev.saturnclient.settings.IntSetting;
-import dev.saturnclient.settings.ModeSetting;
+import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.SaturnClient;
+import dev.saturnclient.events.AttackEvent;
+import dev.saturnclient.utils.combat.MeleeWeapons;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.combat.Targets;
@@ -27,8 +30,13 @@ import net.minecraft.world.phys.Vec3;
  * tests and claims no bypass.
  */
 public final class CriticalsModule extends Module {
-    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Legit", "Legit"));
+    /** How long after a hit you still count as fighting. */
+    private static final int FIGHT_TICKS = 40;
     private final IntSetting radius = addSetting(new IntSetting("Radius", 3, 1, 6));
+    private final BooleanSetting weaponOnly = addSetting(new BooleanSetting("Weapon only", true));
+    private final BooleanSetting whileAttacking = addSetting(new BooleanSetting("Only while attacking", true));
+    private Entity lastHit;
+    private int lastHitTick;
 
     public CriticalsModule() {
         super("Criticals", "Times small jumps so that your hits land as critical hits.", Category.COMBAT);
@@ -36,7 +44,9 @@ public final class CriticalsModule extends Module {
 
     public Input prepareInput(Minecraft client, Input input) {
         var player = client.player;
-        if (!isEnabled() || !mode.get().equals("Legit") || !canCritical(client) || !hasNearbyPlayer(client)) {
+        if (!isEnabled() || !canCritical(client)
+                || weaponOnly.get() && !MeleeWeapons.isWeapon(player.getMainHandItem())
+                || whileAttacking.get() && !attacking(client) || !hasNearbyTarget(client)) {
             return input;
         }
         float delay = player.getCurrentItemAttackStrengthDelay();
@@ -47,7 +57,21 @@ public final class CriticalsModule extends Module {
                 input.jump() || jump, input.shift(), input.sprint());
     }
 
-    private boolean hasNearbyPlayer(Minecraft client) {
+    private boolean attacking(Minecraft client) {
+        int since = client.player.tickCount - lastHitTick;
+        return client.options.keyAttack.isDown() || lastHit != null && since >= 0 && since <= FIGHT_TICKS
+                || SaturnClient.MODULES.get(KillauraModule.class).victim(client) != null;
+    }
+
+    private boolean hasNearbyTarget(Minecraft client) {
+        if (lastHit instanceof LivingEntity living && !(living instanceof Player) && living.isAlive()
+                && living.level() == client.level && inRadius(client.player, living)) {
+            return true;
+        }
+        if (SaturnClient.MODULES.get(KillauraModule.class).victim(client) instanceof LivingEntity victim
+                && inRadius(client.player, victim)) {
+            return true;
+        }
         for (var target : client.level.players()) {
             if (isNearbyPlayer(client.player, target)) {
                 return true;
@@ -58,7 +82,11 @@ public final class CriticalsModule extends Module {
 
     private boolean isNearbyPlayer(LocalPlayer player, Player target) {
         return Targets.attackable(Minecraft.getInstance(), target) && target.isPickable()
-                && player.hasLineOfSight(target) && player.getEyePosition().distanceToSqr(
+                && player.hasLineOfSight(target) && inRadius(player, target);
+    }
+
+    private boolean inRadius(LocalPlayer player, Entity target) {
+        return player.getEyePosition().distanceToSqr(
                 RotationUtils.nearestPoint(player.getEyePosition(), target.getBoundingBox())) <= radius.get() * radius.get();
     }
 
@@ -106,6 +134,19 @@ public final class CriticalsModule extends Module {
     @Override
     protected boolean alwaysListening() {
         return true;
+    }
+
+    @EventHandler(priority = 50)
+    private void onAttack(AttackEvent event) {
+        var client = event.client();
+        if (client.level == null || client.player == null) return;
+        lastHit = client.level.getEntity(event.entityId());
+        lastHitTick = client.player.tickCount;
+    }
+
+    @Override
+    protected void onDisable() {
+        lastHit = null;
     }
 
     @EventHandler(priority = 50)

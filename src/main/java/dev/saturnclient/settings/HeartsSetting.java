@@ -2,7 +2,7 @@ package dev.saturnclient.settings;
 
 import java.util.Locale;
 
-public final class HeartsSetting extends IntSetting {
+public class HeartsSetting extends IntSetting {
     public HeartsSetting(String name, int defaultHealth, int minHealth, int maxHealth) {
         super(name, defaultHealth, minHealth, maxHealth);
     }

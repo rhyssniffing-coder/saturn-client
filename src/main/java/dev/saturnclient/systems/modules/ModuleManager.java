@@ -37,7 +37,6 @@ import dev.saturnclient.systems.modules.combat.SafeAnchorModule;
 import dev.saturnclient.systems.modules.combat.AutoCrystalModule;
 import dev.saturnclient.systems.modules.combat.CrystalAuraModule;
 import dev.saturnclient.systems.modules.combat.AutoMaceModule;
-import dev.saturnclient.systems.modules.combat.AutoJumpResetModule;
 import dev.saturnclient.systems.modules.combat.AutoGAppleModule;
 import dev.saturnclient.systems.modules.combat.DiveMaceModule;
 import dev.saturnclient.systems.modules.combat.AutoTrapModule;
@@ -216,7 +215,6 @@ public class ModuleManager {
         register(new KnockbackDelayModule());
         register(new KnockbackDisplacementModule());
         register(new SprintResetModule());
-        register(new AutoJumpResetModule());
         register(new AutoGAppleModule());
         register(criticals);
         register(shieldBreaker);
