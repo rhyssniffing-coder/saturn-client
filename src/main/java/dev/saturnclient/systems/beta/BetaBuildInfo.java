@@ -39,7 +39,7 @@ public final class BetaBuildInfo {
         return SHA_256;
     }
 
-    /** Short footer line: "Saturn 1.2 - ff8b1e2 - sha256:abcd1234abcd". */
+    /** Short footer line: "Saturn 1.2.1 - ff8b1e2 - sha256:abcd1234abcd". */
     public static String footerLine() {
         return "Saturn " + VERSION + " - " + commitPrefix() + " - sha256:" + sha256Prefix();
     }

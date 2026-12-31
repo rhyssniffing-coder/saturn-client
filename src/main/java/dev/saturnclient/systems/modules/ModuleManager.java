@@ -7,6 +7,7 @@ import dev.saturnclient.events.ModuleToggleEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.settings.BindModeSetting;
 import dev.saturnclient.systems.bots.AutoBotModule;
+import dev.saturnclient.systems.bots.BotQueue;
 import dev.saturnclient.systems.bots.BotStatusModule;
 import dev.saturnclient.systems.bots.CartBotModule;
 import dev.saturnclient.systems.bots.CrystalBotModule;
@@ -533,6 +534,7 @@ public class ModuleManager {
             }
             return;
         }
+        BotQueue.tick(client);
         for (Module module : modules) {
             if (module.isEnabled()) {
                 ModuleFaults.guard(module, () -> module.tick(client));

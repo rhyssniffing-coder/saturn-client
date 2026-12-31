@@ -19,6 +19,7 @@ import dev.saturnclient.settings.SliderSetting;
 import dev.saturnclient.settings.StringSetting;
 import dev.saturnclient.systems.bots.AdvancedSettings;
 import dev.saturnclient.systems.bots.AutoBotModule;
+import dev.saturnclient.systems.bots.BotQueue;
 import dev.saturnclient.systems.bots.BotStatusModule;
 import dev.saturnclient.systems.bots.CartBotModule;
 import dev.saturnclient.systems.bots.CrystalBotModule;
@@ -310,7 +311,8 @@ final class BotsPage {
         try (var name = r.pushOpacity(seen)) {
             PageStyle.heavy(r).centeredInBox(HudStyle.caps(title(bot)), glide, 45, stage, 30, 25, INK);
         }
-        String about = r.text.measure(bot.description(), 11).width() > stage - 20 ? cut(r, bot.description(), 11, stage - 20) : bot.description();
+        String about = BotQueue.waiting(bot) ? "Switched on. Starts by itself when you join a world or server." : bot.description();
+        if (r.text.measure(about, 11).width() > stage - 20) about = cut(r, about, 11, stage - 20);
         r.text.centeredInBox(about, glide * .5f, 74, stage, 18, 11, SaturnStyle.alpha(SOFT, seen));
 
         drawFigure(r, bot, look, color, stage, locked);
@@ -334,11 +336,12 @@ final class BotsPage {
         float barW = 318, barH = 46, x = middle - barW / 2, y = height - barH - 2;
         r.sdf.roundedRect(x, y, barW, barH, 16, 0xA6101116);
         r.sdf.border(x, y, barW, barH, 16, 1, 0x33FFFFFF);
-        float on = motion("on" + bot.name(), bot.isEnabled());
-        int state = locked ? StarArt.GOLD : SaturnStyle.mix(0xFF6E7082, 0xFF5BE38C, on);
-        if (on > .01f) r.sdf.shadow(x + 18, y + barH / 2 - 4, 8, 8, 4, 8, SaturnStyle.alpha(0xFF5BE38C, on));
+        float on = motion("on" + bot.name(), BotQueue.on(bot));
+        int lamp = BotQueue.waiting(bot) ? StarArt.GOLD : 0xFF5BE38C;
+        int state = locked ? StarArt.GOLD : SaturnStyle.mix(0xFF6E7082, lamp, on);
+        if (on > .01f) r.sdf.shadow(x + 18, y + barH / 2 - 4, 8, 8, 4, 8, SaturnStyle.alpha(lamp, on));
         r.sdf.circle(x + 22, y + barH / 2, 4, state);
-        PageStyle.semibold(r).draw(locked ? "LOCKED" : bot.isEnabled() ? "ONLINE" : "OFFLINE", x + 34,
+        PageStyle.semibold(r).draw(locked ? "LOCKED" : BotQueue.waiting(bot) ? "WAITING" : bot.isEnabled() ? "ONLINE" : "OFFLINE", x + 34,
                 PageStyle.semibold(r).topInBox(y, barH, 11.5f), 11.5f, SaturnStyle.mix(SOFT, INK, on));
         if (locked) StarArt.padlock(r, x + 147 + host.shake(bot) / scale, y + barH / 2, 24, 0, StarArt.GOLD, 1);
         else drawSwitch(r, x + 125, y + barH / 2 - 11, 44, 22, on);
@@ -389,9 +392,9 @@ final class BotsPage {
             int tint = away ? 0x38FFFFFF : module.locked() ? 0xFF4C4C58 : SaturnStyle.mix(0xFFA2A4B0, 0xFFFFFFFF, Math.max(hover, lit));
             drawPicture(r, module, cx - size / 2, cy - size / 2, size, tint);
             if (module.locked()) StarArt.padlock(r, cx + 15 + host.shake(module) / scale, cy + 13, 16, 0, StarArt.GOLD, 1);
-            else if (module.isEnabled()) {
+            else if (BotQueue.on(module)) {
                 r.sdf.circle(cx + 20, cy - 19, 5.5f, 0xFF101116);
-                r.sdf.circle(cx + 20, cy - 19, 3.8f, 0xFF5BE38C);
+                r.sdf.circle(cx + 20, cy - 19, 3.8f, BotQueue.waiting(module) ? StarArt.GOLD : 0xFF5BE38C);
             }
             x += pitch;
         }
@@ -416,16 +419,16 @@ final class BotsPage {
 
     private void drawFigure(Renderer2D r, Module bot, BotLook look, int color, float stage, boolean locked) {
         float middle = stage / 2, top = FIGURE_Y, bottom = height - 66, h = bottom - top, floor = bottom - 12;
-        if (watched == bot && wasOn != bot.isEnabled()) {
+        if (watched == bot && wasOn != BotQueue.on(bot)) {
             powered = 0;
-            if (bot.isEnabled() && r.opacity() > .9f) {
+            if (BotQueue.on(bot) && r.opacity() > .9f) {
                 UiFx.wave(pageX + middle * scale, pageY + (top + h * .5f) * scale, h * .62f * scale, color);
             }
         }
         if (watched != bot) powered = 9;
         watched = bot;
-        wasOn = bot.isEnabled();
-        float awake = motion("awake" + bot.name(), bot.isEnabled());
+        wasOn = BotQueue.on(bot);
+        float awake = motion("awake" + bot.name(), BotQueue.on(bot));
         if (look.stage.equals("Spotlight")) {
             for (int i = 0; i < 6; i++) {
                 float w = 190 - i * 22, inner = 1 - i / 6f;
@@ -468,10 +471,10 @@ final class BotsPage {
         float reach = Math.min(stage / 2 - 60, 250), slide = way * (1 - in) * reach;
         float boxW = Math.min(stage - 100, 420), boxH = h * (.42f + .58f * in);
         if (leaving != null && away >= 1) leaving = null;
-        float nod = powered < .8f && !bot.isEnabled() && !still ? (float) Math.sin(powered / .8f * Math.PI) : 0;
+        float nod = powered < .8f && !BotQueue.on(bot) && !still ? (float) Math.sin(powered / .8f * Math.PI) : 0;
         figure.nod = nod;
         figure.walk = Math.min(.55f, (1 - in) * 1.4f);
-        figure.swing = !still && bot.isEnabled() && powered < .92f ? powered < .44f ? powered / .44f : powered < .48f ? .001f : (powered - .48f) / .44f : 0;
+        figure.swing = !still && BotQueue.on(bot) && powered < .92f ? powered < .44f ? powered / .44f : powered < .48f ? .001f : (powered - .48f) / .44f : 0;
         float lookX = still ? 0 : (mouseX - middle) / 14, lookY = still ? 0 : (mouseY - top - h * .25f) / 18;
         r.graphics().nextStratum();
         boolean solid = r.opacity() > .4f;
@@ -1069,6 +1072,7 @@ final class BotsPage {
             if (module.category() != Category.BOTS || module instanceof BotStatusModule) continue;
             all++;
             if (module.isEnabled()) on++;
+            if (BotQueue.waiting(module)) return title(module) + " starts when you join a world";
         }
         return on == 0 ? all + " bots, none running" : on == 1 ? "1 bot running" : on + " bots running";
     }

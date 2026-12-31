@@ -33,6 +33,7 @@ import dev.saturnclient.systems.stars.StarBank;
 import dev.saturnclient.systems.stars.StarCatcherModule;
 import dev.saturnclient.systems.stars.StarHud;
 import dev.saturnclient.systems.hud.HudElement;
+import dev.saturnclient.systems.bots.BotQueue;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.ModuleManager;
@@ -1878,15 +1879,15 @@ public final class OgModernScreen extends Screen {
             sound(SaturnSounds.REJECT);
             return;
         }
-        module.toggle();
+        BotQueue.toggle(module);
         boolean bot = module.category() == Category.BOTS && !(module instanceof dev.saturnclient.systems.bots.BotStatusModule);
-        if (bot) sound(module.isEnabled() ? SaturnSounds.BOT_ON : SaturnSounds.BOT_OFF);
+        if (bot) sound(BotQueue.on(module) ? SaturnSounds.BOT_ON : SaturnSounds.BOT_OFF);
         else sound(module.isEnabled() ? SaturnSounds.TOGGLE_ON : SaturnSounds.TOGGLE_OFF);
     }
 
     private static void switchFx(Module module, float x, float y) {
         if (module.locked()) return;
-        if (module.isEnabled()) UiFx.on(x, y);
+        if (BotQueue.on(module)) UiFx.on(x, y);
         else UiFx.off(x, y);
     }
 
@@ -1899,7 +1900,7 @@ public final class OgModernScreen extends Screen {
             hover = orbitRowHover[i] = motion ? FrameClock.approach(orbitRowHover[i], hover, 16, deltaTime) : hover;
             pop = orbitRowPop[i] = motion ? FrameClock.approach(orbitRowPop[i], 0, 3.2f, deltaTime) : 0;
         }
-        float slide = switchAnim(module, module.isEnabled()), on = Math.clamp(slide, 0, 1);
+        float slide = switchAnim(module, BotQueue.on(module)), on = Math.clamp(slide, 0, 1);
         float enter = motion ? easeOutCubic((orbitOpenTime - .05f - stagger * .022f) / .35f) : 1;
         if (enter <= .01f) return;
         float x = c[0] + (1 - enter) * 34 * s * pageFrom, y = c[1], w = c[2], h = c[3], cy = y + h / 2;
@@ -2146,10 +2147,10 @@ public final class OgModernScreen extends Screen {
         float textW = DETAIL_TOGGLE[0] - DETAIL_LEFT - 8;
         drawLabel(bold, fit(bold, module.name(), 16, textW), DETAIL_LEFT - 6, DETAIL_Y + 24, 16, 0xFFFFFFFF);
         int count = Math.max(0, module.settings().size() - 2);
-        drawLabel(r.text, count + (count == 1 ? " setting" : " settings") + "  \u00b7  " + (module.locked() ? "Locked" : module.isEnabled() ? "Enabled" : "Disabled")
+        drawLabel(r.text, count + (count == 1 ? " setting" : " settings") + "  \u00b7  " + (module.locked() ? "Locked" : BotQueue.waiting(module) ? "Starts when you join a world" : module.isEnabled() ? "Enabled" : "Disabled")
                 + "  \u00b7  " + module.category().title(), DETAIL_LEFT - 6, DETAIL_Y + 43, 9, 0xFFC0C2D0);
         if (module.locked()) StarArt.padlock(r, DETAIL_TOGGLE[0] + 21 + lockShake(module) / orbitDetailScale(), DETAIL_TOGGLE[1] + 12, 20, 0, StarArt.GOLD, 1);
-        else drawOrbitSwitch(r, DETAIL_TOGGLE[0] + 37, DETAIL_TOGGLE[1] + 12, switchAnim(module, module.isEnabled()), 1);
+        else drawOrbitSwitch(r, DETAIL_TOGGLE[0] + 37, DETAIL_TOGGLE[1] + 12, switchAnim(module, BotQueue.on(module)), 1);
         float hover = uiAnim("detail-close", inside(mx, my, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3]) ? 1 : 0, 16);
         orbitBevel(r, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3], 7, .8f, hover, 0);
         float cx = DETAIL_CLOSE[0] + 12, cy = DETAIL_CLOSE[1] + 12;
