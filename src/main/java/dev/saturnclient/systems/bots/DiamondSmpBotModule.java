@@ -24,6 +24,7 @@ import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -37,7 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * SMP fighting for the diamond kit: cobwebs instead of pearls. Webs hold the enemy after a shield break, against
+ * SMP fighting for the diamond kit. Webs hold the enemy after a shield break, against
  * walls and when the bot has to get away, and the armor is mended whenever it is safe.
  */
 public final class DiamondSmpBotModule extends SmpBotModule {
@@ -101,7 +102,7 @@ public final class DiamondSmpBotModule extends SmpBotModule {
     private boolean mining;
 
     public DiamondSmpBotModule() {
-        super("Diamond SMP", "Diamond SMP with webs, no pearls.", false, DEFENSIVE, AGGRESSIVE, SAFE_AGRO, PASSIVE);
+        super("Diamond SMP", "Diamond SMP with webs and pearls.", DEFENSIVE, AGGRESSIVE, SAFE_AGRO, PASSIVE);
     }
 
     @Override
@@ -142,7 +143,8 @@ public final class DiamondSmpBotModule extends SmpBotModule {
     @Override
     protected int suitability(Minecraft client) {
         if (!BotInventory.owns(client, stack -> stack.is(Items.COBWEB))) return 0;
-        return BotInventory.owns(client, stack -> stack.is(Items.ENDER_PEARL)) ? 45 : 60;
+        boolean diamond = client.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.DIAMOND_CHESTPLATE);
+        return diamond || !BotInventory.owns(client, stack -> stack.is(Items.ENDER_PEARL)) ? 60 : 45;
     }
 
     @Override

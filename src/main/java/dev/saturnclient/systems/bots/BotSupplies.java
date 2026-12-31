@@ -4,6 +4,7 @@ import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
@@ -83,6 +84,11 @@ final class BotSupplies {
             int target = -1;
             if (slots == 0) {
                 target = freeSlot(inventory, needs, lastSlots.getOrDefault(need.name(), -1));
+                if (target < 0 && inventory.getItem(stored).is(Items.SPLASH_POTION)) {
+                    // A full hotbar must not keep strength out: pearls or bottles make room until it is thrown.
+                    stored = missingBuff(client.player, need);
+                    if (stored >= 0) target = InventoryUtils.findHotbar(inventory, stack -> stack.is(Items.ENDER_PEARL) || stack.is(Items.EXPERIENCE_BOTTLE));
+                }
             } else if (inventory.getItem(smallest).getMaxStackSize() > 1
                     && inventory.getItem(smallest).getCount() <= NEARLY_EMPTY
                     && inventory.getItem(stored).getCount() > inventory.getItem(smallest).getCount()) {
@@ -94,6 +100,18 @@ final class BotSupplies {
             if (target >= 0) return InventoryUtils.swapPlayerInventoryItem(client, stored, target);
         }
         return false;
+    }
+
+    /** A stored potion of this kind with an effect the player does not have right now, or -1. */
+    private static int missingBuff(LocalPlayer player, Need need) {
+        var inventory = player.getInventory();
+        for (int slot = HOTBAR; slot < inventory.getNonEquipmentItems().size(); slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            var contents = need.matches(stack) ? stack.get(DataComponents.POTION_CONTENTS) : null;
+            if (contents == null) continue;
+            for (var effect : contents.getAllEffects()) if (effect.getDuration() > 20 && !player.hasEffect(effect.getEffect())) return slot;
+        }
+        return -1;
     }
 
     /** The slot the item was in before, an empty one, or one holding nothing the bot needs. -1 when all are in use. */

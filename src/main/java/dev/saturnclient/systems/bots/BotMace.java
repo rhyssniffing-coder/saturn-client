@@ -43,6 +43,7 @@ final class BotMace {
     /** Lunge pushes this much per level along the look direction. */
     private static final double LUNGE_PER_LEVEL = 0.458;
     private static final int LUNGE_FOOD = 7;
+    private static final int CHASE_FOOD = 12;
     private static final int LUNGE_COOLDOWN = 13;
     private static final int LUNGE_TICKS = 4;
     private static final double LUNGE_TOLERANCE = 4;
@@ -60,6 +61,9 @@ final class BotMace {
     /** Half a set of armor; below that a swap is not worth it. */
     private static final int BREACH_ARMOR = 8;
     private int restoreTick;
+    private static final int SMASH_ANSWER_TICKS = 12;
+    private double smashFall;
+    private int smashedAt = -SMASH_ANSWER_TICKS;
     private double fallen;
     private double lastY = Double.NaN;
 
@@ -134,8 +138,9 @@ final class BotMace {
         this.reach = reach;
     }
 
+    /** For covering ground: leaves enough food for the lunges that hit, and for sprinting. */
     boolean lungeReady(Minecraft client) {
-        return canLunge(client) && client.player.tickCount >= lungeReady && !SlotSelection.isOwned();
+        return canLunge(client) && client.player.getFoodData().getFoodLevel() >= CHASE_FOOD && client.player.tickCount >= lungeReady && !SlotSelection.isOwned();
     }
 
     /** Takes the spear into the hand for a dive that only its reach can still save. */
@@ -241,6 +246,8 @@ final class BotMace {
         boolean hit = AttributeSwap.attackWithSlot(client, target, mace);
         originalSlot = selected;
         restoreTick = player.tickCount + 1;
+        smashFall = fallen;
+        smashedAt = player.tickCount;
         if (hit) fallen = 0;
         return hit;
     }
@@ -304,6 +311,12 @@ final class BotMace {
         if (player.onGround() || player.isInWater() || player.isFallFlying() || Double.isNaN(lastY)) fallen = 0;
         else fallen += Math.max(0, lastY - player.getY());
         lastY = player.getY();
+    }
+
+    /** Height of a smash that just went out, or 0, for telling what it did to the enemy. */
+    double smash(LocalPlayer player) {
+        int age = player.tickCount - smashedAt;
+        return age >= 0 && age < SMASH_ANSWER_TICKS ? smashFall : 0;
     }
 
     double fallen() {

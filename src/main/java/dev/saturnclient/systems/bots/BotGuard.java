@@ -1,9 +1,14 @@
 package dev.saturnclient.systems.bots;
 
+import dev.saturnclient.utils.player.InventoryUtils;
+import dev.saturnclient.utils.player.SlotSelection;
+import dev.saturnclient.utils.projectile.WeaponShot;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
@@ -15,6 +20,7 @@ final class BotGuard {
     private static final double CHASED_RADIUS = 12;
 
     private boolean raised;
+    private int originalSlot = -1;
     private int maceId = -1;
     private int maceSeen;
     private Vec3 way = Vec3.ZERO;
@@ -36,12 +42,23 @@ final class BotGuard {
         maceSeen = player.tickCount;
     }
 
+    /** Somebody who is known to dive counts as a mace holder before the mace is seen. */
+    void expect(LocalPlayer player, Player target) {
+        maceId = target.getId();
+        maceSeen = player.tickCount;
+    }
+
     /** Whether the enemy is above and close enough to land a smash on the player. */
     boolean dived(LocalPlayer player, Player target) {
         Vec3 offset = target.position().subtract(player.position());
         boolean answering = raised || way != Vec3.ZERO;
         return target.getId() == maceId && player.tickCount - maceSeen < MACE_MEMORY && !target.onGround()
                 && offset.y > (answering ? 0 : DIVE_HEIGHT) && offset.horizontalDistance() < (answering ? CHASED_RADIUS : DIVE_RADIUS);
+    }
+
+    /** The smash is on its way: whatever is being eaten has to wait for the shield. */
+    boolean falling(LocalPlayer player, Player target) {
+        return dived(player, target) && WeaponShot.motion(target).y < 0;
     }
 
     /** Which way to run from an enemy coming down with a mace, or zero: sprinting covers more ground than they can in the air. */
@@ -57,29 +74,52 @@ final class BotGuard {
         return way != Vec3.ZERO && !raised;
     }
 
-    /** Holds an offhand shield up while {@code wanted}. Returns true while it is up. */
+    /** Holds a shield up while {@code wanted}, from the offhand or else from the hotbar. Returns true while it is up. */
     boolean hold(Minecraft client, boolean wanted) {
         var player = client.player;
-        var shield = player.getOffhandItem();
-        if (!wanted || !shield.is(Items.SHIELD) || player.getCooldowns().isOnCooldown(shield)) {
+        var inventory = player.getInventory();
+        boolean offhand = player.getOffhandItem().is(Items.SHIELD);
+        int slot = offhand ? -1 : InventoryUtils.findHotbar(inventory, Items.SHIELD);
+        var shield = offhand ? player.getOffhandItem() : slot < 0 ? ItemStack.EMPTY : inventory.getItem(slot);
+        if (!wanted || shield.isEmpty() || player.getCooldowns().isOnCooldown(shield)
+                || originalSlot >= 0 && !SlotSelection.owns(this, inventory)) {
             lower(client);
             return false;
         }
         if (!raised) {
             if (player.isUsingItem() || player.isHandsBusy()) return false;
-            client.gameMode.useItem(player, InteractionHand.OFF_HAND);
-            if (!player.isUsingItem()) return false;
-            raised = true;
+            if (!offhand) {
+                if (SlotSelection.isOwned() || !SlotSelection.begin(this, inventory)) return false;
+                originalSlot = inventory.getSelectedSlot();
+                SlotSelection.select(this, inventory, slot);
+                SlotSelection.syncCarriedItem(client);
+            }
+            client.gameMode.useItem(player, offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
+            raised = player.isUsingItem();
+            if (!raised) {
+                putBack(client);
+                return false;
+            }
         }
         client.options.keyUse.setDown(true);
         return true;
     }
 
     void lower(Minecraft client) {
-        if (!raised) return;
-        raised = false;
-        client.options.keyUse.setDown(false);
-        if (client.player != null && client.gameMode != null && client.player.isUsingItem()
-                && client.player.getUseItem().is(Items.SHIELD)) client.gameMode.releaseUsingItem(client.player);
+        if (raised) {
+            raised = false;
+            client.options.keyUse.setDown(false);
+            if (client.player != null && client.gameMode != null && client.player.isUsingItem()
+                    && client.player.getUseItem().is(Items.SHIELD)) client.gameMode.releaseUsingItem(client.player);
+        }
+        putBack(client);
+    }
+
+    private void putBack(Minecraft client) {
+        if (originalSlot < 0) return;
+        boolean mine = client.player != null && SlotSelection.owns(this, client.player.getInventory());
+        SlotSelection.complete(this, mine ? originalSlot : -1);
+        if (mine) SlotSelection.syncCarriedItem(client);
+        originalSlot = -1;
     }
 }

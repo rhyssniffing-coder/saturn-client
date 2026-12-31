@@ -205,7 +205,7 @@ final class BotFightLog {
     }
 
     private static float health(Player player) {
-        return player.getHealth() + player.getAbsorptionAmount();
+        return player instanceof LocalPlayer ? player.getHealth() + player.getAbsorptionAmount() : BotVitals.health(player);
     }
 
     private static int totems(LocalPlayer player) {

@@ -11,6 +11,7 @@ import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.stars.BotUnlock;
 import dev.saturnclient.utils.hud.HudPlacement;
 
+import dev.saturnclient.systems.utility.WorkBotModule;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -43,16 +44,17 @@ public final class BotStatusModule extends Module implements PlacedHudElement {
     @Override
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
         PvpBotModule bot = PvpBotModule.active();
+        WorkBotModule worker = bot == null ? WorkBotModule.active() : null;
         boolean editing = HudPlacement.canDrag(client);
-        if (!isEnabled() || client.player == null || client.gui.hud.isHidden() || bot == null && !editing) {
+        if (!isEnabled() || client.player == null || client.gui.hud.isHidden() || bot == null && worker == null && !editing) {
             placement.clearSize();
             stopDragging();
             return;
         }
         if (!editing) stopDragging();
-        String name = bot == null ? "BOT  THOUGHTS" : HudStyle.caps((AutoBotModule.running() ? "Auto " : "") + bot.name());
-        String doing = bot == null ? "Waiting for a bot" : bot.doing();
-        String reason = !reasons.get() ? "" : bot == null ? "shown while a bot is running" : bot.why();
+        String name = worker != null ? HudStyle.caps(worker.name()) : bot == null ? "BOT  THOUGHTS" : HudStyle.caps((AutoBotModule.running() ? "Auto " : "") + bot.name());
+        String doing = worker != null ? worker.doing() : bot == null ? "Waiting for a bot" : bot.doing();
+        String reason = !reasons.get() ? "" : worker != null ? worker.why() : bot == null ? "shown while a bot is running" : bot.why();
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.scale(placement.renderScale(client));

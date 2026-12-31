@@ -13,7 +13,9 @@ public enum Category {
     HUD("HUD", "hud"),
     CONFIG("Config", "config"),
     BOTS("Bots", "bots"),
-    KEYBINDS("Keybinds", "keybinds");
+    KEYBINDS("Keybinds", "keybinds"),
+    STATS("Stats", "stats"),
+    THEMES("Themes", "themes");
 
     private final String title;
     private final Identifier icon;

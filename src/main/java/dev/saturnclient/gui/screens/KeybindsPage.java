@@ -74,6 +74,8 @@ final class KeybindsPage {
     private float scroll, scrollTarget, contentHeight, listHeight;
     private float pageX, pageY, scale = 1, height, mouseX, mouseY, delta;
     private boolean still;
+    /** Light that runs over the keys from the last one pressed, and time since the page or the list changed. */
+    private float waveX, waveY, waveAge = 9, listAge;
 
     KeybindsPage(ModuleManager manager, Host host) {
         this.manager = manager;
@@ -86,6 +88,10 @@ final class KeybindsPage {
         scroll = scrollTarget = 0;
         targets.clear();
         labels.clear();
+        waveX = 0;
+        waveY = BOARD_HEIGHT;
+        waveAge = -.12f;
+        listAge = -.08f;
     }
 
     // ------------------------------------------------------------------ keyboard layout
@@ -189,6 +195,8 @@ final class KeybindsPage {
         mouseY = (my - y) / scale;
         delta = seconds;
         still = reduceMotion;
+        waveAge += Math.min(seconds, .05f);
+        listAge += Math.min(seconds, .05f);
         targets.clear();
         if (followed != null && host.listening() != followed) {
             if (selected != NONE) selected = followed.get();
@@ -218,6 +226,9 @@ final class KeybindsPage {
             int count = counts.getOrDefault(key.code(), 0);
             float hover = target("key" + key.code(), x, y, w, h, () -> pick(key.code()));
             boolean chosen = selected == key.code();
+            hover = Math.max(hover, wave(x + w / 2, y + h / 2));
+            // A pressed key goes down and comes back up.
+            if (chosen && !still && waveAge < .22f) y += 2.5f * (float) Math.sin(Math.clamp(waveAge / .22f, 0, 1) * Math.PI);
             int ink = cap(r, x, y, w, h, 6, count > 0, chosen, hover);
             String label = label(key);
             if (label.isEmpty()) arrow(r, key.code(), x + w / 2, y + h / 2, ink);
@@ -225,6 +236,12 @@ final class KeybindsPage {
             if (count > 1) badge(r, count, x + w - 3, y + 3);
         }
         drawMouse(r, counts);
+    }
+
+    private float wave(float x, float y) {
+        if (still || waveAge < 0 || waveAge > .8f) return 0;
+        float front = waveAge * 1500, off = ((float) Math.hypot(x - waveX, y - waveY) - front) / 70;
+        return (float) Math.exp(-off * off) * (1 - waveAge / .8f) * 1.0f;
     }
 
     /** Background of a key. Returns the colour for what is written on it. */
@@ -327,7 +344,12 @@ final class KeybindsPage {
         try (var clip = r.clips.push(0, top, WIDTH, listHeight)) {
             for (int i = 0; i < entries.size(); i++) {
                 float y = top + i * (ROW + ROW_GAP) - scroll;
-                if (y + ROW > top && y < top + listHeight) drawRow(r, entries.get(i), y, width, top);
+                if (y + ROW <= top || y >= top + listHeight) continue;
+                float enter = still ? 1 : UiFx.out((listAge - (i - scroll / (ROW + ROW_GAP)) * .03f) / .32f);
+                if (enter <= .01f) continue;
+                try (var fade = r.pushOpacity(enter)) {
+                    drawRow(r, entries.get(i), y + (1 - enter) * 16, width, top);
+                }
             }
         }
         if (!bar) return;
@@ -458,6 +480,13 @@ final class KeybindsPage {
     private void pick(int code) {
         selected = selected == code ? NONE : code;
         scroll = scrollTarget = 0;
+        listAge = 0;
+        for (Key key : KEYS) {
+            if (key.code() != code) continue;
+            waveX = PAD + (key.x() + key.w() / 2) * PITCH;
+            waveY = PAD + (key.y() + key.h() / 2) * PITCH;
+            waveAge = 0;
+        }
     }
 
     String subtitle() {

@@ -6,6 +6,7 @@ import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.utils.network.UpdateChecker;
 import dev.saturnclient.systems.config.ConfigManager;
 import dev.saturnclient.systems.friends.Friends;
+import dev.saturnclient.systems.themes.UserThemes;
 import dev.saturnclient.utils.combat.CombatTargets;
 import dev.saturnclient.utils.combat.CriticalHitTiming;
 import dev.saturnclient.utils.rotation.RotationManager;
@@ -34,9 +35,13 @@ public class SaturnClient implements ClientModInitializer {
         MODULES.init();
         CONFIGS.init();
         FRIENDS.init();
+        UserThemes.load();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> CONFIGS.loadAutosave());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> CONFIGS.autosave());
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> CONFIGS.autosave());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            CONFIGS.autosave();
+            UserThemes.settle(true);
+        });
         ClientTickEvents.START_CLIENT_TICK.register(this::startTick);
         ClientTickEvents.END_CLIENT_TICK.register(this::endTick);
     }

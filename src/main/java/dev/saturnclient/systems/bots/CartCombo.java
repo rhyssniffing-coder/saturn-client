@@ -5,6 +5,8 @@ import dev.saturnclient.utils.combat.AnchorDamage;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
 import dev.saturnclient.utils.projectile.BlockCollisions;
+import dev.saturnclient.utils.projectile.HeadYaw;
+import dev.saturnclient.utils.projectile.ShotBlockers;
 import dev.saturnclient.utils.projectile.WeaponShot;
 import dev.saturnclient.utils.rotation.MoveFix;
 import dev.saturnclient.utils.rotation.Rotation;
@@ -36,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.DoublePredicate;
 
 /**
  * The two cart combos, one hotbar step at a time. Insta cart: rail, lob a flaming arrow at it, and put the cart down
@@ -44,9 +47,10 @@ import java.util.List;
 final class CartCombo {
     private static final int PRIORITY = 8;
     private static final float TURN_SPEED = 180;
-    private static final float LINED_UP = 0.6f;
     private static final int STEP_TICKS = 8;
     private static final int DRAW_TICKS = 32;
+    /** How long a bolt waits for a clear way to the cart. */
+    private static final int BOLT_TICKS = 30;
     private static final int MIN_DRAW = 4;
     private static final int MAX_DRAW = 14;
     /** Switching to the cart, turning to the rail and clicking takes 2 ticks after the shot; the rest is reserve. */
@@ -54,6 +58,8 @@ final class CartCombo {
     /** A shield blocks from 5 ticks after it was raised, so with one the arrow has to stay up longer. */
     private static final int SHIELD_LEAD = 10;
     private static final int BRACE_TICKS = 14;
+    /** Longer is surer, but then the enemy has walked into the way. */
+    private static final int HEAD_TICKS = 3;
     private static final double BOW_POWER = 3;
     private static final double REACH_MARGIN = 0.2;
     private static final double LEAD_TICKS = 5;
@@ -75,6 +81,7 @@ final class CartCombo {
     private enum Step { RAIL, SHIELD, CART, FIRE, BOLT, DRAW, CART_UNDER_ARROW, BRACE, DONE }
 
     private final Deque<Step> steps = new ArrayDeque<>();
+    private final HeadYaw head = new HeadYaw(HEAD_TICKS);
     private Player enemy;
     private BlockPos rail;
     private BlockPos fire;
@@ -143,6 +150,7 @@ final class CartCombo {
             return false;
         }
         originalSlot = inventory.getSelectedSlot();
+        head.clear();
         enter(client);
         return busy();
     }
@@ -320,7 +328,26 @@ final class CartCombo {
     }
 
     private static Rotation bolt(Minecraft client, BlockPos spot, BlockPos fire) {
-        return CartShot.bolt(start(client.player), CartShot.cart(spot), new AABB(fire), new BlockCollisions(client.level, client.player));
+        return CartShot.bolt(start(client.player), cartBox(client, spot), new AABB(fire), ShotBlockers.around(client.level, client.player),
+                new BlockCollisions(client.level, client.player));
+    }
+
+    /** Where the cart is now, because people push it, or where it will be once it is placed. */
+    private static AABB cartBox(Minecraft client, BlockPos spot) {
+        var cart = ShotBlockers.cart(client.level, Vec3.atBottomCenterOf(spot));
+        return cart == null ? CartShot.cart(spot) : cart.getBoundingBox();
+    }
+
+    /** Whether a bolt at the angle it would go out with now hits the cart. Without a cart it would only hit the enemy. */
+    private boolean hitsCart(Minecraft client) {
+        var player = client.player;
+        if (ShotBlockers.cart(client.level, Vec3.atBottomCenterOf(rail)) == null) return false;
+        float pitch = SaturnClient.ROTATIONS.packetPitch(player.getXRot());
+        AABB cart = cartBox(client, rail);
+        var people = ShotBlockers.around(client.level, player);
+        var world = new BlockCollisions(client.level, player);
+        DoublePredicate hits = yaw -> CartShot.bolts(start(player), (float) yaw, pitch, cart, new AABB(fire), people, world);
+        return hits.test(SaturnClient.ROTATIONS.packetYaw(player.getYRot())) && head.all(hits);
     }
 
     private static CartShot.Lob lob(Minecraft client, BlockPos spot, BlockPlacement.Target block, int minDraw, int maxDraw, int minFlight) {
@@ -389,8 +416,11 @@ final class CartCombo {
     /** Turns to the current step. Without silent aim the camera itself turns, so every placement can be seen. */
     void tick(Minecraft client) {
         if (!busy() || steps.peek() == Step.DONE) return;
+        head.watch();
         if (steps.peek() == Step.DRAW) aimLob(client);
         else point(client);
+        // With somebody in the way of the bolt it keeps looking at the cart until they step aside.
+        if (aim == null && steps.peek() == Step.BOLT) aim = RotationUtils.lookAt(client.player.getEyePosition(), cartBox(client, rail).getCenter());
         if (aim == null) {
             finish(client);
             return;
@@ -427,7 +457,7 @@ final class CartCombo {
         if (sent == null || aim == null) return;
         boolean done = switch (steps.peek()) {
             case DRAW -> draw(client, sent);
-            case BOLT -> linedUp(sent) && shoot(client);
+            case BOLT -> hitsCart(client) && shoot(client);
             case BRACE -> brace(client);
             default -> place(client, sent);
         };
@@ -441,10 +471,6 @@ final class CartCombo {
     /** The step that spends a cart. One that would go off with nobody next to it is better kept. */
     private static boolean placesCart(Step step) {
         return step == Step.CART || step == Step.CART_UNDER_ARROW;
-    }
-
-    private boolean linedUp(Rotation sent) {
-        return Math.abs(RotationUtils.yawDifference(sent.yaw(), aim.yaw())) <= LINED_UP && Math.abs(sent.pitch() - aim.pitch()) <= LINED_UP;
     }
 
     private boolean place(Minecraft client, Rotation sent) {
@@ -507,11 +533,11 @@ final class CartCombo {
         Vec3 velocity = sent.direction().scale(BowItem.getPowerForTime(drawn) * BOW_POWER)
                 .add(new WeaponShot(0, 0, true).inherited(client.player));
         return CartShot.flight(start(client.player), velocity, CartShot.cart(rail), null,
-                shield == null ? null : new AABB(shield.position()), new BlockCollisions(client.level, client.player)) >= leastFlight();
+                shield == null ? List.of() : List.of(new AABB(shield.position())), new BlockCollisions(client.level, client.player)) >= leastFlight();
     }
 
     private static int limit(Step step) {
-        return step == Step.DRAW ? DRAW_TICKS : step == Step.BRACE ? BRACE_TICKS : STEP_TICKS;
+        return step == Step.DRAW ? DRAW_TICKS : step == Step.BRACE ? BRACE_TICKS : step == Step.BOLT ? BOLT_TICKS : STEP_TICKS;
     }
 
     /** Holds the shield up until the cart is gone. */

@@ -1,4 +1,4 @@
-﻿# Security policy â€” Saturn Client beta
+﻿# Security policy — Saturn Client beta
 
 > **Beta software.** No guaranteed anticheat bypass is claimed;
 > gameplay modules describe local changes that reduce mechanical mismatches.
@@ -24,6 +24,9 @@ This project is not a paid product, an account service, or a verified bypass too
   are never sent. Opening the Configs page asks for the player's own online configs, signed with their Minecraft chat
   key. Loading a public config sends the account id, signed the same way, so that each account counts as one load. A
   downloaded config can only set values that Saturn offers.
+- **Themes are sent only when a player shares one.** A shared theme is always public and carries the player's name, a title,
+  colors, choices and, if it has one, the background picture, all signed with the player's Minecraft chat key. Loading or
+  reporting a theme sends the account id, so that each account counts once. Looking at online themes sends no player data.
 - **No system-wide admin rights.** Installation is a jar in the Minecraft `mods` folder; no service, driver, or
   elevated system permission is required or requested.
 - **No auto-downloads.** The client does not fetch jars, executables, or updates from third parties. Download only
@@ -35,10 +38,13 @@ This project is not a paid product, an account service, or a verified bypass too
 
 All generated files stay under the game directory, primarily `<gameDir>/Saturn Client/`:
 
-- `configs/<game version>/` â€” per-version config namespace.
-- `configs/backups/<game version>/` â€” copies made before a legacy config or older schema is upgraded.
-- `autosave-<game version>.json` â€” autosave for that Minecraft version.
-- `friends.json`, `cinematic/`, and theme font provenance files â€” local settings and assets.
+- `configs/<game version>/` — per-version config namespace.
+- `configs/backups/<game version>/` — copies made before a legacy config or older schema is upgraded.
+- `autosave-<game version>.json` — autosave for that Minecraft version.
+- `fight-stats.json` and `bot-memory.json` — fight results for the Stats page and what the bots learned. They hold no player
+  names and are never sent.
+- `kit-layouts.json`, `bot-looks.json` and `themes/` — saved kit layouts, bot looks and own themes.
+- `friends.json`, `cinematic/`, and theme font provenance files — local settings and assets.
 
 Older configs in the original `Saturn Client/configs` directory remain readable for continuity. Config loading is
 parse-only unless you explicitly load it; the dry-run validator (`ConfigManager.validate(...)`) reports unknown keys

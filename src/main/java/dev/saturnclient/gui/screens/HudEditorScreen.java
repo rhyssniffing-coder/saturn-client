@@ -103,12 +103,16 @@ public final class HudEditorScreen extends Screen {
         overlay.extractRenderState(graphics, overPanel ? -1 : mouseX, overPanel ? -1 : mouseY, partialTick);
         graphics.nextStratum();
         hudPanel.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        try (Renderer2D renderer = new Renderer2D(graphics)) {
+            UiFx.draw(renderer, height);
+        }
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (hudPanel.contains(event.x(), event.y()) || hudPanel.isTyping()) {
             panelDragging = true;
+            UiFx.tap(event.x(), event.y());
             return hudPanel.mouseClicked(event, doubleClick);
         }
         return overlay.mouseClicked(event, doubleClick) || super.mouseClicked(event, doubleClick);

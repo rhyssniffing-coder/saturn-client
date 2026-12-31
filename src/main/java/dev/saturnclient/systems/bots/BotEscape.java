@@ -4,6 +4,7 @@ import dev.saturnclient.systems.bots.PathFinder.Cell;
 import dev.saturnclient.utils.player.FallPrediction;
 import dev.saturnclient.utils.projectile.WeaponShot;
 import dev.saturnclient.utils.rotation.Rotation;
+import dev.saturnclient.utils.rotation.RotationUtils;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -42,6 +43,9 @@ final class BotEscape {
     private static final double PEARL_GRAVITY = 0.03;
     private static final double PEARL_DRAG = 0.99;
     private static final int PEARL_TICKS = 80;
+    /** Switching and aiming before the pearl leaves the hand. */
+    private static final int THROW_DELAY = 2;
+    private static final int DIRECT_TICKS = 14;
     private static final int PEARL_DROP = 4;
     private static final int[] PEARL_YAWS = {0, 30, -30, 60, -60, 90, -90};
     private static final int[] PEARL_PITCHES = {-38, -22, -8, 8};
@@ -167,18 +171,20 @@ final class BotEscape {
                 .getType() != HitResult.Type.MISS;
     }
 
-    /** Throw that lands safely and furthest from the enemy, or null when none gains enough distance. */
+    private static final double ESCAPE_ENOUGH = 30;
+
+    /** Throw that lands safely and far enough from the enemy to heal, but not so far that the fight is lost, or null when none gains enough distance. */
     static Rotation pearlAway(ClientLevel level, LocalPlayer player, Player enemy) {
         Vec3 away = player.position().subtract(enemy.position());
         float yaw = (float) Math.toDegrees(Math.atan2(-away.x, away.z));
         Rotation best = null;
-        double bestScore = player.distanceTo(enemy) + 8;
+        double bestScore = Math.min(ESCAPE_ENOUGH, player.distanceTo(enemy)) + 8;
         for (int turn : PEARL_YAWS) {
             for (int pitch : PEARL_PITCHES) {
                 var throwing = new Rotation(Mth.wrapDegrees(yaw + turn), pitch);
                 Vec3 landing = pearlLanding(level, player, throwing);
                 if (landing == null) continue;
-                double score = landing.distanceTo(enemy.position()) + (hidden(level, player, enemy, landing) ? 8 : 0);
+                double score = ESCAPE_ENOUGH - Math.abs(ESCAPE_ENOUGH - landing.distanceTo(enemy.position())) + (hidden(level, player, enemy, landing) ? 8 : 0);
                 if (score > bestScore) {
                     bestScore = score;
                     best = throwing;
@@ -207,10 +213,46 @@ final class BotEscape {
         return best;
     }
 
+    /**
+     * Throw that lands on somebody at {@code spot} who moves by {@code motion} per tick, or null when nothing comes
+     * within {@code miss} blocks. {@code lead} limits how many ticks of their movement count.
+     */
+    static Rotation pearlOnto(ClientLevel level, LocalPlayer player, Vec3 spot, Vec3 motion, int lead, double miss) {
+        Vec3 eyes = player.getEyePosition();
+        Vec3 goal = spot;
+        Rotation throwing = null;
+        for (int round = 0; round < 3; round++) {
+            Vec3 offset = goal.subtract(eyes);
+            float pitch = BotMath.pearlPitch(offset.horizontalDistance(), offset.y);
+            if (Float.isNaN(pitch)) return null;
+            throwing = new Rotation((float) Math.toDegrees(Math.atan2(-offset.x, offset.z)), pitch);
+            goal = spot.add(motion.scale(Math.min(lead, BotMath.pearlTicks(offset.horizontalDistance(), pitch))));
+        }
+        Vec3 landing = pearlLanding(level, player, throwing);
+        return landing != null && landing.distanceTo(goal) <= miss ? throwing : null;
+    }
+
+    /** Angle of a pearl straight at somebody in the air, or null when the bot's own movement would carry it past them. */
+    static Rotation pearlAt(LocalPlayer player, Player target) {
+        Vec3 inherited = WeaponShot.motion(player);
+        Vec3 from = player.getEyePosition().add(inherited.scale(THROW_DELAY));
+        Vec3 motion = WeaponShot.motion(target);
+        for (int flight = 2; flight <= DIRECT_TICKS; flight++) {
+            Vec3 there = target.getBoundingBox().getCenter().add(motion.scale(flight + THROW_DELAY));
+            Vec3 needed = there.subtract(from).scale(1.0 / flight).add(0, PEARL_GRAVITY * flight / 2, 0).subtract(inherited);
+            if (needed.length() <= PEARL_SPEED) return RotationUtils.lookAt(Vec3.ZERO, needed);
+        }
+        return null;
+    }
+
     private static Vec3 pearlLanding(ClientLevel level, LocalPlayer player, Rotation throwing) {
-        Vec3 position = player.getEyePosition().subtract(0, 0.1, 0);
         Vec3 motion = WeaponShot.motion(player);
-        Vec3 velocity = throwing.direction().scale(PEARL_SPEED).add(motion.x, player.onGround() ? 0 : motion.y, motion.z);
+        return landing(level, player, player.getEyePosition().subtract(0, 0.1, 0),
+                throwing.direction().scale(PEARL_SPEED).add(motion.x, player.onGround() ? 0 : motion.y, motion.z));
+    }
+
+    /** Where a pearl at {@code position} comes down, or null when nobody can stand there. */
+    static Vec3 landing(ClientLevel level, LocalPlayer player, Vec3 position, Vec3 velocity) {
         for (int tick = 0; tick < PEARL_TICKS; tick++) {
             velocity = velocity.subtract(0, PEARL_GRAVITY, 0).scale(PEARL_DRAG);
             Vec3 next = position.add(velocity);

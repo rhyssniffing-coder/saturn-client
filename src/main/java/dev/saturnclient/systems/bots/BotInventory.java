@@ -42,6 +42,12 @@ final class BotInventory {
         return elytra(client.player.getItemBySlot(EquipmentSlot.CHEST));
     }
 
+    static int count(Minecraft client, Predicate<ItemStack> matches) {
+        int count = 0;
+        for (var stack : client.player.getInventory().getNonEquipmentItems()) if (matches.test(stack)) count += stack.getCount();
+        return count;
+    }
+
     static boolean owns(Minecraft client, Predicate<ItemStack> matches) {
         return InventoryUtils.findInventory(client.player.getInventory(), matches) >= 0;
     }

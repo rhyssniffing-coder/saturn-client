@@ -1,5 +1,6 @@
 package dev.saturnclient.gui.screens;
 
+import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.TextRenderer;
@@ -25,6 +26,11 @@ public final class HudChatOverlay extends Screen {
     private final IntSupplier accent;
     private HudElement dragging;
     private HudElement hovered;
+    private final FrameClock clock = new FrameClock();
+    /** The frame round the element under the mouse: where it is now and how visible. */
+    private float[] frame;
+    private HudElement framed, frameOf;
+    private float shown;
 
     public HudChatOverlay(ModuleManager manager, IntSupplier accent) {
         super(Component.literal("HUD"));
@@ -45,7 +51,18 @@ public final class HudChatOverlay extends Screen {
         graphics.pose().scale(scale);
         try (var renderer = new Renderer2D(graphics)) {
             HudElement selected = dragging != null ? dragging : topAt(mouseX, mouseY);
-            if (selected != null) outline(renderer, selected, scale);
+            float delta = clock.nextDelta();
+            boolean still = dev.saturnclient.SaturnClient.MODULES.get(dev.saturnclient.systems.modules.client.ClickGuiModule.class).reduceMotion();
+            if (selected != null && selected != hovered && frame == null) shown = 0;
+            shown = still ? selected == null ? 0 : 1 : FrameClock.approach(shown, selected == null ? 0 : 1, 16, delta);
+            if (selected != null) framed = selected;
+            if (framed == null || shown < .02f) {
+                frame = null;
+            } else {
+                try (var fade = renderer.pushOpacity(shown)) {
+                    outline(renderer, framed, scale, still ? 1 : delta);
+                }
+            }
             if (selected != null && selected != hovered) UiSounds.play(SaturnSounds.HOVER);
             hovered = selected;
         } finally {
@@ -59,6 +76,7 @@ public final class HudChatOverlay extends Screen {
         HudElement hud = topAt(event.x(), event.y());
         if (hud == null || !hud.mouseClicked(event)) return false;
         dragging = hud;
+        UiFx.tap(event.x(), event.y());
         HudOrder.raise(hud);
         UiSounds.play(SaturnSounds.KEY_LATCH);
         return true;
@@ -77,15 +95,24 @@ public final class HudChatOverlay extends Screen {
         return hud.editorBounds().contains(x, y);
     }
 
-    private void outline(Renderer2D renderer, HudElement hud, float scale) {
+    private void outline(Renderer2D renderer, HudElement hud, float scale, float delta) {
         var bounds = hud.editorBounds();
         float left = bounds.x() / scale;
         float top = bounds.y() / scale;
         float right = (bounds.x() + bounds.width()) / scale;
         float bottom = (bounds.y() + bounds.height()) / scale;
         int glow = accent.getAsInt() | 0xFF000000;
-        float width = right - left, height = bottom - top;
         boolean held = hud == dragging;
+        // The frame glides from one element to the next; one that is held keeps it tight.
+        float[] goal = {left, top, right, bottom};
+        if (frame == null || held && frameOf == hud) frame = goal;
+        else for (int i = 0; i < 4; i++) frame[i] = FrameClock.approach(frame[i], goal[i], 24, delta);
+        frameOf = hud;
+        left = frame[0];
+        top = frame[1];
+        right = frame[2];
+        bottom = frame[3];
+        float width = right - left, height = bottom - top;
         if (hud instanceof PlacedHudElement placed) {
             float radius = Math.min(placed.cornerRadius() * placed.placement().currentScale() / scale, Math.min(width, height) / 2);
             // Rings outside the element, so what it shows keeps its own colours.
@@ -128,6 +155,8 @@ public final class HudChatOverlay extends Screen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (dragging != null && dragging.mouseReleased(event)) {
+            UiSounds.play(SaturnSounds.SLIDER, .85f);
+            UiFx.on(event.x(), event.y());
             dragging = null;
             return true;
         }

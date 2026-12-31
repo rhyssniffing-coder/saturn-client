@@ -38,6 +38,9 @@ public final class LeaderboardScreen extends Screen {
     private float scroll, target;
     private float listHeight = 1;
 
+    private boolean over;
+    private float lit, frame;
+
     private LeaderboardScreen(Screen parent, boolean fromMenu) {
         super(Component.literal("Leaderboard"));
         this.parent = parent;
@@ -74,6 +77,7 @@ public final class LeaderboardScreen extends Screen {
         float delta = Math.min(clock.nextDelta(), .1f);
         boolean still = SaturnClient.MODULES.get(ClickGuiModule.class).reduceMotion();
         age += delta;
+        frame = still ? 1 : delta;
         int accent = SaturnClient.MODULES.get(ClickGuiModule.class).accentColor() | 0xFF000000;
         float ui = Math.max(.6f, Math.min(Math.min(width / 640f, height / 360f), 2.2f));
         try (var r = new Renderer2D(graphics)) {
@@ -81,6 +85,7 @@ public final class LeaderboardScreen extends Screen {
             try (var fade = r.pushOpacity(FrameClock.smoothStep(Math.clamp(age / .25f, 0, 1)))) {
                 panel(r, ui, accent, mouseX, mouseY, delta, still);
             }
+            UiFx.draw(r, height);
         }
     }
 
@@ -210,15 +215,18 @@ public final class LeaderboardScreen extends Screen {
         r.text.draw(streak, x + w - pad - 10 * ui - r.text.measure(streak, 9 * ui).width(), r.text.topInBox(y, h, 9 * ui), 9 * ui, SOFT);
     }
 
-    private static void button(Renderer2D r, float[] box, float x, float y, float w, float h, float ui, String text, int fill, int ink, float mx, float my) {
+    private void button(Renderer2D r, float[] box, float x, float y, float w, float h, float ui, String text, int fill, int ink, float mx, float my) {
         box[0] = x;
         box[1] = y;
         box[2] = w;
         box[3] = h;
         boolean hot = inside(box, mx, my);
-        if (hot) r.sdf.shadow(x, y, w, h, h / 2, 9 * ui, ObservatoryPalette.alpha(fill, .8f));
-        r.sdf.roundedRect(x, y, w, h, h / 2, hot ? ObservatoryPalette.mix(fill, WHITE, .22f) : fill);
-        r.sdf.border(x, y, w, h, h / 2, .9f * ui, hot ? 0xCCFFFFFF : 0x59FFFFFF);
+        if (hot && !over) UiSounds.play(SaturnSounds.HOVER);
+        over = hot;
+        lit = FrameClock.approach(lit, hot ? 1 : 0, 16, frame);
+        if (lit > .01f) r.sdf.shadow(x, y, w, h, h / 2, 9 * ui, ObservatoryPalette.alpha(fill, .8f * lit));
+        r.sdf.roundedRect(x, y, w, h, h / 2, ObservatoryPalette.mix(fill, WHITE, .22f * lit));
+        r.sdf.border(x, y, w, h, h / 2, .9f * ui, ObservatoryPalette.mix(0x59FFFFFF, 0xCCFFFFFF, lit));
         r.text.withFont(TextRenderer.Font.INTER_SEMIBOLD).centeredInBox(text, x, y, w, h, 11 * ui, ink);
     }
 
@@ -232,9 +240,11 @@ public final class LeaderboardScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return super.mouseClicked(event, doubleClick);
         if (inside(close, event.x(), event.y())) {
-            UiSounds.play(SaturnSounds.CLICK);
+            UiFx.tap(event.x(), event.y());
+            UiSounds.play(SaturnSounds.PANEL_CLOSE);
             onClose();
         } else if (inside(again, event.x(), event.y())) {
+            UiFx.tap(event.x(), event.y());
             UiSounds.play(SaturnSounds.CLICK);
             Leaderboard.refresh();
         }

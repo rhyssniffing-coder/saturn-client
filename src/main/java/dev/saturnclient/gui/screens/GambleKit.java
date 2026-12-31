@@ -73,9 +73,20 @@ final class GambleKit {
         field = new float[4];
     }
 
+    private float lastX = -1, lastY = -1;
+    private String reached = "";
+
     void end() {
         shown.clear();
         shown.addAll(hots);
+        // A quiet tick when the mouse, not the page, moves onto something that can be clicked.
+        String now = "";
+        for (Hot hot : shown) if (hot.inside(mx, my)) now = hot.x + "," + hot.y;
+        if ((mx != lastX || my != lastY) && !now.isEmpty() && !now.equals(reached)) UiSounds.play(SaturnSounds.HOVER);
+        lastX = mx;
+        lastY = my;
+        reached = now;
+        UiFx.draw(r, height);
     }
 
     /** Runs the button under the cursor. Goes by the last drawn frame, which is what the player saw. */
@@ -84,6 +95,7 @@ final class GambleKit {
         if (!onField) commit();
         for (int i = shown.size() - 1; i >= 0; i--) {
             if (!shown.get(i).inside(x, y)) continue;
+            UiFx.tap(x, y);
             shown.get(i).action.run();
             return true;
         }
@@ -106,7 +118,12 @@ final class GambleKit {
     }
 
     void button(String id, float x, float y, float w, float h, String label, float size, int fill, int ink, boolean enabled, Runnable action) {
-        float hover = glow(id, enabled && over(x, y, w, h)), radius = Math.min(h / 2, 9 * ui);
+        boolean on = enabled && over(x, y, w, h);
+        float hover = glow(id, on), radius = Math.min(h / 2, 9 * ui);
+        // Buttons rise a little to meet the mouse.
+        float lift = hover * 1.4f * ui;
+        if (enabled) hot(x, y, w, h, action);
+        y -= lift;
         try (var fade = r.pushOpacity(enabled ? 1 : .38f)) {
             if (hover > .01f) r.sdf.shadow(x, y, w, h, radius, 9 * ui, ObservatoryPalette.alpha(fill, .75f * hover));
             int light = ObservatoryPalette.mix(fill, WHITE, .12f + .16f * hover);
@@ -114,7 +131,6 @@ final class GambleKit {
             r.sdf.border(x, y, w, h, radius, .9f * ui, ObservatoryPalette.mix(0x4DFFFFFF, 0xD9FFFFFF, hover));
             bold.centeredInBox(label, x, y, w, h, size, ink);
         }
-        if (enabled) hot(x, y, w, h, action);
     }
 
     void panel(float x, float y, float w, float h) {

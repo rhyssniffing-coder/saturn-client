@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -64,6 +65,18 @@ public final class SaturnService {
 
     public static String get(String path) throws Exception {
         return send(HttpRequest.newBuilder(URI.create(address() + path)).GET());
+    }
+
+    /** Downloads a small file; one that is larger than it may be is refused before all of it is here. */
+    public static byte[] getBytes(String path, int limit) throws Exception {
+        HttpResponse<InputStream> answer = HTTP.send(HttpRequest.newBuilder(URI.create(address() + path)).GET().header("User-Agent", "SaturnClient")
+                .timeout(Duration.ofSeconds(20)).build(), HttpResponse.BodyHandlers.ofInputStream());
+        try (InputStream in = answer.body()) {
+            if (answer.statusCode() != 200) throw new Refused("gone");
+            byte[] data = in.readNBytes(limit + 1);
+            if (data.length > limit) throw new IOException("Too large");
+            return data;
+        }
     }
 
     /** Adds the signature over the text to the body and sends it. */

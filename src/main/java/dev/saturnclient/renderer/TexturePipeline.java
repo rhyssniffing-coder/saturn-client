@@ -90,6 +90,12 @@ public final class TexturePipeline {
         roundedRegion(texture, x, y, width, height, radius, u0, v0, u1, v1, tint, FilterMode.NEAREST);
     }
 
+    /** Smooth when it is drawn smaller or larger than it is, for photos. */
+    public void roundedPicture(Identifier texture, float x, float y, float width, float height, float radius,
+                               float u0, float v0, float u1, float v1, int tint) {
+        roundedRegion(texture, x, y, width, height, radius, u0, v0, u1, v1, tint, FilterMode.LINEAR);
+    }
+
     private void roundedRegion(Identifier texture, float x, float y, float width, float height, float radius,
                                float u0, float v0, float u1, float v1, int tint, FilterMode filter) {
         if (!Renderer2D.packable(x, y, width, height)) return;

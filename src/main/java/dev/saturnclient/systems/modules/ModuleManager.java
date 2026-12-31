@@ -17,6 +17,9 @@ import dev.saturnclient.systems.bots.RocketMaceBotModule;
 import dev.saturnclient.systems.bots.SmpBotModule;
 import dev.saturnclient.systems.bots.SpearMaceBotModule;
 import dev.saturnclient.systems.bots.SwordBotModule;
+import dev.saturnclient.systems.fights.FightReportModule;
+import dev.saturnclient.systems.fights.FightTracker;
+import dev.saturnclient.systems.kits.KitSorterModule;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.modules.client.CycleThemeModule;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
@@ -160,6 +163,13 @@ import dev.saturnclient.systems.modules.world.TimerModule;
 import dev.saturnclient.systems.stars.BotUnlock;
 import dev.saturnclient.systems.stars.StarBank;
 import dev.saturnclient.systems.stars.StarCatcherModule;
+import dev.saturnclient.systems.utility.AreaMinerModule;
+import dev.saturnclient.systems.utility.BuilderModule;
+import dev.saturnclient.systems.utility.ChopperModule;
+import dev.saturnclient.systems.utility.FarmerModule;
+import dev.saturnclient.systems.utility.OreMinerModule;
+import dev.saturnclient.systems.utility.SorterModule;
+import dev.saturnclient.systems.utility.TraderModule;
 import dev.saturnclient.utils.player.SlotSelection;
 
 import net.minecraft.ChatFormatting;
@@ -328,6 +338,7 @@ public class ModuleManager {
         register(new AutoReconnectModule());
         register(new VisualRangeModule());
         register(new MouseTweaksModule());
+        register(new KitSorterModule());
         register(new ChatWaypointsModule());
         register(new DiscordRpcModule());
         register(new MinimapModule());
@@ -336,6 +347,7 @@ public class ModuleManager {
         register(new PostProcessingModule());
         register(new EffectsModule());
         register(new KeybindHudModule());
+        register(new FightReportModule());
         register(new KeystrokesModule());
         register(new InventoryHudModule());
         register(new SpeedGraphModule());
@@ -357,6 +369,15 @@ public class ModuleManager {
         register(new CartBotModule());
         register(new DiamondSmpBotModule());
         register(new SmpBotModule());
+        // The bots that work instead of fight. They are free from the start.
+        register(new BuilderModule());
+        register(new AreaMinerModule());
+        register(new TraderModule());
+        register(new OreMinerModule());
+        register(new FarmerModule());
+        register(new ChopperModule());
+        register(new SorterModule());
+        FightTracker.start();
         initialized = true;
     }
 

@@ -23,6 +23,7 @@ import net.minecraft.world.phys.Vec3;
 final class BotCatch {
     private static final int ROTATION_PRIORITY = 10;
     private static final float TOLERANCE = 0.4f;
+    private static final double CLOSE_ENOUGH = 0.3;
     private static final int TIMEOUT_TICKS = 14;
     private static final double SPEED = 1.5;
     private static final double GRAVITY = 0.03;
@@ -31,12 +32,10 @@ final class BotCatch {
     private static final int THROW_DELAY = 2;
     private static final int MIN_FLIGHT = 4;
     private static final int MAX_FLIGHT = 24;
-    /** Typical number of ticks until the two meet, for picking the angle. */
-    private static final int MEETING_TICKS = 16;
-    private static final double MAX_AHEAD = 12;
 
     private boolean charge;
     private Rotation aim;
+    private Vec3 enemy = Vec3.ZERO;
     private Vec3 pearlStart = Vec3.ZERO;
     private Vec3 pearlSpeed = Vec3.ZERO;
     private int pearlAge;
@@ -58,11 +57,23 @@ final class BotCatch {
         charge = false;
         age = 0;
         select(client, Items.ENDER_PEARL);
-        Vec3 offset = target.subtract(player.position()).multiply(1, 0, 1);
-        double ahead = Math.min(MAX_AHEAD, offset.horizontalDistance());
-        double pitch = Math.toDegrees(Math.acos(Math.clamp(ahead / (SPEED * MEETING_TICKS), 0, 1)));
-        aim = new Rotation((float) Math.toDegrees(Math.atan2(-offset.x, offset.z)), (float) -pitch);
+        enemy = target;
+        aim = lob(player);
         return true;
+    }
+
+    /**
+     * Nearly straight up, so both fly along the same line and still meet when the connection delays one of them. Thrown
+     * like this, a pearl that misses the charge comes down on the enemy and not 50 blocks behind them. The pearl takes
+     * over the thrower's own movement, which over such a long flight counts for more than the throw, so that is taken out.
+     */
+    private Rotation lob(LocalPlayer player) {
+        Vec3 offset = enemy.subtract(player.position()).multiply(1, 0, 1);
+        double distance = offset.horizontalDistance();
+        double speed = SPEED * Math.cos(Math.toRadians(BotMath.pearlLob(distance, enemy.y - player.getEyeY())));
+        Vec3 sideways = (distance < 0.01 ? Vec3.ZERO : offset.scale(speed / distance)).subtract(inherited(player).multiply(1, 0, 1));
+        double up = Math.sqrt(Math.max(0.5, SPEED * SPEED - sideways.lengthSqr()));
+        return RotationUtils.lookAt(Vec3.ZERO, sideways.add(0, up, 0));
     }
 
     /** Works out the throws with the position the player has now; call once per tick. */
@@ -72,6 +83,8 @@ final class BotCatch {
             pearlAge++;
             Rotation meeting = meeting(client.player);
             if (meeting != null) aim = meeting;
+        } else {
+            aim = lob(client.player);
         }
         SaturnClient.ROTATIONS.requestExact(aim, ROTATION_PRIORITY, MoveFix.SILENT);
     }
@@ -86,8 +99,11 @@ final class BotCatch {
             return;
         }
         Rotation sent = SaturnClient.ROTATIONS.serverRotation();
-        if (sent == null || Math.abs(sent.pitch() - aim.pitch()) > TOLERANCE || Math.abs(sent.pitch()) < 89
+        if (sent == null) return;
+        // Both move while aiming, so the charge goes out as soon as the angle the server knows is good enough.
+        if (charge ? miss(player, sent) > CLOSE_ENOUGH : Math.abs(sent.pitch() - aim.pitch()) > TOLERANCE || Math.abs(sent.pitch()) < 89
                 && Math.abs(RotationUtils.yawDifference(sent.yaw(), aim.yaw())) > TOLERANCE / Math.max(0.1, Math.cos(Math.toRadians(sent.pitch())))) return;
+        if (!charge && !player.onGround()) return;
         Vec3 inherited = inherited(player);
         var animation = player.getMainHandItem().getInteractAnimation();
         if (!(client.gameMode.useItem(player, InteractionHand.MAIN_HAND) instanceof InteractionResult.Success success)) {
@@ -127,6 +143,27 @@ final class BotCatch {
         }
         if (best == null) return null;
         return RotationUtils.lookAt(Vec3.ZERO, best);
+    }
+
+    /** How close a charge thrown now at this angle comes to the pearl. */
+    private double miss(LocalPlayer player, Rotation sent) {
+        Vec3 charged = player.getEyePosition();
+        Vec3 motion = sent.direction().scale(SPEED).add(inherited(player));
+        Vec3 pearl = pearlStart;
+        Vec3 speed = pearlSpeed;
+        double closest = Double.MAX_VALUE;
+        for (int tick = 1; tick <= pearlAge + MAX_FLIGHT; tick++) {
+            speed = speed.add(0, -GRAVITY, 0).scale(DRAG);
+            pearl = pearl.add(speed);
+            if (tick <= pearlAge) continue;
+            charged = charged.add(motion);
+            if (tick < pearlAge + MIN_FLIGHT) continue;
+            // Along the line of flight they pass through each other, so only the sideways distance has to fit.
+            Vec3 apart = pearl.subtract(charged);
+            double along = apart.dot(motion.normalize());
+            if (Math.abs(along) <= SPEED) closest = Math.min(closest, apart.subtract(motion.normalize().scale(along)).length());
+        }
+        return closest;
     }
 
     /** What a thrown item takes over from the movement of the thrower. */

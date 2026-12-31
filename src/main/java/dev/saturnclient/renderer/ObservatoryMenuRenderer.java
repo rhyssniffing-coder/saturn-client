@@ -2,6 +2,9 @@ package dev.saturnclient.renderer;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.audio.SaturnSounds;
+import dev.saturnclient.audio.UiSounds;
+import dev.saturnclient.gui.screens.UiFx;
 import dev.saturnclient.gui.screens.GambleScreen;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
@@ -261,6 +264,8 @@ public final class ObservatoryMenuRenderer {
                 drawToast(renderer, width, ui);
             }
             drawStarHud(renderer, module, width, ui, intro, mouseX, mouseY, still);
+            hoverSound(mouseX, mouseY);
+            UiFx.draw(renderer, height);
             float black = 1 - FrameClock.smoothStep(Math.clamp(elapsed / 0.6f, 0, 1));
             if (black > 0.004f) renderer.fill(0, 0, width, height, ObservatoryPalette.alpha(0xFF000000, black));
         }
@@ -279,6 +284,23 @@ public final class ObservatoryMenuRenderer {
         }
         float noticeY = corner ? top + first.h + 43 * ui : accountY + accountH + 8 * ui;
         BoardNotice.draw(r, accountX + accountW, noticeY, ui, frameDelta, intro * StarGame.menuOpacity(), mouseX, mouseY);
+    }
+
+    private static String reached = "";
+    private static int lastMouseX, lastMouseY;
+
+    /** The same quiet tick as in the rest of Saturn when the mouse reaches a button. */
+    private static void hoverSound(int mouseX, int mouseY) {
+        if (mouseX == lastMouseX && mouseY == lastMouseY || StarGame.menuOpacity() < 1) return;
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        String now = "";
+        for (Slot slot : STACK) if (slot.active() && slot.inside(mouseX, mouseY)) now = slot.label;
+        for (Slot slot : DOCK) if (slot.active() && slot.inside(mouseX, mouseY)) now = slot.label;
+        if (dropdownOpen && mouseX >= dropX && mouseX <= dropX + dropW && mouseY >= dropY && mouseY <= dropY + dropH) now = "row" + (int) ((mouseY - dropY - dropPad) / Math.max(1, rowH));
+        else if (now.isEmpty() && overButton(mouseX, mouseY)) now = mouseX >= accountX ? "account" : "theme";
+        if (!now.isEmpty() && !now.equals(reached)) UiSounds.play(SaturnSounds.HOVER);
+        reached = now;
     }
 
     /** True over anything the menu itself reacts to. */
@@ -458,6 +480,7 @@ public final class ObservatoryMenuRenderer {
         if (BoardNotice.clicked(mx, my) || StarGame.clicked(mx, my, overButton(mx, my))) return true;
         Minecraft minecraft = Minecraft.getInstance();
         Slot last = stackSlot(Kind.LAST_PLAYED);
+        if (overButton(mx, my)) UiFx.tap(mx, my);
 
         if (dropdownOpen) {
             if (mx >= dropX && mx <= dropX + dropW && my >= dropY && my <= dropY + dropH) {
@@ -497,6 +520,16 @@ public final class ObservatoryMenuRenderer {
             return true;
         }
 
+        // Minecraft's own buttons get the same click as ours.
+        for (List<Slot> group : List.of(STACK, DOCK)) {
+            for (Slot slot : group) {
+                if (slot.widget == null || !slot.widget.active || !slot.inside(mx, my)) continue;
+                click(minecraft);
+                slot.widget.onClick(event, false);
+                return true;
+            }
+        }
+
         for (Slot slot : DOCK) {
             if (slot.widget != null || !slot.inside(mx, my)) continue;
             click(minecraft);
@@ -529,7 +562,7 @@ public final class ObservatoryMenuRenderer {
     }
 
     private static void click(Minecraft minecraft) {
-        AbstractWidget.playButtonClickSound(minecraft.getSoundManager());
+        UiSounds.play(SaturnSounds.CLICK);
     }
 
     private static void connect(Minecraft minecraft, RecentServers.Entry entry) {
@@ -1220,6 +1253,12 @@ public final class ObservatoryMenuRenderer {
         r.gradient(x + edge, top, reach * 0.8f, thin, hair, hair, gone, gone, false);
         r.gradient(x + edge, top + tall - thin, reach * 0.8f, thin, hair, hair, gone, gone, false);
         r.sdf.roundedRect(x, top, edge, tall, edge / 2, ObservatoryPalette.alpha(ObservatoryPalette.mix(accent, WHITE, 0.55f), hover));
+        if (hover < 0.995f && !module.lowMotion()) {
+            float gx = x + reach * 0.95f * hover, gw = 26 * ui, glint = (float) Math.sin(hover * Math.PI);
+            int shine = ObservatoryPalette.alpha(ObservatoryPalette.mix(accent, WHITE, 0.75f), 0.55f * glint), none = shine & 0xFFFFFF;
+            r.gradient(gx - gw, top, gw, tall, none, none, shine, shine, false);
+            r.gradient(gx, top, gw * 0.35f, tall, shine, shine, none, none, false);
+        }
     }
 
     private static void drawDock(Renderer2D r, CinematicMenuModule module, float ui, int mouseX, int mouseY,

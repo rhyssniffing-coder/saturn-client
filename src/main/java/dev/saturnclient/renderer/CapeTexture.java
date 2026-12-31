@@ -53,7 +53,22 @@ public final class CapeTexture {
     private CapeTexture() {
     }
 
+    /** Colors of the own theme that are on its cape, the ones wanted now, and since when. */
+    private static long paintedLook, wantedLook, wantedAt;
+
     public static ClientAsset.Texture texture(Theme theme) {
+        if (theme == Theme.CUSTOM) {
+            long look = (theme.primary * 31L + theme.secondary) * 31L + theme.header, now = System.nanoTime();
+            if (look != wantedLook) {
+                wantedLook = look;
+                wantedAt = now;
+            }
+            // Painting a cape takes a moment, so it waits until the colors stay the same.
+            if (look != paintedLook && (!TEXTURES.containsKey(theme) || now - wantedAt > 600_000_000L)) {
+                paintedLook = look;
+                TEXTURES.remove(theme);
+            }
+        }
         return TEXTURES.computeIfAbsent(theme, CapeTexture::create);
     }
 

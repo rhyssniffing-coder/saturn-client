@@ -8,6 +8,9 @@ import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.utils.player.AttributeSwap;
 import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
+import dev.saturnclient.utils.projectile.HeadYaw;
+import dev.saturnclient.utils.projectile.ShotBlockers;
+import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationSettings;
 import dev.saturnclient.utils.rotation.RotationUtils;
 
@@ -27,6 +30,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
+
 /**
  * Documented state machine (no bypass claims):
  * places a rail where you look, a TNT minecart on it, places fire on a block the
@@ -36,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
 public final class XbowCartModule extends Module {
     private enum State { IDLE, SWITCH_RAIL, SWITCH_CART, SWITCH_FIRE, SWITCH_XBOW, FIRE, DONE }
 
+    private static final int HEAD_TICKS = 5;
     private static final Item[] RAILS = {Items.RAIL, Items.POWERED_RAIL, Items.DETECTOR_RAIL, Items.ACTIVATOR_RAIL};
 
     private final BooleanSetting silentAim = addSetting(new BooleanSetting("Silent aim", true));
@@ -44,9 +50,12 @@ public final class XbowCartModule extends Module {
     private final RotationSettings rotations = new RotationSettings(this::addSetting);
 
     private State state = State.IDLE;
-    private int x, y, z, wait, aimTries, fireWaits;
+    private int x, y, z, wait, aimTries;
     private BlockPos fire;
+    private AABB cartBox;
+    private List<AABB> people = List.of();
     private float[] shot;
+    private final HeadYaw head = new HeadYaw(HEAD_TICKS);
     private long ticks;
     private int originalSlot = -1;
 
@@ -96,8 +105,11 @@ public final class XbowCartModule extends Module {
     private void reset() {
         state = State.IDLE;
         fire = null;
+        cartBox = null;
         shot = null;
-        wait = aimTries = fireWaits = 0;
+        head.clear();
+        people = List.of();
+        wait = aimTries = 0;
         // Without this the 80-tick safety guard keeps counting across runs and
         // a re-enabled module turns itself off instantly.
         ticks = 0;
@@ -114,6 +126,7 @@ public final class XbowCartModule extends Module {
             setEnabled(false);
             return;
         }
+        head.watch();
         switch (state) {
             case SWITCH_RAIL -> {
                 int rail = railSlot(client);
@@ -163,11 +176,11 @@ public final class XbowCartModule extends Module {
                 state = State.SWITCH_XBOW;
             }
             case SWITCH_XBOW -> {
+                if (silentAim.get()) aim(client);
                 if (wait-- > 0) return;
                 int bow = crossbowSlot(client);
                 if (bow == -1) { setEnabled(false); return; }
                 select(client, bow);
-                fireWaits = 0;
                 state = State.FIRE;
             }
             case FIRE -> {
@@ -177,22 +190,18 @@ public final class XbowCartModule extends Module {
                     select(client, bow);
                     return;
                 }
-                if (shot == null) {
-                    shot = silentAim.get() ? findShot(client) : aimedShot(client);
-                    if (shot == null) {
-                        // Without silent aim the shot waits for you to line it up yourself.
-                        if (silentAim.get()) setEnabled(false);
-                        return;
-                    }
-                    fireWaits = 0;
-                }
+                // Until the cart is there the bolt could only hit whoever stands behind it.
+                var cart = ShotBlockers.cart(client.level, new Vec3(x + 0.5, y, z + 0.5));
+                if (cart == null) return;
+                cartBox = cart.getBoundingBox();
+                people = ShotBlockers.around(client.level, player);
                 if (silentAim.get()) {
-                    rotations.request(client, new dev.saturnclient.utils.rotation.Rotation(shot[0], shot[1]), 8);
+                    // Everybody moves, so it is worked out again every tick; without a clear way the shot waits.
+                    if (!aim(client)) return;
                 }
-                // One tick for the rotation packet to go out, then fire; no fixed 5-tick stall.
-                if (++fireWaits < 2) {
-                    return;
-                }
+                float pitch = SaturnClient.ROTATIONS.packetPitch(player.getXRot());
+                if (!hits(client, SaturnClient.ROTATIONS.packetYaw(player.getYRot()), pitch, fire)
+                        || !head.all(yaw -> hits(client, (float) yaw, pitch, fire))) return;
                 var result = client.gameMode.useItem(player, InteractionHand.MAIN_HAND);
                 if (result instanceof InteractionResult.Success success
                         && success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
@@ -230,9 +239,16 @@ public final class XbowCartModule extends Module {
             return null;
         }
         Vec3 eyes = player.getEyePosition();
-        Vec3 cart = new Vec3(x + 0.5, y + 0.45, z + 0.5);
+        Vec3 cart = cartBox == null ? new Vec3(x + 0.5, y + 0.45, z + 0.5) : cartBox.getCenter();
         int flight = (int) Math.ceil(eyes.distanceTo(cart) / 3.15);
         return cart.add(0.0, 0.05 * flight * (flight + 1) / 2.0, 0.0);
+    }
+
+    /** Turns to a shot that connects and stays on it for as long as it does. */
+    private boolean aim(Minecraft client) {
+        if (shot == null || !hits(client, shot[0], shot[1], fire)) shot = findShot(client);
+        if (shot != null) rotations.request(client, new Rotation(shot[0], shot[1]), 8);
+        return shot != null;
     }
 
     /** Searches small yaw/pitch offsets for a trajectory the arrow simulation says connects. */
@@ -264,13 +280,6 @@ public final class XbowCartModule extends Module {
         return null;
     }
 
-    /** Your own view, when a shot along it would go through the fire and into the cart. */
-    private float[] aimedShot(Minecraft client) {
-        var player = client.player;
-        return hits(client, player.getYRot(), player.getXRot(), fire)
-                ? new float[]{player.getYRot(), player.getXRot()} : null;
-    }
-
     private double[] launch(float yaw, float pitch) {
         double yawRad = Math.toRadians(yaw), pitchRad = Math.toRadians(pitch);
         double vx = -Math.sin(yawRad) * Math.cos(pitchRad), vy = -Math.sin(pitchRad), vz = Math.cos(yawRad) * Math.cos(pitchRad);
@@ -287,19 +296,20 @@ public final class XbowCartModule extends Module {
         return new double[]{vx, vy, vz};
     }
 
-    /** Simulates the arrow: does it pass the fire block and reach the cart without hitting anything? */
+    /** Simulates the arrow: does it pass the fire block and reach the cart without hitting anything or anybody? */
     private boolean hits(Minecraft client, float yaw, float pitch, BlockPos through) {
         Vec3 eyes = client.player.getEyePosition();
         double px = eyes.x, py = eyes.y - 0.1, pz = eyes.z;
         double[] v = launch(yaw, pitch);
-        AABB cart = new AABB(x + 0.01, y + 0.0625, z + 0.01, x + 0.99, y + 0.7625, z + 0.99);
         BlockPos rail = new BlockPos(x, y, z);
+        AABB cart = cartBox != null ? cartBox : new AABB(x + 0.01, y + 0.0625, z + 0.01, x + 0.99, y + 0.7625, z + 0.99);
         boolean burning = false;
         for (int tick = 0; tick < 60; tick++) {
             Vec3 from = new Vec3(px, py, pz);
             double speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             int steps = Math.max(1, (int) Math.ceil(speed / 0.25));
             for (int i = 0; i < steps; i++) {
+                Vec3 last = new Vec3(px, py, pz);
                 px += v[0] / steps;
                 py += v[1] / steps;
                 pz += v[2] / steps;
@@ -308,6 +318,9 @@ public final class XbowCartModule extends Module {
                 }
                 if (cart.contains(px, py, pz)) {
                     return burning;
+                }
+                if (ShotBlockers.blocked(people, last, new Vec3(px, py, pz))) {
+                    return false;
                 }
             }
             var hit = client.level.clip(new ClipContext(from, new Vec3(px, py, pz),

@@ -21,6 +21,21 @@ final class BotMath {
         return Float.NaN;
     }
 
+    /** Highest throw pitch that still comes down on a point: the pearl goes nearly straight up. */
+    static float pearlLob(double horizontal, double rise) {
+        for (float pitch = -88; pitch < -50; pitch += 0.5f) if (pearlHeight(horizontal, pitch) >= rise) return pitch;
+        return -50;
+    }
+
+    /** Ticks a pearl needs to get this far. */
+    static int pearlTicks(double horizontal, float pitch) {
+        double vx = PEARL_SPEED * Math.cos(Math.toRadians(pitch));
+        double x = 0;
+        int tick = 0;
+        for (; tick < PEARL_TICKS && x < horizontal; tick++) x += vx *= PEARL_DRAG;
+        return tick;
+    }
+
     private static double pearlHeight(double horizontal, float pitch) {
         double angle = Math.toRadians(-pitch);
         double vx = PEARL_SPEED * Math.cos(angle);

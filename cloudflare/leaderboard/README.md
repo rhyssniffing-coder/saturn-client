@@ -22,6 +22,10 @@ Cloudflare. A player can have 20. Which accounts loaded a config is
 stored too, so that each one counts once. Removing a config deletes it and that list; the account id and name go within an hour or so after that,
 the next time someone saves a config.
 
+Themes: account id, name, the colors and choices, its title and, if it has one, the background picture. Everyone can see them. A player can
+share 10. Which accounts loaded or reported a theme is stored too. Taking a theme off deletes all of that, unless it was hidden after reports:
+then it stays, invisible, until you remove it.
+
 ## What it checks
 
 Mojang gives every signed-in account a key for signed chat. The mod signs scores with it, so nobody can post under
@@ -33,6 +37,10 @@ false points. The board shows their points now, so Gamble losses lower them. The
 
 Actions: `remove` (the score comes back when the player earns more points), `block` (removes the score and all configs and keeps the player off) and `unblock`. To take down one
 config, send `{"action":"remove-config","id":"<id>"}`; the ids are in `https://<address>/configs`.
+
+Themes with a picture need an eye on them, because nobody checks what a picture shows before it is online. Players can report a theme, and
+three reports from different accounts hide it. `{"action":"hidden-themes"}` lists the hidden ones, `{"action":"restore-theme","id":"<id>"}` shows one again and
+`{"action":"remove-theme","id":"<id>"}` deletes one, reported or not. The ids of the visible ones are in `https://<address>/themes`.
 
 Configs are rebuilt from the parts that are allowed: module names, switches, numbers, colours and choices, plus keybinds and
 HUD places in private ones. Anything else is refused, and the mod checks all of it again before it loads a config.

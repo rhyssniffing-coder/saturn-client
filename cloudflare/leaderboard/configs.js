@@ -132,7 +132,7 @@ export class Configs {
     if (!old && n >= PER_PLAYER) return { error: "too many", status: 409 };
     const id = old?.id ?? crypto.randomUUID().replaceAll("-", "");
     // Members without configs are only kept while an old request of theirs could still be repeated.
-    this.sql.exec("DELETE FROM members WHERE signed < ? AND uuid NOT IN (SELECT uuid FROM configs)", now - 3600000);
+    this.sql.exec("DELETE FROM members WHERE signed < ? AND uuid NOT IN (SELECT uuid FROM configs) AND uuid NOT IN (SELECT uuid FROM themes)", now - 3600000);
     this.sql.exec("INSERT INTO members VALUES (?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET name = excluded.name, checked = excluded.checked, signed = excluded.signed",
       b.uuid, name, checked, b.time);
     this.sql.exec(`INSERT INTO configs (id, uuid, title, about, public, tags, data, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title, about = excluded.about, public = excluded.public,

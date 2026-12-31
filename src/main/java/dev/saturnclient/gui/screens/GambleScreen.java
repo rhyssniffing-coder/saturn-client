@@ -72,17 +72,23 @@ public final class GambleScreen extends Screen {
         return false;
     }
 
+    private int pageFrom = 1;
+
     private void show(Page next) {
         kit.commit();
         if (page == Page.MINES) StarAudio.fadeOut();
+        pageFrom = next == Page.LOBBY ? -1 : 1;
         page = next;
         pageAge = 0;
+        UiSounds.play(SaturnSounds.TAB);
     }
 
     /** One step back: from a game to the choice of games, from there to the title screen. A running round waits. */
     private void back() {
-        UiSounds.play(SaturnSounds.CLICK);
-        if (page == Page.LOBBY) onClose();
+        if (page == Page.LOBBY) {
+            UiSounds.play(SaturnSounds.PANEL_CLOSE);
+            onClose();
+        }
         else show(Page.LOBBY);
     }
 
@@ -108,12 +114,17 @@ public final class GambleScreen extends Screen {
             sky(r, still ? 0 : age);
             try (var fade = r.pushOpacity(FrameClock.smoothStep(Math.clamp(age / .25f, 0, 1)))) {
                 header();
-                try (var in = r.pushOpacity(still ? 1 : FrameClock.smoothStep(Math.clamp(pageAge / .22f, 0, 1)))) {
+                float turned = still ? 1 : UiFx.out(pageAge / .38f);
+                graphics.pose().pushMatrix();
+                graphics.pose().translate(pageFrom * (1 - turned) * 46 * ui, 0);
+                try (var in = r.pushOpacity(turned)) {
                     switch (page) {
                         case LOBBY -> lobby();
                         case MINES -> mines.draw(48 * ui);
                         case BLACKJACK -> blackjack.draw(46 * ui);
                     }
+                } finally {
+                    graphics.pose().popMatrix();
                 }
                 kit.drawBursts();
                 banner(delta);
@@ -190,10 +201,7 @@ public final class GambleScreen extends Screen {
         float bw = 116 * ui, bh = 24 * ui, by = top + h - bh - 11 * ui;
         kit.r.sdf.roundedRect(cx - bw / 2, by, bw, bh, 9 * ui, ObservatoryPalette.mix(StarArt.GOLD, WHITE, .3f * hover));
         kit.bold.centeredInBox(running ? "Continue" : "Play", cx - bw / 2, by, bw, bh, 11.5f * ui, INK);
-        kit.hot(x, y, w, h, () -> {
-            UiSounds.play(SaturnSounds.CLICK);
-            show(to);
-        });
+        kit.hot(x, y, w, h, () -> show(to));
     }
 
     /** Two centred lines, split near the middle. */

@@ -1,6 +1,7 @@
 package dev.saturnclient.systems.bots;
 
 import dev.saturnclient.utils.projectile.ProjectileTrajectory;
+import dev.saturnclient.utils.projectile.ShotBlockers;
 import dev.saturnclient.utils.rotation.Rotation;
 import dev.saturnclient.utils.rotation.RotationUtils;
 import net.minecraft.core.BlockPos;
@@ -28,6 +29,8 @@ final class CartShot {
     private static final int CHECKED_LOBS = 30;
     private static final double BOLT_SEARCH = 14;
     private static final double BOLT_STEP = 0.5;
+    /** Aiming at a corner of the cart gets past somebody who stands half in front of it. */
+    private static final float[] BOLT_TURNS = {0, -3, 3, -6, 6, -9, 9};
 
     record Lob(Rotation rotation, int draw, int flight) {
         int total() {
@@ -45,9 +48,9 @@ final class CartShot {
 
     /**
      * The tick in which the arrow reaches the cart, or -1. With {@code fire} it must be lit on the way.
-     * {@code world} and {@code wall} stop the arrow; both may be null.
+     * {@code world}, which may be null, and {@code walls} stop the arrow.
      */
-    static int flight(Vec3 start, Vec3 velocity, AABB cart, AABB fire, AABB wall, ProjectileTrajectory.Environment world) {
+    static int flight(Vec3 start, Vec3 velocity, AABB cart, AABB fire, List<AABB> walls, ProjectileTrajectory.Environment world) {
         Vec3 position = start;
         boolean lit = fire == null;
         for (int tick = 0; tick < MAX_FLIGHT; tick++) {
@@ -56,7 +59,7 @@ final class CartShot {
             Vec3 stop = block == null ? end : block.position();
             Vec3 reached = enters(cart, position, stop);
             Vec3 last = reached == null ? stop : reached;
-            if (wall != null && enters(wall, position, last) != null) return -1;
+            if (ShotBlockers.blocked(walls, position, last)) return -1;
             lit |= fire != null && enters(fire, position, last) != null;
             if (reached != null) return lit ? tick : -1;
             if (block != null || end.y < cart.minY - 1 && velocity.y < 0) return -1;
@@ -75,12 +78,13 @@ final class CartShot {
                    IntToDoubleFunction speed, ProjectileTrajectory.Environment world) {
         float yaw = RotationUtils.lookAt(start, cart.getCenter()).yaw();
         List<Lob> lobs = new ArrayList<>();
+        List<AABB> walls = wall == null ? List.of() : List.of(wall);
         for (int draw = minDraw; draw <= maxDraw; draw++) {
             double power = speed.applyAsDouble(draw);
             int[] flights = new int[FLATTEST - STEEPEST + 1];
             for (int pitch = STEEPEST; pitch <= FLATTEST; pitch++) {
                 Vec3 velocity = Vec3.directionFromRotation(pitch, yaw).scale(power).add(inherited);
-                flights[pitch - STEEPEST] = flight(start, velocity, cart, null, wall, null);
+                flights[pitch - STEEPEST] = flight(start, velocity, cart, null, walls, null);
             }
             for (int index = (int) SPREAD; index < flights.length - SPREAD; index++) {
                 if (flights[index] < minFlight || flights[index - (int) SPREAD] < 0 || flights[index + (int) SPREAD] < 0) continue;
@@ -90,29 +94,38 @@ final class CartShot {
         lobs.sort(Comparator.comparingInt(Lob::total));
         for (Lob lob : lobs.subList(0, Math.min(CHECKED_LOBS, lobs.size()))) {
             Vec3 velocity = Vec3.directionFromRotation(lob.rotation().pitch(), lob.rotation().yaw()).scale(speed.applyAsDouble(lob.draw())).add(inherited);
-            if (flight(start, velocity, cart, null, wall, world) >= minFlight) return lob;
+            if (flight(start, velocity, cart, null, walls, world) >= minFlight) return lob;
         }
         return null;
     }
 
-    /** A crossbow aim that goes through the fire and into the cart, or null. */
-    static Rotation bolt(Vec3 start, AABB cart, AABB fire, ProjectileTrajectory.Environment world) {
+    /** A crossbow aim that goes through the fire and into the cart without anybody in the way, or null. */
+    static Rotation bolt(Vec3 start, AABB cart, AABB fire, List<AABB> people, ProjectileTrajectory.Environment world) {
+        for (float turn : BOLT_TURNS) {
+            var found = bolt(start, turn, cart, fire, people, world);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static Rotation bolt(Vec3 start, float turn, AABB cart, AABB fire, List<AABB> people, ProjectileTrajectory.Environment world) {
         Rotation straight = RotationUtils.lookAt(start, cart.getCenter());
         Rotation fallback = null;
         for (double offset = 0; offset <= BOLT_SEARCH; offset += BOLT_STEP) {
             for (int sign = 1; sign >= -1; sign -= 2) {
                 float pitch = (float) Math.clamp(straight.pitch() + offset * sign, -89, 89);
-                if (!bolts(start, straight.yaw(), pitch, cart, fire, world)) continue;
-                var found = new Rotation(straight.yaw(), pitch);
-                if (bolts(start, straight.yaw(), pitch - SPREAD, cart, fire, world)
-                        && bolts(start, straight.yaw(), pitch + SPREAD, cart, fire, world)) return found;
+                float yaw = straight.yaw() + turn;
+                if (!bolts(start, yaw, pitch, cart, fire, people, world)) continue;
+                var found = new Rotation(yaw, pitch);
+                if (bolts(start, yaw, pitch - SPREAD, cart, fire, people, world)
+                        && bolts(start, yaw, pitch + SPREAD, cart, fire, people, world)) return found;
                 if (fallback == null) fallback = found;
             }
         }
         return fallback;
     }
 
-    private static boolean bolts(Vec3 start, float yaw, float pitch, AABB cart, AABB fire, ProjectileTrajectory.Environment world) {
-        return flight(start, Vec3.directionFromRotation(pitch, yaw).scale(CROSSBOW_SPEED), cart, fire, null, world) >= 0;
+    static boolean bolts(Vec3 start, float yaw, float pitch, AABB cart, AABB fire, List<AABB> people, ProjectileTrajectory.Environment world) {
+        return flight(start, Vec3.directionFromRotation(pitch, yaw).scale(CROSSBOW_SPEED), cart, fire, people, world) >= 0;
     }
 }

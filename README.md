@@ -7,7 +7,7 @@
 [Issues](https://github.com/rhyssniffing-coder/saturn-client/issues)
 </div>
 
-Saturn Client is a free and open-source mixin-based utility client for Minecraft **26.3**, built on Fabric. The current version is **Saturn 1.1**.
+Saturn Client is a free and open-source mixin-based utility client for Minecraft **26.3**, built on Fabric. The current version is **Saturn 1.2**.
 
 [Discord](https://discord.gg/AFJWS3Sdmq)
 
@@ -16,7 +16,7 @@ Saturn Client is a free and open-source mixin-based utility client for Minecraft
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.19.5 or newer for Minecraft 26.3.
 2. Put [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder.
-3. Download `Saturn 1.1.jar` from the latest version under [Releases](https://github.com/rhyssniffing-coder/saturn-client/releases) and drop it in `mods`. Remove any older Saturn jar.
+3. Download `Saturn 1.2.jar` from the latest version under [Releases](https://github.com/rhyssniffing-coder/saturn-client/releases) and drop it in `mods`. Remove any older Saturn jar.
 4. Launch the game with Java 25 or newer.
 
 Press **Right Shift** in game to open the ClickGUI.

@@ -24,6 +24,7 @@
     "GuiRenderStateMenuTextMixin",
     "GuiGraphicsCenteredTextMixin",
     "MultiPlayerGameModeInvoker",
+    "BlockItemInvoker",
     "BucketAutoDrainMixin",
     "MultiPlayerGameModeSpinbotMixin",
     "MultiPlayerGameModePiercingMixin",

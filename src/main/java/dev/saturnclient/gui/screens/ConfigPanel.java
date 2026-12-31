@@ -166,8 +166,14 @@ public final class ConfigPanel {
         }
     }
 
+    /** Progress of the open tab sliding in, and the side it comes from. */
+    private float turned = 1;
+    private int turnFrom = 1;
+
     private void draw(Renderer2D r) {
         delta = clock.nextDelta();
+        boolean still = dev.saturnclient.SaturnClient.MODULES.get(dev.saturnclient.systems.modules.client.ClickGuiModule.class).reduceMotion();
+        turned = still ? 1 : Math.min(1, turned + Math.min(delta, .05f) / .3f);
         long now = System.nanoTime();
         if (now - lastDraw >= 1_000_000_000L) opened();
         lastDraw = now;
@@ -181,6 +187,11 @@ public final class ConfigPanel {
             button(r, "config-tab-" + each, title, left, 0, 132, TABS, tab == each ? 1 : 0, () -> show(each));
             left += 132 + 10;
         }
+        float in = UiFx.out(turned);
+        var pose = r.graphics().pose();
+        pose.pushMatrix();
+        pose.translate(turnFrom * (1 - in) * 48, 0);
+        try (var fade = r.pushOpacity(in)) {
         if (tab == Tab.CREATE) {
             drawForm(r, TABS + GAP);
         } else {
@@ -190,6 +201,9 @@ public final class ConfigPanel {
             float top = TABS + 10 + TOOLS + 10;
             if (open) drawPublic(r, top);
             else drawPersonal(r, top);
+        }
+        } finally {
+            pose.popMatrix();
         }
         if (statusVisible()) drawStatus(r);
     }
@@ -572,6 +586,8 @@ public final class ConfigPanel {
         blur();
         if (tab == Tab.CREATE && next != Tab.CREATE) stopEditing();
         if (tab != next) {
+            turnFrom = next.ordinal() > tab.ordinal() ? 1 : -1;
+            turned = 0;
             targetScroll = 0;
             scrollMotion.reset(0);
             search.setValue("");

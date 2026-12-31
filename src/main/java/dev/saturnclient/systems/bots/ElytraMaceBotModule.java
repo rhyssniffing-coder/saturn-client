@@ -19,14 +19,21 @@ import java.util.List;
 public final class ElytraMaceBotModule extends PvpBotModule {
     private static final int ROTATION_PRIORITY = 6;
     private static final int SWAP_COOLDOWN = 6;
-    /** Closer than this a jump in the chestplate reaches the enemy too. */
-    private static final double FLIGHT_DISTANCE = 6;
+    /** Closer than this there is nothing left to glide. */
+    private static final double FLIGHT_DISTANCE = 2.5;
+    /** On foot the chestplate is back on before the enemy is this close. */
+    private static final double FOOT_DISTANCE = 6;
+    /** Just out of their reach is enough, because the elytra brings a steep catch back onto them. */
+    private static final double CATCH_FROM = 3;
     private static final int PLAN_TICKS = 3;
     private static final double WALL_MARGIN = 0.4;
     private static final List<Need> KIT = List.of(
             new Need("flight armor", stack -> BotInventory.elytra(stack) || BotInventory.chestplate(stack), 1, 0, 0, false),
             new Need("wind charges", stack -> stack.is(Items.WIND_CHARGE), 1, 4, 1, false));
     private static final double GLIDE_HEIGHT = 2;
+    private static final double CLIMBING = 3;
+    /** Sideways blocks per tick squared that holding a direction gives in the air. */
+    private static final double STEER = 0.006;
     private static final int DIVE_ANGLE = 40;
     private static final int PULL_ANGLE = 25;
     private static final Playstyle AGGRESSIVE = Playstyle.of("Aggressive", "short hops on top of them, one after the other.", Playstyle.Approach.AGGRESSIVE);
@@ -63,7 +70,7 @@ public final class ElytraMaceBotModule extends PvpBotModule {
         deploy = false;
         // An elytra protects from nothing, so it comes off for every fight on foot.
         if (client.player.onGround() && BotInventory.wearingElytra(client) && target != null
-                && (client.player.distanceTo(target) < FLIGHT_DISTANCE || retreating())) swap(client, false);
+                && (client.player.distanceTo(target) < FOOT_DISTANCE || retreating())) swap(client, false);
     }
 
     @Override
@@ -83,36 +90,37 @@ public final class ElytraMaceBotModule extends PvpBotModule {
         }
         plan = null;
         if (player.onGround() && style() == OPPORTUNIST && !opening(target)) return;
-        if (player.onGround() && style() != AGGRESSIVE && pearlCatch(client, target)) return;
+        if (player.onGround() && pearlCatch(client, target)) return;
         if (player.onGround()) {
             takeOff(client, horizontal);
             return;
         }
         double rise = player.getDeltaMovement().y;
-        boolean aligned = horizontal <= releaseRadius(client) && rise <= 0;
+        // Steering in the air is enough for most jumps; the wings are for the ones that would come down next to the enemy.
+        int ticks = BotMace.landing(player, target);
+        boolean reachable = BotMace.miss(player, target, ticks).horizontalDistance() < STEER * ticks * ticks;
+        boolean aligned = rise <= 0.1 && (horizontal <= releaseRadius(client) || reachable);
         if (aligned && above >= 1) {
             // Falling onto the target: the smash needs the elytra off.
             note("dropping onto the target");
             if (BotInventory.wearingElytra(client)) swap(client, false);
-        } else if (above >= GLIDE_HEIGHT && horizontal > Math.max(FLIGHT_DISTANCE, releaseRadius(client)) && BotInventory.flightArmor(client)) {
+        } else if (above >= CLIMBING && horizontal > Math.max(FLIGHT_DISTANCE, releaseRadius(client)) && BotInventory.flightArmor(client)) {
+            // Put on during the climb, when nobody can reach the bot, and opened at the top of it.
             if (!BotInventory.wearingElytra(client)) swap(client, true);
-            else deploy = rise < 0.1;
+            else deploy = rise < 0.1 && above >= GLIDE_HEIGHT;
         }
     }
 
     private void takeOff(Minecraft client, double horizontal) {
         if (horizontal > (style() == HIT_AND_RUN ? 24 : style() == AGGRESSIVE ? 8 : 16) || !canWindLaunch(client)) return;
-        if (!BotInventory.wearingElytra(client) && horizontal > Math.max(FLIGHT_DISTANCE, releaseRadius(client))
-                && BotInventory.flightArmor(client)) {
-            swap(client, true);
-            return;
-        }
         if (windLaunch(client)) note("taking off with a wind charge");
     }
 
     private void glide(Minecraft client, Player target, double horizontal, double above) {
         var player = client.player;
-        if (horizontal <= releaseRadius(client) && above >= dropHeight() && swap(client, false)) return;
+        // Too low for a smash and right next to them, wings only cost armor and time.
+        boolean wasted = above < dropHeight() && horizontal < FLIGHT_DISTANCE + 1;
+        if ((wasted || horizontal <= releaseRadius(client) && above >= dropHeight()) && swap(client, false)) return;
         int age = player.tickCount - planned;
         if (plan == null || age < 0 || age >= PLAN_TICKS) {
             planned = player.tickCount;
@@ -132,13 +140,14 @@ public final class ElytraMaceBotModule extends PvpBotModule {
                         return false;
                     });
         }
+        if (plan.crashes() && horizontal < FOOT_DISTANCE && swap(client, false)) return;
         note(plan.crashes() ? "no clear way, gliding as long as possible" : plan.arrives() ? "gliding in for the smash"
                 : plan.pitch() < 0 ? "gaining height" : "building speed");
         SaturnClient.ROTATIONS.requestSilent(new Rotation(Mth.wrapDegrees(plan.yaw()), plan.pitch()), 25, ROTATION_PRIORITY);
     }
 
     private int dropHeight() {
-        return style() == HIT_AND_RUN ? 5 : style() == AGGRESSIVE ? 2 : 3;
+        return (style() == HIT_AND_RUN ? 5 : style() == AGGRESSIVE ? 2 : 3) + study().diveHeight();
     }
 
     /** Start the drop early enough that the remaining glide speed carries the player onto the target. */
@@ -156,6 +165,11 @@ public final class ElytraMaceBotModule extends PvpBotModule {
     @Override
     protected boolean extraJump(Minecraft client) {
         return deploy && !((LocalPlayerInputAccess) client.player).saturn$lastSentInput().jump();
+    }
+
+    @Override
+    protected double catchRange() {
+        return CATCH_FROM;
     }
 
     @Override

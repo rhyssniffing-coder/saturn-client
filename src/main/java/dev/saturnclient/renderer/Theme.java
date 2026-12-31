@@ -51,35 +51,40 @@ public enum Theme {
     SKY_ISLES("Sky Isles", 0xFFFF9FBE, 0xFF8FC7FF, 0xFFFFD79A,
             0xFF110D1E, 0xFF0B0814, 0.32f, Backdrop.ISLES, "ABOVE THE CLOUDS", false),
     AURORA_GATE("Aurora Gate", 0xFF5CF2B4, 0xFFA884FF, 0xFFE8503F,
-            0xFF07101A, 0xFF03080F, 0.16f, Backdrop.AURORA, "NORTHERN LIGHTS", false);
+            0xFF07101A, 0xFF03080F, 0.16f, Backdrop.AURORA, "NORTHERN LIGHTS", false),
+    /** Stands for the player's own theme in use; UserThemes gives it its colors. Has to stay the last one. */
+    CUSTOM("My theme", 0xFF8B3DFF, 0xFF37C8FF);
 
     /** Full-screen procedural backdrop drawn behind the GUI for the themed looks. */
     public enum Backdrop {
         NONE, SKYLINE, DREAM, HEX, VOID, PRESS, HOLE,
         TRAIN, TIDE, LANTERNS, ROOFTOP, STORM,
-        LAKE, GROVE, VOLCANO, ISLES, AURORA
+        LAKE, GROVE, VOLCANO, ISLES, AURORA,
+        /** The player's own picture. */
+        PICTURE
     }
 
     private static final int BASE = 0xFF0B0812;
     private static final int TEXT = 0xFFF6F2FF;
 
+    /** Only CUSTOM ever changes after the start. */
     public final String title;
-    public final int primary;
-    public final int secondary;
-    public final int tertiary;
-    public final int ink;
-    public final int night;
-    public final float dim;
-    public final Backdrop backdrop;
+    public int primary;
+    public int secondary;
+    public int tertiary;
+    public int ink;
+    public int night;
+    public float dim;
+    public Backdrop backdrop;
     public final String tag;
     public final boolean techy;
-    public final int header;
-    public final int raised;
-    public final int disabled;
-    public final int muted;
-    public final int text;
-    public final int hudPanel;
-    public final int hudHeader;
+    public int header;
+    public int raised;
+    public int disabled;
+    public int muted;
+    public int text;
+    public int hudPanel;
+    public int hudHeader;
     public final boolean lowMotion;
 
     Theme(String title, int primary, int secondary) {
@@ -127,6 +132,30 @@ public enum Theme {
         muted = layer(ink, TEXT, 0.7f);
         hudPanel = ink & 0xFFFFFF | 0xF2000000;
         hudHeader = layer(ink, TEXT, 0.04f);
+    }
+
+    /** Gives the own theme a new look. */
+    public void paint(int primary, int secondary, int tertiary, int base, int text, float dim, Backdrop backdrop) {
+        if (this != CUSTOM) throw new IllegalStateException("Only the own theme can change");
+        this.primary = primary;
+        this.secondary = secondary;
+        this.tertiary = tertiary;
+        this.ink = base;
+        this.night = base;
+        this.dim = dim;
+        this.backdrop = backdrop;
+        this.text = text;
+        header = base;
+        raised = layer(base, text, 0.18f);
+        disabled = layer(base, text, 0.4f);
+        muted = layer(base, text, 0.7f);
+        hudPanel = base & 0xFFFFFF | 0xF2000000;
+        hudHeader = layer(base, text, 0.04f);
+    }
+
+    /** How many themes come with Saturn; they are the first ones of {@link #values()}. */
+    public static int presets() {
+        return CUSTOM.ordinal();
     }
 
     private static int layer(int base, int text, float amount) {
