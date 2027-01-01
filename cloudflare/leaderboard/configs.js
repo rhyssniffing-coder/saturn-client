@@ -1,8 +1,10 @@
 /**
  * Online configs: checks, stores and lists them. worker.js calls this after it has confirmed who sent a request.
- * A config is only ever data: switches, numbers, colours and choices of modules. Everything else is refused, so
+ * A config is only ever data: switches, numbers, colours, choices and keys of modules, and an own theme. Everything else is refused, so
  * nobody can hide text such as a server address in one, and other players never receive anything unexpected.
  */
+import { cleanLook } from "./themes.js";
+
 export const TAGS = ["sword", "mace", "crystal", "legit", "blatant"];
 export const MAX_DATA = 128 * 1024;
 const PER_PLAYER = 20;
@@ -14,6 +16,8 @@ const ABOUT = /^[ -~]{0,50}$/;
 const MODULE = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 /** "type:Name of the setting:1". Text settings are not on the list: they can hold private things. */
 const SETTING = /^(boolean|number|mode|color|bind|bind-mode):[^\u0000-\u001f]{1,64}:\d{1,2}$/;
+/** The own theme of a config: a name, who made it, its look, and where its picture is if it is shared as a theme. */
+const THEME = { title: /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}$/, author: /^[A-Za-z0-9_]{0,16}$/, online: /^([0-9a-f]{32})?$/ };
 const CHOICE = /^[^\u0000-\u001f]{0,48}$/;
 const HUD = { horizontal: "number", vertical: "number", size: "number", centered: "boolean" };
 
@@ -33,7 +37,7 @@ export function tagBits(tags) {
 }
 
 /** Builds the config again from the parts that are allowed, or gives null when anything else is in it. */
-export function clean(text, shared) {
+export function clean(text) {
   let root;
   try {
     root = JSON.parse(text);
@@ -42,17 +46,19 @@ export function clean(text, shared) {
   }
   if (!object(root) || !object(root.modules) || !Number.isSafeInteger(root.version)) return null;
   if (typeof root.gameVersion !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(root.gameVersion)) return null;
-  if (Object.keys(root).length !== 3) return null;
+  if (Object.keys(root).some((key) => !["version", "gameVersion", "modules", "theme"].includes(key))) return null;
+  const theme = root.theme === undefined ? undefined : cleanTheme(root.theme);
+  if (theme === null) return null;
   const modules = {};
   const entries = Object.entries(root.modules);
   if (!entries.length || entries.length > 400) return null;
   for (const [name, data] of entries) {
     if (!MODULE.test(name) || !object(data) || typeof data.enabled !== "boolean" || !object(data.settings)) return null;
-    if (Object.keys(data).some((key) => key !== "enabled" && key !== "settings" && (key !== "hud" || shared))) return null;
+    if (Object.keys(data).some((key) => key !== "enabled" && key !== "settings" && key !== "hud")) return null;
     const settings = {};
     for (const [key, value] of Object.entries(data.settings)) {
       const type = SETTING.exec(key)?.[1];
-      if (!type || (shared && type.startsWith("bind"))) return null;
+      if (!type) return null;
       const good = type === "boolean" ? typeof value === "boolean"
         : type === "mode" || type === "bind-mode" ? typeof value === "string" && CHOICE.test(value)
         : Number.isInteger(value) && Math.abs(value) <= 2147483648;
@@ -65,7 +71,16 @@ export function clean(text, shared) {
       modules[name].hud = data.hud;
     }
   }
-  return JSON.stringify({ version: root.version, gameVersion: root.gameVersion, modules });
+  return JSON.stringify({ version: root.version, gameVersion: root.gameVersion, modules, theme });
+}
+
+function cleanTheme(theme) {
+  if (!object(theme) || Object.keys(theme).length !== 4 || !object(theme.look)) return null;
+  if (Object.entries(THEME).some(([key, form]) => typeof theme[key] !== "string" || !form.test(theme[key]))) return null;
+  const look = cleanLook(JSON.stringify(theme.look));
+  // Without the picture of a shared theme there is nothing to show behind the menu.
+  if (!look || (look.scene === "picture") !== (theme.online !== "")) return null;
+  return { title: theme.title, author: theme.author, online: theme.online, look };
 }
 
 export class Configs {

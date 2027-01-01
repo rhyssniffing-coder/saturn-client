@@ -42,5 +42,5 @@ Themes with a picture need an eye on them, because nobody checks what a picture 
 three reports from different accounts hide it. `{"action":"hidden-themes"}` lists the hidden ones, `{"action":"restore-theme","id":"<id>"}` shows one again and
 `{"action":"remove-theme","id":"<id>"}` deletes one, reported or not. The ids of the visible ones are in `https://<address>/themes`.
 
-Configs are rebuilt from the parts that are allowed: module names, switches, numbers, colours and choices, plus keybinds and
-HUD places in private ones. Anything else is refused, and the mod checks all of it again before it loads a config.
+Configs are rebuilt from the parts that are allowed: module names, switches, numbers, colours, choices, keybinds,
+HUD places and the look of an own theme. Anything else is refused, and the mod checks all of it again before it loads a config.

@@ -186,6 +186,20 @@ public final class OnlineThemes {
         });
     }
 
+    /** Reads the pictures of a shared theme; runs in the background. Null when they are gone. */
+    public static ConfigTheme.Pictures pictures(String id) {
+        try {
+            byte[] full = SaturnService.getBytes("/themes/picture?id=" + id, ThemePictures.MAX_BYTES);
+            byte[] small = SaturnService.getBytes("/themes/picture?small=1&id=" + id, ThemePictures.MAX_SMALL);
+            ThemePictures.decode(full);
+            ThemePictures.decode(small);
+            return new ConfigTheme.Pictures(full, small);
+        } catch (Exception gone) {
+            LOGGER.debug("Could not read the picture of theme {}", id, gone);
+            return null;
+        }
+    }
+
     public static boolean reported(Entry entry) {
         return REPORTED.contains(entry.id());
     }

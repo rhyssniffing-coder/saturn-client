@@ -1,6 +1,9 @@
 package dev.saturnclient.systems.config;
 
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.systems.themes.ConfigTheme;
+import dev.saturnclient.systems.themes.OnlineThemes;
+import dev.saturnclient.systems.themes.UserThemes;
 import dev.saturnclient.systems.online.SaturnService;
 
 import com.google.gson.JsonArray;
@@ -199,10 +202,13 @@ public final class OnlineConfigs {
     public static void load(Entry entry, boolean own, Done done) {
         run(done, () -> {
             String data = download(entry.id(), own);
+            String picture = ConfigTheme.picture(JsonParser.parseString(data).getAsJsonObject().get("theme"));
+            ConfigTheme.Pictures pictures = picture.isEmpty() ? null : OnlineThemes.pictures(picture);
             return () -> {
                 try {
-                    SaturnClient.CONFIGS.loadOnline(data, entry.title(), own);
-                    done.accept("Loaded " + entry.title() + ". Your old setup is saved as " + ConfigManager.PREVIOUS, false);
+                    boolean themed = SaturnClient.CONFIGS.loadOnline(data, entry.title(), own, entry.author(), pictures);
+                    done.accept("Loaded " + entry.title() + (themed ? ". Your old setup is saved as " + ConfigManager.PREVIOUS
+                            : " without its theme. You have " + UserThemes.MAX + " themes, delete one first."), false);
                 } catch (IOException | RuntimeException error) {
                     LOGGER.warn("Could not load the online config {}", entry.id(), error);
                     done.accept("This config can't be used with your version of Saturn", true);

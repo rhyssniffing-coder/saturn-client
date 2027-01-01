@@ -20,22 +20,24 @@ import dev.saturnclient.systems.modules.combat.SprintResetModule;
 import dev.saturnclient.systems.modules.combat.velocity.VelocityModule;
 import dev.saturnclient.systems.modules.player.AntiCrashModule;
 import dev.saturnclient.systems.modules.player.AntiResourcePackModule;
-import dev.saturnclient.systems.modules.player.ArmorAlertModule;
 import dev.saturnclient.systems.modules.player.AutoReconnectModule;
 import dev.saturnclient.systems.modules.player.ChatWaypointsModule;
-import dev.saturnclient.systems.modules.player.CustomFovModule;
 import dev.saturnclient.systems.modules.player.FriendsModule;
-import dev.saturnclient.systems.modules.player.FullBrightModule;
-import dev.saturnclient.systems.modules.player.MouseTweaksModule;
-import dev.saturnclient.systems.modules.player.VisualRangeModule;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
 import dev.saturnclient.systems.modules.movement.ElytraPilotModule;
+import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
+import dev.saturnclient.systems.modules.client.DiscordRpcModule;
+import dev.saturnclient.systems.modules.client.MacrosModule;
+import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.render.WatermarkModule;
 import dev.saturnclient.systems.modules.render.DynamicIslandModule;
 import dev.saturnclient.systems.modules.render.WaypointsModule;
+import dev.saturnclient.renderer.Theme;
+import dev.saturnclient.systems.stars.StarCatcherModule;
+import dev.saturnclient.systems.themes.ConfigTheme;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -70,11 +72,18 @@ public final class ConfigManager {
     public static final String PREVIOUS = "Previous setup";
     /** Most text an online config can have; the server uses the same limit. */
     private static final int MAX_ONLINE = 128 * 1024;
-    /** Never part of a public config: friends, protection, chat and personal preferences stay the player's own. */
+    /**
+     * Never part of a public config: who the player's friends are, what protects them or tells others about them, and what
+     * only works with texts, which never travel.
+     */
     private static final Set<Class<? extends Module>> PERSONAL = Set.of(FriendsModule.class, AutoReconnectModule.class,
-            AntiCrashModule.class, AntiResourcePackModule.class, ChatWaypointsModule.class, MouseTweaksModule.class,
-            VisualRangeModule.class, ArmorAlertModule.class, CustomFovModule.class, FullBrightModule.class,
+            AntiCrashModule.class, AntiResourcePackModule.class, ChatWaypointsModule.class, DiscordRpcModule.class,
+            StreamProofModule.class, MacrosModule.class, ServerConfigsModule.class, StarCatcherModule.class,
             CombatDebugModule.class, CombatLabModule.class, CombatProfileModule.class, ElytraPilotModule.class);
+    /** Where the chosen theme is in a config. */
+    private static final String MENU = ClickGuiModule.class.getSimpleName(), THEME = "mode:Theme:1";
+    /** Key numbers go up to this one; mouse buttons are -2 to -33. */
+    private static final int LAST_KEY = 511;
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Logger LOGGER = LoggerFactory.getLogger(ConfigManager.class);
@@ -292,6 +301,10 @@ public final class ConfigManager {
             modules.add(module.getClass().getSimpleName(), data);
         }
         root.add("modules", modules);
+        if (manager.get(ClickGuiModule.class).theme() == Theme.CUSTOM) {
+            JsonObject theme = ConfigTheme.save();
+            if (theme != null) root.add("theme", theme);
+        }
         return GSON.toJson(root);
     }
 
@@ -326,15 +339,22 @@ public final class ConfigManager {
 
     /**
      * Applies a downloaded config. Its text comes from a stranger, so it goes through the same filter as an upload:
-     * only known modules and settings, with values this build offers.
+     * only known modules and settings, with values this build offers. Gives false when its theme had no room.
      */
-    void loadOnline(String text, String label, boolean own) throws IOException {
+    boolean loadOnline(String text, String label, boolean own, String author, ConfigTheme.Pictures pictures) throws IOException {
         JsonObject root = readOnline(text, own);
         keepPrevious();
+        boolean themed = true;
+        if (root.get("theme") instanceof JsonObject theme) {
+            themed = ConfigTheme.use(theme, own ? "" : author, pictures);
+            root.remove("theme");
+            if (!themed) root.getAsJsonObject("modules").getAsJsonObject(MENU).getAsJsonObject("settings").remove(THEME);
+        }
         restore(root, label);
         lastOnline = serialize();
         manager.get(ServerConfigsModule.class).replaced();
         manager.get(DynamicIslandModule.class).configLoaded(label);
+        return themed;
     }
 
     private JsonObject readOnline(String text, boolean own) throws IOException {
@@ -362,27 +382,30 @@ public final class ConfigManager {
     }
 
     /**
-     * Copies the parts of a config that may travel. Text settings never do. A shared config is about how someone
-     * fights and moves, so it also leaves out keybinds, the HUD, visuals, the menu and bots.
+     * Copies the parts of a config that may travel. Text settings never do. A shared config is the whole setup with
+     * keybinds, HUD, visuals and theme, except for what is personal. It never starts a bot, and the key that opens the menu
+     * stays the player's own, so that nobody loses their menu.
      */
     private JsonObject portable(JsonObject root, boolean shared) {
         var modules = new JsonObject();
         if (root.get("modules") instanceof JsonObject saved) {
             for (Module module : manager.modules()) {
                 String key = module.getClass().getSimpleName();
-                if (shared && !sharedModule(module) || !(saved.get(key) instanceof JsonObject data)
+                if (shared && PERSONAL.contains(module.getClass()) || !(saved.get(key) instanceof JsonObject data)
                         || !(data.get("enabled") instanceof JsonPrimitive enabled) || !enabled.isBoolean()) continue;
                 var settings = new JsonObject();
                 if (data.get("settings") instanceof JsonObject values) {
                     for (var entry : settings(module).entrySet()) {
-                        JsonPrimitive value = portable(entry.getValue(), values.get(entry.getKey()), shared);
+                        JsonPrimitive value = shared && module instanceof ClickGuiModule && bind(entry.getValue()) ? null
+                                : portable(entry.getValue(), values.get(entry.getKey()), shared);
                         if (value != null) settings.add(entry.getKey(), value);
                     }
                 }
                 var copy = new JsonObject();
-                copy.add("enabled", enabled);
+                boolean bot = module.category() == Category.BOTS && !(module instanceof PlacedHudElement);
+                copy.addProperty("enabled", enabled.getAsBoolean() && !(shared && bot));
                 copy.add("settings", settings);
-                if (!shared && data.get("hud") instanceof JsonObject hud) copy.add("hud", hud);
+                if (data.get("hud") instanceof JsonObject hud) copy.add("hud", hud);
                 modules.add(key, copy);
             }
         }
@@ -391,25 +414,28 @@ public final class ConfigManager {
         String version = storedGameVersion(root);
         result.addProperty("gameVersion", version == null ? gameVersion : namespace(version));
         result.add("modules", modules);
+        if (modules.get(MENU) instanceof JsonObject menu && menu.getAsJsonObject("settings").get(THEME) instanceof JsonPrimitive chosen
+                && chosen.getAsString().equals(Theme.CUSTOM.title)) {
+            JsonObject theme = ConfigTheme.portable(root.get("theme"));
+            if (theme != null) result.add("theme", theme);
+            else if (shared) menu.getAsJsonObject("settings").remove(THEME);
+        }
         return result;
     }
 
-    private static boolean sharedModule(Module module) {
-        return switch (module.category()) {
-            case COMBAT, PLAYER, MOVEMENT -> !PERSONAL.contains(module.getClass());
-            default -> false;
-        };
+    private static boolean bind(Setting<?> setting) {
+        return setting instanceof BindSetting || setting instanceof BindModeSetting;
     }
 
     /** The value when it may travel and is one this setting can have, otherwise null. */
     private static JsonPrimitive portable(Setting<?> setting, JsonElement element, boolean shared) {
         if (!(element instanceof JsonPrimitive value) || setting instanceof StringSetting) return null;
-        if (shared && (setting instanceof BindSetting || setting instanceof BindModeSetting)) return null;
         if (setting instanceof BooleanSetting) return value.isBoolean() ? value : null;
         if (setting instanceof ModeSetting mode) return mode.accepts(value.getAsString()) ? value : null;
         try {
             if (setting instanceof BindModeSetting) return new JsonPrimitive(BindModeSetting.Mode.valueOf(value.getAsString()).name());
             int number = integer(value);
+            if (setting instanceof BindSetting && (number < -33 || number > LAST_KEY)) return null;
             // Sliders accept typed values beyond their ends; from a stranger that could freeze the game.
             if (shared && setting instanceof IntSetting slider) number = Math.clamp(number, slider.min(), slider.max());
             return new JsonPrimitive(number);
@@ -577,6 +603,8 @@ public final class ConfigManager {
         if (!skipped.isEmpty()) {
             LOGGER.warn("Config {}: kept defaults for unreadable values {}", label, skipped);
         }
+        // The own themes have their own file, which the start of the game already read.
+        if (autosaveReady && root.get("theme") instanceof JsonObject theme) ConfigTheme.use(theme, "", null);
         var notifications = manager.get(DynamicIslandModule.class);
         PvpBotModule.stopActive();
         notifications.mute(true);
@@ -725,7 +753,7 @@ public final class ConfigManager {
         List<String> issues = new ArrayList<>();
         for (var entry : root.entrySet()) {
             switch (entry.getKey()) {
-                case "version", "gameVersion", "modules" -> { }
+                case "version", "gameVersion", "modules", "theme" -> { }
                 default -> issues.add("Unknown root key: " + entry.getKey());
             }
         }
