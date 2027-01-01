@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.player;
 
+import dev.saturnclient.utils.input.MouseButtons;
 import dev.saturnclient.mixin.AbstractContainerScreenInvoker;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.systems.modules.Category;
@@ -45,7 +46,7 @@ public final class MouseTweaksModule extends Module {
                 // The handler fires whether or not the module is enabled, so gate here.
                 if (isEnabled() && wheelTransfer.get() && vertical != 0
                         && container.getMenu().getCarried().isEmpty()) {
-                    scroll(client, container, hoveredSlot(container, mouseX, mouseY), vertical < 0 != reverse.get());
+                    scroll(client, container, hoveredSlot(container), vertical < 0 != reverse.get());
                 }
                 return false;
             });
@@ -124,13 +125,11 @@ public final class MouseTweaksModule extends Module {
             lastDragSlot = null;
             return;
         }
-        if (!client.mouseHandler.isLeftPressed() || !client.hasShiftDown() || !container.getMenu().getCarried().isEmpty()) {
+        if (!MouseButtons.left() || !client.hasShiftDown() || !container.getMenu().getCarried().isEmpty()) {
             lastDragSlot = null;
             return;
         }
-        Slot slot = hoveredSlot(container,
-                client.mouseHandler.xpos() / client.getWindow().getGuiScale(),
-                client.mouseHandler.ypos() / client.getWindow().getGuiScale());
+        Slot slot = hoveredSlot(container);
         if (slot == null || slot == lastDragSlot) {
             return;
         }
@@ -146,8 +145,9 @@ public final class MouseTweaksModule extends Module {
     }
 
     /** Vanilla's hovered slot; reflection by mapped name would fail at runtime, so use the accessor. */
-    private static Slot hoveredSlot(AbstractContainerScreen<?> screen, double mouseX, double mouseY) {
-        return ((AbstractContainerScreenInvoker) screen).saturn$getHoveredSlot(mouseX, mouseY);
+    private static Slot hoveredSlot(AbstractContainerScreen<?> screen) {
+        var hovered = ((AbstractContainerScreenInvoker) screen).saturn$getHoveredSlot();
+        return hovered == null ? null : hovered.slot();
     }
 
     private static void quickMove(AbstractContainerScreen<?> screen, Slot slot) {

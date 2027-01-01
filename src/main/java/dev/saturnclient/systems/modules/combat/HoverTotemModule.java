@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.utils.input.MouseButtons;
 import dev.saturnclient.utils.time.GameTime;
 import dev.saturnclient.mixin.AbstractContainerScreenInvoker;
 import dev.saturnclient.settings.BooleanSetting;
@@ -40,14 +41,13 @@ public final class HoverTotemModule extends Module {
                 || !client.getWindow().isFocused() || SlotSelection.isOwned()
                 || !(client.gui.screen() instanceof AbstractContainerScreen<?> screen)
                 || screen.getMenu() != player.containerMenu || !screen.getMenu().getCarried().isEmpty()
-                || client.mouseHandler.isLeftPressed() || client.mouseHandler.isRightPressed()) {
+                || MouseButtons.left() || MouseButtons.right()) {
             resetHover();
             return;
         }
 
-        var slot = ((AbstractContainerScreenInvoker) screen).saturn$getHoveredSlot(
-                client.mouseHandler.getScaledXPos(client.getWindow()),
-                client.mouseHandler.getScaledYPos(client.getWindow()));
+        var hovered = ((AbstractContainerScreenInvoker) screen).saturn$getHoveredSlot();
+        var slot = hovered == null ? null : hovered.slot();
         var inventory = player.getInventory();
         if (slot == null || slot.container != inventory || slot.getContainerSlot() < 0
                 || slot.getContainerSlot() >= Inventory.INVENTORY_SIZE || !slot.isActive()

@@ -91,7 +91,7 @@ public final class CinematicMenuRenderer {
             drawSkySaturn(renderer, module, width, height);
             drawHeader(renderer, width, height, delta);
             for (var listener : screen.children()) {
-                if (listener instanceof AbstractWidget widget && widget.visible
+                if (listener instanceof AbstractWidget widget && widget.isVisible()
                         && isVanillaWidget(widget) && !passthrough(widget)) {
                     drawButton(renderer, widget, module, mouseX, mouseY, delta);
                 }

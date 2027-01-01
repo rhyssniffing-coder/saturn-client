@@ -59,7 +59,7 @@ public final class ServerMoves {
         ly = cy = y;
         lz = cz = z;
         lYaw = cYaw = yaw;
-        lPitch = cPitch = Mth.clamp(pitch, -90, 90) % 360;
+        lPitch = cPitch = Math.clamp(pitch, -90, 90) % 360;
         armed = awaiting = known = true;
         teleportId = packet.id();
     }
@@ -88,7 +88,7 @@ public final class ServerMoves {
         if (awaiting) {
             if (move.hasRotation()) {
                 cYaw = Mth.wrapDegrees(move.getYRot(cYaw));
-                cPitch = Mth.clamp(Mth.wrapDegrees(move.getXRot(cPitch)), -90, 90) % 360;
+                cPitch = Math.clamp(Mth.wrapDegrees(move.getXRot(cPitch)), -90, 90) % 360;
             }
             return;
         }
@@ -111,6 +111,6 @@ public final class ServerMoves {
         cy = y;
         cz = z;
         cYaw = Mth.wrapDegrees(yaw);
-        cPitch = Mth.clamp(Mth.wrapDegrees(pitch), -90, 90) % 360;
+        cPitch = Math.clamp(Mth.wrapDegrees(pitch), -90, 90) % 360;
     }
 }

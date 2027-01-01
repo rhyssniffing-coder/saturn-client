@@ -3,7 +3,7 @@
 > **Beta software.** No guaranteed anticheat bypass is claimed;
 > gameplay modules describe local changes that reduce mechanical mismatches.
 
-Saturn Client is a local-only Fabric utility client for Minecraft 26.3. Binaries and source jars are beta builds.
+Saturn Client is a local-only Fabric utility client for Minecraft 26.4.1. Binaries and source jars are beta builds.
 This project is not a paid product, an account service, or a verified bypass tool.
 
 ## What the beta does not do

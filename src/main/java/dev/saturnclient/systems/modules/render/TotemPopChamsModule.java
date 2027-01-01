@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import dev.saturnclient.renderer.WorldPipelines;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
@@ -18,10 +19,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -42,22 +42,22 @@ import java.util.Optional;
 /** Renders an ascending Saturn soul echo, shockwave ring, and orbiting sparks on totem pops. */
 public final class TotemPopChamsModule extends Module {
     private static final RenderType FILL_DEPTH = RenderType.create("saturn_totem_fill_depth",
-            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LIGHTNING_SNIPPET)
+            RenderSetup.nonOitBuilder(RenderPipeline.builder(WorldPipelines.LIGHTNING)
                     .withLocation(SaturnClient.id("pipeline/totem_fill_depth"))
                     .withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build()).createRenderSetup());
     private static final RenderType FILL_XRAY = RenderType.create("saturn_totem_fill_xray",
-            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LIGHTNING_SNIPPET)
+            RenderSetup.nonOitBuilder(RenderPipeline.builder(WorldPipelines.LIGHTNING)
                     .withLocation(SaturnClient.id("pipeline/totem_fill_xray"))
                     .withDepthStencilState(Optional.empty()).withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build()).createRenderSetup());
     private static final RenderType GLOW_DEPTH = RenderType.create("saturn_totem_glow_depth",
-            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LIGHTNING_SNIPPET)
+            RenderSetup.nonOitBuilder(RenderPipeline.builder(WorldPipelines.LIGHTNING)
                     .withLocation(SaturnClient.id("pipeline/totem_glow_depth"))
                     .withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.LIGHTNING)).build()).createRenderSetup());
     private static final RenderType GLOW_XRAY = RenderType.create("saturn_totem_glow_xray",
-            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LIGHTNING_SNIPPET)
+            RenderSetup.nonOitBuilder(RenderPipeline.builder(WorldPipelines.LIGHTNING)
                     .withLocation(SaturnClient.id("pipeline/totem_glow_xray"))
                     .withDepthStencilState(Optional.empty()).withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.LIGHTNING)).build()).createRenderSetup());

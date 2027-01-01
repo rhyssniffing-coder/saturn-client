@@ -18,14 +18,14 @@ public abstract class GameRendererFogMixin {
     @Shadow @Final private CrossFrameResourcePool resourcePool;
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE", target =
-            "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V"))
+            "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Z)V"))
     private void saturn$prepareFog(CallbackInfo ci, @Local CameraRenderState camera,
                                     @Local(ordinal = 0) Matrix4f projection) {
         FogPass.prepare(camera, projection, resourcePool);
     }
 
     @Inject(method = "renderLevel", at = @At(value = "INVOKE", target =
-            "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V",
+            "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Z)V",
             shift = At.Shift.AFTER))
     private void saturn$finishFog(CallbackInfo ci) {
         FogPass.finish();

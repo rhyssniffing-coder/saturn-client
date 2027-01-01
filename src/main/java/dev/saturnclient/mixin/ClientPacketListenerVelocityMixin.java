@@ -7,7 +7,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.world.phys.Vec3;
 
@@ -15,8 +15,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import java.util.Optional;
 
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerVelocityMixin {
@@ -37,10 +35,10 @@ public abstract class ClientPacketListenerVelocityMixin {
         return player == null || packet.id() != player.getId() ? movement : SaturnClient.MODULES.get(VelocityModule.class).motion(player, movement);
     }
 
-    @ModifyExpressionValue(method = "handleExplosion", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/network/protocol/game/ClientboundExplodePacket;playerKnockback()Ljava/util/Optional;"))
-    private Optional<Vec3> saturn$explosion(Optional<Vec3> movement, ClientboundExplodePacket packet) {
-        return movement.map(value -> SaturnClient.MODULES.get(VelocityModule.class).explosion(packet, value));
+    @ModifyExpressionValue(method = "handleAddEntityMotion", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/network/protocol/game/ClientboundAddEntityMotionPacket;impulse()Lnet/minecraft/world/phys/Vec3;"))
+    private Vec3 saturn$explosion(Vec3 impulse, ClientboundAddEntityMotionPacket packet) {
+        var player = Minecraft.getInstance().player;
+        return player == null || packet.id() != player.getId() ? impulse : SaturnClient.MODULES.get(VelocityModule.class).explosion(impulse);
     }
-
 }

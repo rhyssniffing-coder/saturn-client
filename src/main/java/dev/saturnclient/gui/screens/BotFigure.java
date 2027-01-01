@@ -1,5 +1,7 @@
 package dev.saturnclient.gui.screens;
 
+import com.mojang.renderpearl.api.textures.FilterMode;
+import dev.saturnclient.renderer.PaintedTexture;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
@@ -11,7 +13,6 @@ import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -32,7 +33,7 @@ final class BotFigure {
 
     private RemotePlayer body;
     private ClientLevel level;
-    private DynamicTexture texture;
+    private PaintedTexture texture;
     private String painted = "";
     private final int number;
     /** 0..1 through a blow with the weapon, 0..1 how fast it walks, 0..1 how far the head hangs. */
@@ -120,13 +121,12 @@ final class BotFigure {
 
     private PlayerSkin skin(Minecraft client, String style, int color) {
         if (texture == null) {
-            texture = new DynamicTexture(() -> "Saturn bot figure", SIZE, SIZE, true);
-            client.getTextureManager().register(SKIN, texture);
+            texture = PaintedTexture.register(SKIN, new NativeImage(SIZE, SIZE, true), FilterMode.NEAREST);
         }
         String key = style + color;
         if (!key.equals(painted)) {
             painted = key;
-            paint(texture.getPixels(), style, color | 0xFF000000);
+            paint(texture.pixels(), style, color | 0xFF000000);
             texture.upload();
         }
         return PlayerSkin.insecure(new ClientAsset.ResourceTexture(SKIN, SKIN), null, null, PlayerModelType.WIDE);

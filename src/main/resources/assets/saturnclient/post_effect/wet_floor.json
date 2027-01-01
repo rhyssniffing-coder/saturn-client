@@ -4,7 +4,7 @@
   },
   "passes": [
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/wet_floor",
       "inputs": [
         { "sampler_name": "In", "target": "minecraft:main" },
@@ -28,7 +28,7 @@
       }
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "minecraft:post/blit",
       "inputs": [
         { "sampler_name": "In", "target": "wet_floor_out" }

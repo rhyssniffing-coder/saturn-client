@@ -1,4 +1,4 @@
-# Saturn Client architecture (Minecraft 26.3, Fabric, Java 25)
+# Saturn Client architecture (Minecraft 26.4.1, Fabric, Java 25)
 
 > Version-locked analysis. Everything below describes **this checkout only**. Nothing here assumes a future update, a newer loader, or a different Minecraft version. The codebase is pure Java — there is no JNI/native layer.
 
@@ -10,15 +10,15 @@ This document is the framework-level companion to [`MODULES.md`](MODULES.md) (pe
 
 | Property | Value |
 | --- | --- |
-| Minecraft | `26.3` (`gradle.properties`) |
-| Fabric Loader | `0.19.5` |
-| Fabric API | `0.161.0+26.3` |
-| Loom | `1.18-SNAPSHOT` |
+| Minecraft | `26.4.1` (`gradle.properties`) |
+| Fabric Loader | `0.20.1` |
+| Fabric API | `0.170.1+26.4.1` |
+| Loom | `1.19.7` |
 | Java | release/source/target `25` |
 | Mixin config | `saturnclient.client.mixins.json`, `required: true`, package `dev.saturnclient.mixin`, `defaultRequire: 1` |
 | Entrypoint | `dev.saturnclient.Saturn Client` (`ClientModInitializer`, `environment: client`) |
 
-`fabric.mod.json` declares the mod as client-only and depends on `fabricloader >= 0.19.5`, `minecraft ~26.3`, `java >= 25`, `fabric-api *`.
+`fabric.mod.json` declares the mod as client-only and depends on `fabricloader >= 0.20.0`, `minecraft ~26.4.1`, `java >= 25`, `fabric-api *`.
 
 **Static init order** (`Saturn Client`, declaration order):
 

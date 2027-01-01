@@ -692,22 +692,25 @@ public final class OgModernScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         // A theme with its own scene covers everything, so whatever lies behind it needs no drawing.
         if (!closing && opacity > .998f && owner.theme().backdrop != dev.saturnclient.renderer.Theme.Backdrop.NONE) return;
         Screen behind = cleanViewBackground;
         if (behind != null && behind != this
                 && !(behind instanceof HudEditorScreen) && !(behind instanceof OgModernScreen)) {
-            behind.extractBackground(graphics, -1, -1, partialTick);
-            graphics.nextStratum();
-            behind.extractRenderState(graphics, -1, -1, partialTick);
+            graphics.extractWithoutMouse(() -> {
+                behind.extractBackground(graphics);
+                graphics.nextStratum();
+                behind.extractRenderState(graphics);
+            });
         } else if (minecraft.level == null) {
-            extractPanorama(graphics, partialTick);
+            extractPanorama(graphics);
         }
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
         deltaTime = clock.nextDelta();
         updateView();
         syncTextInput();

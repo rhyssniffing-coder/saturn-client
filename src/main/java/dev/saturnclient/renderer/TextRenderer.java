@@ -1,5 +1,6 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -32,7 +33,7 @@ public final class TextRenderer {
             return this == INTER_SEMIBOLD ? INTER_MEDIUM : this;
         }
 
-        com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline() {
+        GuiPipeline pipeline() {
             return this == INTER_SEMIBOLD ? Pipelines.TEXT_SEMIBOLD : Pipelines.TEXT;
         }
     }

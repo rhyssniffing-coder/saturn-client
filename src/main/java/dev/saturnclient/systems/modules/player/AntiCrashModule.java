@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.player;
 
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
@@ -91,10 +92,10 @@ public final class AntiCrashModule extends Module {
     /** A blast or push far beyond anything the game makes; normal TNT and wind charges stay well below. */
     private static boolean absurdExplosion(Object packet) {
         if (packet instanceof ClientboundExplodePacket blast) {
-            return !finite(blast.center()) || !Float.isFinite(blast.radius()) || blast.radius() > MAX_RADIUS
-                    || blast.playerKnockback().filter(push -> !finite(push) || push.lengthSqr() > MAX_PUSH * MAX_PUSH).isPresent();
+            return !finite(blast.center()) || !Float.isFinite(blast.radius()) || blast.radius() > MAX_RADIUS;
         }
-        return false;
+        return packet instanceof ClientboundAddEntityMotionPacket push
+                && (!finite(push.impulse()) || push.impulse().lengthSqr() > MAX_PUSH * MAX_PUSH);
     }
 
     private static boolean finite(Vec3 vector) {

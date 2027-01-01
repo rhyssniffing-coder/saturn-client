@@ -1,5 +1,6 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.audio.SaturnSounds;
@@ -24,7 +25,6 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
@@ -362,7 +362,7 @@ public final class ObservatoryMenuRenderer {
         Slot accessibility = null, quit = null, mods = null;
         List<Slot> generic = new ArrayList<>();
         for (var child : title.children()) {
-            if (!(child instanceof AbstractWidget widget) || !widget.visible) continue;
+            if (!(child instanceof AbstractWidget widget) || !widget.isVisible()) continue;
             String key = key(widget.getMessage());
             String text = widget.getMessage() == null ? "" : widget.getMessage().getString();
             boolean vanilla = widget.getClass().getName().startsWith("net.minecraft.");
@@ -651,7 +651,7 @@ public final class ObservatoryMenuRenderer {
      * colours go to the integer UV1/UV2 attributes as 12+12 bits each, and the
      * time goes to UV0 as whole seconds + fraction (see packed_scene.vsh).
      */
-    private static void sceneShader(Renderer2D r, com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,
+    private static void sceneShader(Renderer2D r, GuiPipeline pipeline,
                                     float x, float y, float w, float h, float lx0, float ly0, float lx1, float ly1,
                                     int colorA, int colorB, int colorC, float time) {
         SceneShaders.quad(r, pipeline, x, y, w, h, lx0, ly0, lx1, ly1, colorA, colorB, colorC, time, false);
@@ -923,8 +923,8 @@ public final class ObservatoryMenuRenderer {
         float aspect = 1f;
         try {
             var tex = IconTexture.get(image);
-            if (tex != null && tex.getTexture() != null) {
-                aspect = tex.getTexture().getWidth(0) / (float) Math.max(1, tex.getTexture().getHeight(0));
+            if (tex != null && tex.textureView() != null) {
+                aspect = tex.textureView().getWidth(0) / (float) Math.max(1, tex.textureView().getHeight(0));
             }
         } catch (Exception ignored) {
         }
@@ -964,10 +964,10 @@ public final class ObservatoryMenuRenderer {
         }
         try {
             var tex = IconTexture.get(image);
-            if (tex != null && tex.getTextureView() != null) {
-                var setup = TextureSetup.singleTexture(tex.getTextureView(),
-                        tex.getSampler());
-                r.submit(RenderPipelines.GUI_TEXTURED, setup, x0, y0, w, h, (vertices, pose) -> {
+            if (tex != null && tex.textureView() != null) {
+                var setup = TextureSetup.singleTexture(tex.textureView(),
+                        tex.sampler());
+                r.submit(GuiPipeline.TEXTURED, setup, x0, y0, w, h, (vertices, pose) -> {
                     for (int gy = 0; gy < grid; gy++) {
                         for (int gx = 0; gx < grid; gx++) {
                             float ax = x0 + gx * cellW, ay = y0 + gy * cellH;
@@ -1640,7 +1640,7 @@ public final class ObservatoryMenuRenderer {
             int[] c = Arrays.copyOf(colors, quads * 4);
             int count = quads;
             float width = Math.max(right - left, 0.01f), height = Math.max(bottom - top, 0.01f);
-            r.submit(RenderPipelines.GUI, TextureSetup.noTexture(), left, top, width, height, (vertices, pose) -> {
+            r.submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), left, top, width, height, (vertices, pose) -> {
                 for (int i = 0; i < count * 4; i++) {
                     vertices.addVertexWith2DPose(pose, p[i * 2], p[i * 2 + 1]).setColor(c[i]);
                 }

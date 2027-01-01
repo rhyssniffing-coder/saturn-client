@@ -121,7 +121,7 @@ final class FontAtlas {
         texture = device.createTexture("Saturn Client MSDF " + fontName, 5, GpuFormat.RGBA8_UNORM, width, height, 1, 1);
         boolean uploaded = false;
         try (var input = resource(".png"); var image = NativeImage.read(input)) {
-            device.createCommandEncoder().writeToTexture(texture, image);
+            image.writeToGpuTexture(device.createCommandEncoder(), texture);
             view = device.createTextureView(texture);
             uploaded = true;
             return view;

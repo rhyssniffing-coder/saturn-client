@@ -1,13 +1,12 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 
 import org.joml.Matrix3x2f;
@@ -69,7 +68,7 @@ public final class Renderer2D implements AutoCloseable {
 
     public void fill(float x, float y, float width, float height, int color, boolean pixelAligned) {
         float pixelScale = Minecraft.getInstance().getWindow().getGuiScale();
-        submit(RenderPipelines.GUI, TextureSetup.noTexture(), x, y, width, height, (vertices, pose) -> {
+        submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), x, y, width, height, (vertices, pose) -> {
             if (!pixelAligned) {
                 vertices.addVertexWith2DPose(pose, x, y).setColor(color);
                 vertices.addVertexWith2DPose(pose, x, y + height).setColor(color);
@@ -92,7 +91,7 @@ public final class Renderer2D implements AutoCloseable {
     public void gradient(float x, float y, float width, float height, int topLeft, int bottomLeft,
                          int bottomRight, int topRight, boolean pixelAligned) {
         float pixelScale = Minecraft.getInstance().getWindow().getGuiScale();
-        submit(RenderPipelines.GUI, TextureSetup.noTexture(), x, y, width, height, (vertices, pose) -> {
+        submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), x, y, width, height, (vertices, pose) -> {
             if (!pixelAligned) {
                 vertices.addVertexWith2DPose(pose, x, y).setColor(topLeft);
                 vertices.addVertexWith2DPose(pose, x, y + height).setColor(bottomLeft);
@@ -118,7 +117,7 @@ public final class Renderer2D implements AutoCloseable {
             right = Math.max(right, xs[i]);
             top = Math.min(top, ys[i]);
         }
-        submit(RenderPipelines.GUI, TextureSetup.noTexture(), left, top, right - left, bottom - top, (vertices, pose) -> {
+        submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), left, top, right - left, bottom - top, (vertices, pose) -> {
             for (int i = 0; i + 1 < count; i++) {
                 vertices.addVertexWith2DPose(pose, xs[i], ys[i]).setColor(color);
                 vertices.addVertexWith2DPose(pose, xs[i], bottom).setColor(color);
@@ -179,11 +178,11 @@ public final class Renderer2D implements AutoCloseable {
         return new float[]{left / pixelScale, top / pixelScale, (left + columns) / pixelScale, (top + rows) / pixelScale};
     }
 
-    void submit(RenderPipeline pipeline, TextureSetup texture, float x, float y, float width, float height, Vertices vertices) {
+    void submit(GuiPipeline pipeline, TextureSetup texture, float x, float y, float width, float height, Vertices vertices) {
         submitDeferred(pipeline, () -> texture, x, y, width, height, vertices);
     }
 
-    void submitDeferred(RenderPipeline pipeline, Supplier<TextureSetup> texture, float x, float y, float width, float height, Vertices vertices) {
+    void submitDeferred(GuiPipeline pipeline, Supplier<TextureSetup> texture, float x, float y, float width, float height, Vertices vertices) {
         if (closed || opacity == 0) {
             return;
         }
@@ -228,7 +227,7 @@ public final class Renderer2D implements AutoCloseable {
         void build(VertexConsumer consumer, Matrix3x2fc pose);
     }
 
-    private record Element(RenderPipeline pipeline, Supplier<TextureSetup> texture, ScreenRectangle scissorArea,
+    private record Element(GuiPipeline pipeline, Supplier<TextureSetup> texture, ScreenRectangle scissorArea,
                            ScreenRectangle bounds, Matrix3x2fc pose,
                            Vertices vertices, float opacity) implements GuiElementRenderState {
         @Override

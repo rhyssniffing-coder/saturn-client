@@ -1,5 +1,6 @@
 package dev.saturnclient.utils.render;
 
+import net.minecraft.client.renderer.RenderPassLayouts;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.render.AmbienceModule;
@@ -78,7 +79,7 @@ public final class FogPass {
         deferredPhases.clear();
         deferredContext = null;
         var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Saturn Client custom geometry after fog", target.getColorTextureView(), Optional.empty(),
+                () -> "Saturn Client custom geometry after fog", RenderPassLayouts.COLOR_DEPTH, target.getColorTextureView(), Optional.empty(),
                 target.getDepthTextureView(), OptionalDouble.empty());
         try {
             RenderSystem.bindDefaultUniforms(pass);

@@ -1,5 +1,6 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -9,8 +10,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.PlayerModelType;
@@ -56,10 +56,10 @@ public final class ObservatoryPlayerModel {
         Minecraft minecraft = Minecraft.getInstance();
         Identifier skin = skin(minecraft);
         if (skin == null) return;
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(skin);
-        if (texture.getTextureView() == null || texture.getTexture() == null) return;
-        int textureWidth = Math.max(1, texture.getTexture().getWidth(0));
-        int textureHeight = Math.max(1, texture.getTexture().getHeight(0));
+        TextureHandle texture = minecraft.getTextureManager().getTexture(skin);
+        if (texture.textureView() == null) return;
+        int textureWidth = Math.max(1, texture.textureView().getWidth(0));
+        int textureHeight = Math.max(1, texture.textureView().getHeight(0));
         boolean legacy = textureHeight * 2 <= textureWidth;
         // Skin UVs are authored on a 64x64 (or 64x32) grid; HD skins scale proportionally.
         float uScale = 1f / 64f;
@@ -119,12 +119,12 @@ public final class ObservatoryPlayerModel {
         Minecraft minecraft = Minecraft.getInstance();
         Identifier skin = skin(minecraft);
         if (skin == null) return;
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(skin);
-        if (texture.getTextureView() == null || texture.getTexture() == null) return;
-        boolean legacy = texture.getTexture().getHeight(0) * 2 <= texture.getTexture().getWidth(0);
+        TextureHandle texture = minecraft.getTextureManager().getTexture(skin);
+        if (texture.textureView() == null) return;
+        boolean legacy = texture.textureView().getHeight(0) * 2 <= texture.textureView().getWidth(0);
         float vScale = 1f / (legacy ? 32f : 64f);
         GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        GpuTextureView view = texture.getTextureView();
+        GpuTextureView view = texture.textureView();
         float inflate = size / 16f;
         for (int layer = 0; layer < 2; layer++) {
             float u0 = (layer == 0 ? 8 : 40) / 64f;
@@ -133,7 +133,7 @@ public final class ObservatoryPlayerModel {
             float v1 = 16 * vScale;
             float pad = layer == 0 ? 0 : inflate * 0.5f;
             float x0 = x - pad, y0 = y - pad, x1 = x + size + pad, y1 = y + size + pad;
-            renderer.submit(RenderPipelines.GUI_TEXTURED, TextureSetup.singleTexture(view, sampler),
+            renderer.submit(GuiPipeline.TEXTURED, TextureSetup.singleTexture(view, sampler),
                     x0, y0, x1 - x0, y1 - y0, (vertices, pose) -> {
                         vertices.addVertexWith2DPose(pose, x0, y0).setUv(u0, v0).setColor(0xFFFFFFFF);
                         vertices.addVertexWith2DPose(pose, x0, y1).setUv(u0, v1).setColor(0xFFFFFFFF);
@@ -252,8 +252,8 @@ public final class ObservatoryPlayerModel {
             Identifier texture = faces.get(start).texture();
             int end = start + 1;
             while (end < faces.size() && faces.get(end).texture().equals(texture)) end++;
-            AbstractTexture loaded = minecraft.getTextureManager().getTexture(texture);
-            GpuTextureView view = loaded.getTextureView();
+            TextureHandle loaded = minecraft.getTextureManager().getTexture(texture);
+            GpuTextureView view = loaded.textureView();
             if (view == null) {
                 start = end;
                 continue;
@@ -284,7 +284,7 @@ public final class ObservatoryPlayerModel {
                     bottom = Math.max(bottom, sy[i][k]);
                 }
             }
-            renderer.submit(RenderPipelines.GUI_TEXTURED, TextureSetup.singleTexture(view, sampler),
+            renderer.submit(GuiPipeline.TEXTURED, TextureSetup.singleTexture(view, sampler),
                     left, top, right - left, bottom - top, (vertices, pose) -> {
                         for (int i = 0; i < batch.size(); i++) {
                             Face face = batch.get(i);

@@ -4,7 +4,6 @@ import dev.saturnclient.settings.PercentSetting;
 import dev.saturnclient.systems.modules.combat.velocity.VelocityModule;
 
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.world.phys.Vec3;
 
 public final class NormalVelocity extends VelocityMode {
@@ -25,7 +24,7 @@ public final class NormalVelocity extends VelocityMode {
     }
 
     @Override
-    public Vec3 explosion(ClientboundExplodePacket packet, Vec3 movement) {
+    public Vec3 explosion(Vec3 movement) {
         return scale(movement);
     }
 

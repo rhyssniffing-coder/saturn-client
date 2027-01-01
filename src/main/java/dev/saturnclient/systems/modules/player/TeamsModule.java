@@ -1,6 +1,7 @@
 package dev.saturnclient.systems.modules.player;
 
 import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.ChatFormatting;
 import java.util.Optional;
@@ -68,7 +69,7 @@ public final class TeamsModule extends Module {
         String name = player.getScoreboardName();
         int[] found = {NO_COLOR};
         int[] legacy = {NO_COLOR};
-        player.getDisplayName().visit((style, text) -> {
+        player.getDisplayName().visitWithoutResult((style, text) -> {
             int color = style.getColor() == null ? legacy[0] : style.getColor().getValue();
             int start = text.indexOf(name);
             int end = start < 0 ? text.length() : start;
@@ -81,7 +82,7 @@ public final class TeamsModule extends Module {
             }
             if (start < 0) return Optional.empty();
             found[0] = color;
-            return Optional.of(true);
+            return FormattedText.STOP_ITERATION;
         }, Style.EMPTY);
         int color = found[0];
         return color == 0xFFFFFF || color == 0xAAAAAA || color == 0x555555 ? NO_COLOR : color;

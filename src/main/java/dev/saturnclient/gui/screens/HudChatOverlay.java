@@ -49,7 +49,8 @@ public final class HudChatOverlay extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
         mouseAt = (long) mouseX << 32 | mouseY & 0xFFFFFFFFL;
         if (minecraft.player == null || minecraft.gui.hud.isHidden()) return;
         float scale = HudPlacement.scale(minecraft);

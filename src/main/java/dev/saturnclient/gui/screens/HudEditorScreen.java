@@ -75,8 +75,8 @@ public final class HudEditorScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        if (minecraft.level == null) extractPanorama(graphics, partialTick);
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        if (minecraft.level == null) extractPanorama(graphics);
     }
 
     public static void drawGrid(Minecraft client, GuiGraphicsExtractor graphics) {
@@ -102,16 +102,18 @@ public final class HudEditorScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
         boolean overPanel = panelDragging || hudPanel.contains(mouseX, mouseY);
-        overlay.extractRenderState(graphics, overPanel ? -1 : mouseX, overPanel ? -1 : mouseY, partialTick);
+        if (overPanel) graphics.extractWithoutMouse(() -> overlay.extractRenderState(graphics));
+        else overlay.extractRenderState(graphics);
         // The panel gets out of the way while an element is held, so the place under it can be seen.
         float delta = clock.nextDelta();
         boolean still = dev.saturnclient.SaturnClient.MODULES.get(dev.saturnclient.systems.modules.client.ClickGuiModule.class).reduceMotion();
         aside = still ? overlay.holding() ? 1 : 0 : FrameClock.approach(aside, overlay.holding() ? 1 : 0, 14, delta);
         hudPanel.presence = 1 - .9f * aside;
         graphics.nextStratum();
-        hudPanel.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        hudPanel.extractRenderState(graphics);
         try (Renderer2D renderer = new Renderer2D(graphics)) {
             try (var fade = renderer.pushOpacity(1 - aside)) {
                 drawHelp(renderer);

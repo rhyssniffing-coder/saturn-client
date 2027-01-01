@@ -1,6 +1,6 @@
 package dev.saturnclient.renderer;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 
 import net.minecraft.client.gui.render.TextureSetup;
 
@@ -52,14 +52,14 @@ public final class SceneShaders {
     }
 
     /** Same vertex packing as packed_scene.vsh. */
-    static void quad(Renderer2D r, RenderPipeline pipeline, float x, float y, float w, float h,
+    static void quad(Renderer2D r, GuiPipeline pipeline, float x, float y, float w, float h,
                      float lx0, float ly0, float lx1, float ly1, int colorA, int colorB, int colorC, float time,
                      boolean flag) {
         quad(r, pipeline, x, y, w, h, lx0, ly0, lx1, ly1, colorA, colorB, colorC, time, flag ? 1 : 0);
     }
 
     /** {@code flag} reaches the fragment shader as sceneFlag. */
-    static void quad(Renderer2D r, RenderPipeline pipeline, float x, float y, float w, float h,
+    static void quad(Renderer2D r, GuiPipeline pipeline, float x, float y, float w, float h,
                      float lx0, float ly0, float lx1, float ly1, int colorA, int colorB, int colorC, float time,
                      int flag) {
         int bHi = hi12(colorB), bLo = lo12(colorB);

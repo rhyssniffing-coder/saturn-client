@@ -45,7 +45,7 @@ public final class MeleeDamageEstimate {
             var blocking = shield.get(DataComponents.BLOCKS_ATTACKS);
             if (blocking != null && !blocking.bypassedBy().map(types -> types.contains(source.typeHolder())).orElse(false)) {
                 double angle = ShieldBlockUtils.horizontalAngle(target.position(), target.getYHeadRot(), attacker.position());
-                damage -= blocking.resolveBlockedDamage(source, damage, angle);
+                damage -= blocking.resolveBlockedDamage(source, damage, angle).orElse(0f);
             }
         }
         int protection = 0;

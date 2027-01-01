@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import dev.saturnclient.renderer.WorldPipelines;
 import dev.saturnclient.renderer.SaturnStyle;
 import org.joml.Vector4f;
 import dev.saturnclient.renderer.Renderer2D;
@@ -30,10 +31,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.PostChain;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
@@ -66,7 +66,7 @@ public final class WaypointsModule extends Module {
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("SaturnClient");
     /** Screen-space thick quads for the region edges (LINES needs normals + width and drew nothing). */
     private static final RenderType EDGE = RenderType.create("saturn_waypoint_edge",
-            RenderSetup.builder(RenderPipeline.builder(RenderPipelines.LIGHTNING_SNIPPET)
+            RenderSetup.nonOitBuilder(RenderPipeline.builder(WorldPipelines.LIGHTNING)
                     .withLocation(SaturnClient.id("pipeline/waypoint_edge"))
                     .withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build()).createRenderSetup());
