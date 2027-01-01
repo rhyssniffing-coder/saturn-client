@@ -1,17 +1,16 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 
 /**
@@ -76,7 +75,7 @@ public final class BackdropCache {
         // The GUI can be a fraction of a unit larger than the window; this keeps the copy pixel for pixel.
         float scale = (float) Minecraft.getInstance().getWindow().getGuiScale();
         float u = width * scale / picture.width, v = 1 - height * scale / picture.height;
-        renderer.submitDeferred(RenderPipelines.GUI_TEXTURED, this::texture, 0, 0, width, height, (vertices, pose) -> {
+        renderer.submitDeferred(GuiPipeline.TEXTURED, this::texture, 0, 0, width, height, (vertices, pose) -> {
             vertices.addVertexWith2DPose(pose, 0, 0).setUv(0, 1).setColor(-1);
             vertices.addVertexWith2DPose(pose, 0, height).setUv(0, v).setColor(-1);
             vertices.addVertexWith2DPose(pose, width, height).setUv(u, v).setColor(-1);
@@ -133,7 +132,7 @@ public final class BackdropCache {
 
     private record Marker(BackdropCache cache, ScreenRectangle bounds) implements GuiElementRenderState {
         @Override
-        public RenderPipeline pipeline() {
+        public GuiPipeline pipeline() {
             // Its own pipeline: next to a blur marker the two would otherwise merge into one draw.
             return Pipelines.GUI_BACKDROP_MARKER;
         }

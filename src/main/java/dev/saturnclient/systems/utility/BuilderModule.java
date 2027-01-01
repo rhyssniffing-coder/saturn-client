@@ -1,5 +1,7 @@
 package dev.saturnclient.systems.utility;
 
+import java.util.Optional;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import dev.saturnclient.gui.screens.SchematicScreen;
 import dev.saturnclient.settings.ActionSetting;
 import dev.saturnclient.settings.BooleanSetting;
@@ -272,7 +274,7 @@ public final class BuilderModule extends WorkBotModule {
 
     /** Broken by hand it can be placed again. Glass and ice are gone. */
     private boolean comesBack(BlockState state) {
-        return player.getAbilities().instabuild || WorkBlocks.harvestable(player, state) && state.getSoundType() != net.minecraft.world.level.block.SoundType.GLASS;
+        return player.getAbilities().instabuild || WorkBlocks.harvestable(player, state) && !state.getSounds().equals(Optional.of(BlockSoundSets.GLASS));
     }
 
     private boolean inTheWay(BlockPos pos, BlockState state) {

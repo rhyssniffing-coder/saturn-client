@@ -2,7 +2,7 @@ package dev.saturnclient.utils.network;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
@@ -32,7 +32,7 @@ public final class CombatLagPackets {
                 || packet instanceof ClientboundSetHealthPacket health && health.getHealth() < player.getHealth()
                 || packet instanceof ClientboundSetEntityMotionPacket motion && motion.id() == player.getId()
                 && motion.movement().lengthSqr() > 0
-                || packet instanceof ClientboundExplodePacket explosion
-                && explosion.playerKnockback().filter(knockback -> knockback.lengthSqr() > 0).isPresent();
+                || packet instanceof ClientboundAddEntityMotionPacket push && push.id() == player.getId()
+                && push.impulse().lengthSqr() > 0;
     }
 }

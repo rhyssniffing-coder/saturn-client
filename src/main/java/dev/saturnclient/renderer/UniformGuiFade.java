@@ -1,12 +1,12 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 
 import net.minecraft.client.Minecraft;
@@ -88,7 +88,7 @@ public final class UniformGuiFade {
 
     private record Boundary(Request request, boolean start, ScreenRectangle bounds) implements GuiElementRenderState {
         @Override
-        public RenderPipeline pipeline() {
+        public GuiPipeline pipeline() {
             return start ? Pipelines.GUI_FADE_MARKER : Pipelines.GUI_FADE_OVERLAY;
         }
 

@@ -1,8 +1,9 @@
 package dev.saturnclient.systems.modules.render;
 
+import com.mojang.renderpearl.api.textures.FilterMode;
+import dev.saturnclient.renderer.PaintedTexture;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.resources.Identifier;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import java.util.LinkedHashMap;
 import dev.saturnclient.SaturnClient;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -55,7 +56,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
     private final HudPopAnimation enablePop = new HudPopAnimation();
 
     private final Map<Long, int[]> chunkCache = new LinkedHashMap<>(256, 0.75f, true);
-    private DynamicTexture texture;
+    private PaintedTexture texture;
     private int drawnSize;
     private final Set<Long> visitedChunks = new HashSet<>();
     private final BlockPos.MutableBlockPos samplePos = new BlockPos.MutableBlockPos();
@@ -178,14 +179,13 @@ public final class MinimapModule extends Module implements PlacedHudElement {
     /** Paints the view into one texture each tick, so a frame only draws a single quad. */
     private void paint(Minecraft client) {
         if (texture == null) {
-            texture = new DynamicTexture(TEXTURE::toString, new NativeImage(TEXTURE_SIZE, TEXTURE_SIZE, true));
-            client.getTextureManager().register(TEXTURE, texture);
+            texture = PaintedTexture.register(TEXTURE, new NativeImage(TEXTURE_SIZE, TEXTURE_SIZE, true), FilterMode.NEAREST);
         }
         int size = Math.min(mapSize.get(), TEXTURE_SIZE);
         int blocks = zoom.get();
         var center = client.player.blockPosition();
         boolean fog = fogOfWar.get();
-        var image = texture.getPixels();
+        var image = texture.pixels();
         long lastKey = 0;
         int[] chunk = null;
         boolean visited = false;

@@ -1,5 +1,6 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.renderer.RenderPassLayouts;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.render.HandShadersModule;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -60,7 +61,7 @@ public final class HandShaderRenderer implements AutoCloseable {
         }
         ensureTarget(output.width, output.height);
         var encoder = RenderSystem.getDevice().createCommandEncoder();
-        try (var pass = encoder.createRenderPass(() -> "Saturn Client hand shader mask", mask.getColorTextureView(),
+        try (var pass = encoder.createRenderPass(() -> "Saturn Client hand shader mask", RenderPassLayouts.COLOR_DEPTH, mask.getColorTextureView(),
                 Optional.of(new Vector4f()), mask.getDepthTextureView(), OptionalDouble.of(RenderSystem.DEFAULT_DEPTH_CLEAR_VALUE))) {
             RenderSystem.bindDefaultUniforms(pass);
             FeatureRenderDispatcher.renderAllFeatures(pass, frame);
@@ -70,7 +71,7 @@ public final class HandShaderRenderer implements AutoCloseable {
         try {
             configure.accept(chain);
             chain.process(mask, allocator);
-            mask.blitAndBlendToTexture(output.getColorTextureView(), null);
+            mask.blitAndBlendToTexture(output.getColorTextureView());
         } finally {
             RenderSystem.setProjectionMatrix(projection, projectionType);
         }
@@ -135,7 +136,7 @@ public final class HandShaderRenderer implements AutoCloseable {
                     return;
                 }
                 var encoder = RenderSystem.getDevice().createCommandEncoder();
-                try (var pass = encoder.createRenderPass(() -> "Saturn direct world overlay",
+                try (var pass = encoder.createRenderPass(() -> "Saturn direct world overlay", RenderPassLayouts.COLOR_DEPTH,
                         output.getColorTextureView(), Optional.empty(),
                         output.getDepthTextureView(), OptionalDouble.empty())) {
                     RenderSystem.bindDefaultUniforms(pass);

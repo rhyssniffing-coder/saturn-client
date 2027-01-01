@@ -1,8 +1,8 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
 import org.joml.Matrix3x2fc;
 
 import java.util.Locale;
@@ -88,7 +88,7 @@ public final class HudStyle {
         float edge = renderer.pixelSize() * 0.6f;
         float from = Math.min(topLeft, bottomLeft) - edge;
         float to = Math.max(topRight, bottomRight) + edge;
-        renderer.submit(RenderPipelines.GUI, TextureSetup.noTexture(), from, y, to - from, height, (vertices, pose) -> {
+        renderer.submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), from, y, to - from, height, (vertices, pose) -> {
             float bottom = y + height;
             band(vertices, pose, topLeft - edge, topLeft + edge, bottomLeft - edge, bottomLeft + edge, y, bottom, left & 0xFFFFFF, left);
             band(vertices, pose, topLeft + edge, topRight - edge, bottomLeft + edge, bottomRight - edge, y, bottom, left, right);

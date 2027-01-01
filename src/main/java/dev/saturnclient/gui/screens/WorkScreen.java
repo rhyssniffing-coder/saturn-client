@@ -84,12 +84,13 @@ abstract class WorkScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         // Everything is drawn below.
     }
 
     @Override
-    public final void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public final void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
         delta = Math.min(clock.nextDelta(), .1f);
         still = SaturnClient.MODULES.get(ClickGuiModule.class).reduceMotion();
         age += delta;

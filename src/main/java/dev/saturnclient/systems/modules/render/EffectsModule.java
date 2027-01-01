@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render;
 
+import net.minecraft.client.gui.GuiPipeline;
 import dev.saturnclient.renderer.DigitAnimation;
 import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.HudPopAnimation;
@@ -16,7 +17,6 @@ import dev.saturnclient.utils.hud.HudPlacement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.effect.MobEffectInstance;
 
@@ -155,7 +155,7 @@ public final class EffectsModule extends Module implements PlacedHudElement {
                         pose.translate(-ICON_SIZE / 2, -ICON_SIZE / 2);
                     }
                     try {
-                        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Hud.getMobEffectSprite(row.effect().getEffect()),
+                        graphics.blitSprite(GuiPipeline.TEXTURED, Hud.getMobEffectSprite(row.effect().getEffect()),
                                 0, 0, (int) ICON_SIZE, (int) ICON_SIZE,
                                 SaturnStyle.alpha(0xFFFFFFFF, Math.round(opacity * reveal * 255)));
                     } finally {

@@ -1,15 +1,14 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 import org.joml.Matrix3x2fc;
@@ -28,13 +27,13 @@ public final class TexturePipeline {
     /** Full-colour item picture with crisp pixels. */
     public void pixelArt(Identifier texture, float x, float y, float size, int tint) {
         var loadedTexture = Minecraft.getInstance().getTextureManager().getTexture(texture);
-        quad(RenderPipelines.GUI_TEXTURED, loadedTexture.getTextureView(),
+        quad(GuiPipeline.TEXTURED, loadedTexture.textureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST), x, y, size, size, 0, 0, 1, 1, tint);
     }
 
     public void icon(Identifier texture, float x, float y, float size, int tint) {
         var loadedTexture = IconTexture.get(texture);
-        quad(Pipelines.ICON, loadedTexture.getTextureView(), loadedTexture.getSampler(),
+        quad(Pipelines.ICON, loadedTexture.textureView(), loadedTexture.sampler(),
                 x, y, size, size, 0, 0, 1, 1, tint);
     }
 
@@ -44,13 +43,13 @@ public final class TexturePipeline {
 
     public void iconRegion(Identifier texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1,
                            TextRenderer.ColorFunction colors) {
-        iconRegion(texture, RenderPipelines.GUI_TEXTURED, x, y, width, height, u0, v0, u1, v1, colors);
+        iconRegion(texture, GuiPipeline.TEXTURED, x, y, width, height, u0, v0, u1, v1, colors);
     }
 
-    private void iconRegion(Identifier texture, RenderPipeline pipeline, float x, float y, float width, float height,
+    private void iconRegion(Identifier texture, GuiPipeline pipeline, float x, float y, float width, float height,
                             float u0, float v0, float u1, float v1, TextRenderer.ColorFunction colors) {
         var loadedTexture = IconTexture.get(texture);
-        var setup = TextureSetup.singleTexture(loadedTexture.getTextureView(), loadedTexture.getSampler());
+        var setup = TextureSetup.singleTexture(loadedTexture.textureView(), loadedTexture.sampler());
         renderer.submit(pipeline, setup, x, y, width, height, (vertices, pose) -> {
             vertices.addVertexWith2DPose(pose, x, y).setUv(u0, v0).setColor(colors.color(x, y));
             vertices.addVertexWith2DPose(pose, x, y + height).setUv(u0, v1).setColor(colors.color(x, y + height));
@@ -61,18 +60,18 @@ public final class TexturePipeline {
 
     public void iconRegion(Identifier texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, int tint) {
         var loadedTexture = IconTexture.get(texture);
-        quad(RenderPipelines.GUI_TEXTURED, loadedTexture.getTextureView(), loadedTexture.getSampler(),
+        quad(GuiPipeline.TEXTURED, loadedTexture.textureView(), loadedTexture.sampler(),
                 x, y, width, height, u0, v0, u1, v1, tint);
     }
 
     public void region(Identifier texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, int tint) {
-        region(RenderPipelines.GUI_TEXTURED, texture, x, y, width, height, u0, v0, u1, v1, tint);
+        region(GuiPipeline.TEXTURED, texture, x, y, width, height, u0, v0, u1, v1, tint);
     }
 
-    public void region(RenderPipeline pipeline, Identifier texture, float x, float y, float width, float height,
+    public void region(GuiPipeline pipeline, Identifier texture, float x, float y, float width, float height,
                        float u0, float v0, float u1, float v1, int tint) {
         var loadedTexture = Minecraft.getInstance().getTextureManager().getTexture(texture);
-        quad(pipeline, loadedTexture.getTextureView(),
+        quad(pipeline, loadedTexture.textureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR), x, y, width, height, u0, v0, u1, v1, tint);
     }
 
@@ -82,7 +81,7 @@ public final class TexturePipeline {
 
     public void image(GpuTextureView texture, GpuSampler sampler, float x, float y, float width, float height,
                       float u0, float v0, float u1, float v1, int tint) {
-        quad(RenderPipelines.GUI_TEXTURED, texture, sampler, x, y, width, height, u0, v0, u1, v1, tint);
+        quad(GuiPipeline.TEXTURED, texture, sampler, x, y, width, height, u0, v0, u1, v1, tint);
     }
 
     public void roundedRegion(Identifier texture, float x, float y, float width, float height, float radius,
@@ -104,7 +103,7 @@ public final class TexturePipeline {
         int encodedWidth = Math.round(width * 16);
         int encodedHeight = Math.round(height * 16);
         int corner = Math.round(SdfPipeline.corner(radius, width, height) * 16);
-        renderer.submit(Pipelines.ROUNDED_TEXTURE, TextureSetup.singleTexture(loadedTexture.getTextureView(), sampler),
+        renderer.submit(Pipelines.ROUNDED_TEXTURE, TextureSetup.singleTexture(loadedTexture.textureView(), sampler),
                 x, y, width, height, (vertices, pose) -> {
                     roundedVertex(vertices, pose, x, y, 0, 0, u0, v0, encodedWidth, encodedHeight, corner, tint);
                     roundedVertex(vertices, pose, x, y + height, 0, height, u0, v1, encodedWidth, encodedHeight, corner, tint);
@@ -120,7 +119,7 @@ public final class TexturePipeline {
                 .setUv1(encodedWidth, encodedHeight).setUv2(radius, 0);
     }
 
-    void quad(RenderPipeline pipeline, GpuTextureView texture, GpuSampler sampler, float x, float y, float width, float height,
+    void quad(GuiPipeline pipeline, GpuTextureView texture, GpuSampler sampler, float x, float y, float width, float height,
               float u0, float v0, float u1, float v1, int tint) {
         renderer.submit(pipeline, TextureSetup.singleTexture(texture, sampler), x, y, width, height, (vertices, pose) -> {
             vertices.addVertexWith2DPose(pose, x, y).setUv(u0, v0).setColor(tint);

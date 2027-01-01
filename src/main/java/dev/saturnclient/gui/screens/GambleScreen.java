@@ -95,12 +95,13 @@ public final class GambleScreen extends Screen {
     // ------------------------------------------------------------------ drawing
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         // The whole picture is drawn below.
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
         float delta = Math.min(clock.nextDelta(), .1f);
         var menu = SaturnClient.MODULES.get(ClickGuiModule.class);
         boolean still = menu.reduceMotion();

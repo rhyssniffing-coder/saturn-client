@@ -12,10 +12,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelLoadingScreen.class)
 public abstract class LevelLoadingScreenMixin {
-    @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V",
+    @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             at = @At("HEAD"), cancellable = true)
-    private void saturn$backdrop(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick,
-                                  CallbackInfo ci) {
+    private void saturn$backdrop(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         if (!MenuBackdrop.active()) {
             MenuBackdrop.reset();
             return;

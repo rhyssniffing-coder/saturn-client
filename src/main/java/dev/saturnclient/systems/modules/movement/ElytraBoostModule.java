@@ -87,7 +87,7 @@ public final class ElytraBoostModule extends Module {
     private static Rotation toward(Vec3 direction, Rotation server) {
         double horizontal = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
         float yaw = horizontal < 1.0E-6 ? server.yaw() : (float) Math.toDegrees(Math.atan2(-direction.x, direction.z));
-        float pitch = (float) Mth.clamp(-Math.toDegrees(Math.atan2(direction.y, horizontal)), -89, 89);
+        float pitch = (float) Math.clamp(-Math.toDegrees(Math.atan2(direction.y, horizontal)), -89, 89);
         Rotation snapped = RotationUtils.snapToSensitivity(new Rotation(yaw, pitch).nearestTo(server), server);
         if (snapped.yaw() == server.yaw() && snapped.pitch() == server.pitch()) {
             snapped = new Rotation(snapped.yaw() + (float) RotationUtils.sensitivityStep(), snapped.pitch());
@@ -178,8 +178,8 @@ public final class ElytraBoostModule extends Module {
             else if (wanted[i] < low[i]) scale = Math.min(scale, low[i] / wanted[i]);
         }
         if (scalable) return new Vec3(wanted[0] * scale, wanted[1] * scale, wanted[2] * scale);
-        return new Vec3(Mth.clamp(wanted[0], low[0], high[0]), Mth.clamp(wanted[1], low[1], high[1]),
-                Mth.clamp(wanted[2], low[2], high[2]));
+        return new Vec3(Math.clamp(wanted[0], low[0], high[0]), Math.clamp(wanted[1], low[1], high[1]),
+                Math.clamp(wanted[2], low[2], high[2]));
     }
 
     public static boolean hasRocket(LocalPlayer player) {

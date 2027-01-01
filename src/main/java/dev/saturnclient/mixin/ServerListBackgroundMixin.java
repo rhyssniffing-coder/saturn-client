@@ -16,9 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Keeps the Observatory/nebula backdrop behind menu screens. */
 @Mixin(Screen.class)
 public abstract class ServerListBackgroundMixin {
-    @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"), cancellable = true)
-    private void saturn$menuBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                       float partialTick, CallbackInfo ci) {
+    @Inject(method = "extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), cancellable = true)
+    private void saturn$menuBackground(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         Screen screen = (Screen) (Object) this;
         if (!shouldApply(screen)) return;
         try {

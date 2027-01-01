@@ -146,8 +146,8 @@ public final class AutoTotemModule extends Module {
             }
             destination = -1;
             target = null;
-            cursorX = client.mouseHandler.xpos();
-            cursorY = client.mouseHandler.ypos();
+            cursorX = ((MouseHandlerAccessor) client.mouseHandler).saturn$xpos();
+            cursorY = ((MouseHandlerAccessor) client.mouseHandler).saturn$ypos();
             clock.reset();
         }
         if (next != destination || !valid(client, target, next)) {
@@ -189,8 +189,8 @@ public final class AutoTotemModule extends Module {
         double goalX = (access.saturn$leftPos() + target.x + 8) * scaleX;
         double goalY = (access.saturn$topPos() + target.y + 8) * scaleY;
         if (Double.isNaN(cursorX)) {
-            cursorX = client.mouseHandler.xpos();
-            cursorY = client.mouseHandler.ypos();
+            cursorX = ((MouseHandlerAccessor) client.mouseHandler).saturn$xpos();
+            cursorY = ((MouseHandlerAccessor) client.mouseHandler).saturn$ypos();
         }
         float dt = clock.nextDelta();
         double nextX = FrameClock.approach((float) cursorX, (float) goalX, mouseSpeed.get(), dt);
@@ -341,8 +341,8 @@ public final class AutoTotemModule extends Module {
         var access = (AbstractContainerScreenInvoker) screen;
         double scaleX = (double) window.getScreenWidth() / window.getGuiScaledWidth();
         double scaleY = (double) window.getScreenHeight() / window.getGuiScaledHeight();
-        double mouseX = client.mouseHandler.xpos();
-        double mouseY = client.mouseHandler.ypos();
+        double mouseX = ((MouseHandlerAccessor) client.mouseHandler).saturn$xpos();
+        double mouseY = ((MouseHandlerAccessor) client.mouseHandler).saturn$ypos();
         var totems = new ArrayList<Slot>();
         for (var slot : screen.getMenu().slots) {
             if (valid(client, slot, destination)) totems.add(slot);

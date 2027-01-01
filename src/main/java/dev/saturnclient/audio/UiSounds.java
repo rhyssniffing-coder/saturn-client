@@ -1,5 +1,6 @@
 package dev.saturnclient.audio;
 
+import net.minecraft.core.Holder;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.themes.UserTheme;
 import dev.saturnclient.systems.themes.UserThemes;
@@ -70,7 +71,7 @@ public final class UiSounds {
                 volume *= theme.volume;
             }
             Minecraft.getInstance().getSoundManager().play(
-                    SimpleSoundInstance.forUI(event, pitch, volume));
+                    SimpleSoundInstance.forUI(Holder.direct(event), pitch, volume));
         } catch (RuntimeException ignored) {
         }
     }

@@ -1,5 +1,6 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -9,8 +10,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.PlayerModelType;
@@ -45,12 +45,12 @@ public final class SeatedPlayerSkin {
         resolve(minecraft, user);
         if (skinTexture == null) return;
 
-        AbstractTexture texture = minecraft.getTextureManager().getTexture(skinTexture);
-        GpuTextureView view = texture.getTextureView();
-        if (view == null || texture.getTexture() == null) return;
+        TextureHandle texture = minecraft.getTextureManager().getTexture(skinTexture);
+        GpuTextureView view = texture.textureView();
+        if (view == null) return;
         GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        int textureWidth = Math.max(1, texture.getTexture().getWidth(0));
-        int textureHeight = Math.max(1, texture.getTexture().getHeight(0));
+        int textureWidth = Math.max(1, texture.textureView().getWidth(0));
+        int textureHeight = Math.max(1, texture.textureView().getHeight(0));
 
         float unit = Math.max(3f, Math.min(width / 280f, height / 158f));
         float depthX = 3.2f * unit;
@@ -288,7 +288,7 @@ public final class SeatedPlayerSkin {
                                      float x2, float y2, float x3, float y3,
                                      float u0, float v0, float u1, float v1,
                                      float u2, float v2, float u3, float v3, int tint) {
-        renderer.submit(RenderPipelines.GUI_TEXTURED, TextureSetup.singleTexture(view, sampler),
+        renderer.submit(GuiPipeline.TEXTURED, TextureSetup.singleTexture(view, sampler),
                 left, top, right - left, bottom - top, (vertices, pose) -> {
                     vertices.addVertexWith2DPose(pose, x0, y0).setUv(u0, v0).setColor(tint);
                     vertices.addVertexWith2DPose(pose, x1, y1).setUv(u1, v1).setColor(tint);
@@ -307,7 +307,7 @@ public final class SeatedPlayerSkin {
                                   int color,
                                   float x0, float y0, float x1, float y1,
                                   float x2, float y2, float x3, float y3) {
-        renderer.submit(RenderPipelines.GUI, TextureSetup.noTexture(),
+        renderer.submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(),
                 left, top, right - left, bottom - top, (vertices, pose) -> {
                     vertices.addVertexWith2DPose(pose, x0, y0).setColor(color);
                     vertices.addVertexWith2DPose(pose, x1, y1).setColor(color);

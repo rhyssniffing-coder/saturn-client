@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
@@ -141,7 +142,8 @@ public final class BacktrackModule extends Module {
                 || packet instanceof ClientboundRotateHeadPacket rotation && rotation.getEntity(packets.level()) == target
                 || packet instanceof ClientboundEntityPositionSyncPacket position && position.id() == target.getId()
                 || packet instanceof ClientboundTeleportEntityPacket teleport && teleport.id() == target.getId()
-                || packet instanceof ClientboundSetEntityMotionPacket motion && motion.id() == target.getId();
+                || packet instanceof ClientboundSetEntityMotionPacket motion && motion.id() == target.getId()
+                || packet instanceof ClientboundAddEntityMotionPacket push && push.id() == target.getId();
     }
 
     private void track(Packet<?> packet) {

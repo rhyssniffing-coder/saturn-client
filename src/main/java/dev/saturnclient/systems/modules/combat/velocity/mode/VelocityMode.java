@@ -5,7 +5,6 @@ import dev.saturnclient.systems.modules.combat.velocity.VelocityModule;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.Vec3;
 
@@ -51,7 +50,7 @@ public abstract class VelocityMode {
     public Vec3 motion(LocalPlayer player, Vec3 movement) {
         return movement;
     }
-    public Vec3 explosion(ClientboundExplodePacket packet, Vec3 movement) {
+    public Vec3 explosion(Vec3 movement) {
         return movement;
     }
 }

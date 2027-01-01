@@ -276,7 +276,7 @@ public final class NametagsModule extends Module {
 
     private static List<Segment> segments(Component component) {
         var segments = new ArrayList<Segment>();
-        component.visit((style, string) -> {
+        component.visitWithoutResult((style, string) -> {
             int color = style.getColor() == null ? SaturnStyle.text() : style.getColor().getValue();
             var text = new StringBuilder();
             for (int i = 0; i < string.length(); i++) {

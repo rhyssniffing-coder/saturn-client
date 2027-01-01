@@ -17,7 +17,7 @@ public abstract class CameraAspectRatioMixin {
         return SaturnClient.MODULES.get(AspectRatioModule.class).aspectRatio(width / height) * height;
     }
 
-    @ModifyArg(method = "createProjectionMatrixForCulling", at = @At(value = "INVOKE",
+    @ModifyArg(method = "createCullFrustum", at = @At(value = "INVOKE",
             target = "Lorg/joml/Matrix4f;perspective(FFFFZ)Lorg/joml/Matrix4f;"), index = 1)
     private float saturn$cullingAspect(float original) {
         return ((Camera) (Object) this).isPanoramicMode() ? original

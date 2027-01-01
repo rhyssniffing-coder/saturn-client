@@ -7,8 +7,8 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 
@@ -89,7 +89,8 @@ public final class CapeTexture {
     private static ClientAsset.Texture create(Theme theme) {
         int[] pixels = paint(theme, logoPixels());
         Identifier id = SaturnClient.id("cape/" + theme.name().toLowerCase(Locale.ROOT));
-        Minecraft.getInstance().getTextureManager().register(id, new MippedTexture(id, pixels, PAINT_WIDTH, PAINT_HEIGHT));
+        Minecraft.getInstance().getTextureManager().registerProvider(id,
+                new ExternalTextureProvider(mipped(id, pixels, PAINT_WIDTH, PAINT_HEIGHT)));
         return new ClientAsset.ResourceTexture(id, id);
     }
 
@@ -117,20 +118,15 @@ public final class CapeTexture {
             NativeImage sheet = NativeImage.read(input);
             var image = new NativeImage(WIDTH, HEIGHT, false);
             image.fillRect(0, 0, WIDTH, HEIGHT, CLIP_BACKGROUND);
-            ClientAsset.Texture asset = register(id, image);
-            var texture = (DynamicTexture) Minecraft.getInstance().getTextureManager().getTexture(id);
-            return new Clip(asset, texture, sheet, columns, frames);
+            var texture = PaintedTexture.register(id, image, FilterMode.LINEAR);
+            return new Clip(new ClientAsset.ResourceTexture(id, id), texture, sheet, columns, frames);
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
     }
 
     private static ClientAsset.Texture register(Identifier id, NativeImage image) {
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image) {
-            {
-                sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-            }
-        });
+        PaintedTexture.register(id, image, FilterMode.LINEAR);
         return new ClientAsset.ResourceTexture(id, id);
     }
 
@@ -258,40 +254,38 @@ public final class CapeTexture {
 
     private record Logo(int[] pixels, int width, int height) { }
 
-    private static final class MippedTexture extends AbstractTexture {
-        private MippedTexture(Identifier id, int[] pixels, int width, int height) {
-            var device = RenderSystem.getDevice();
-            texture = device.createTexture(id::toString, TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, width, height, 1, MIP_LEVELS);
-            textureView = device.createTextureView(texture);
-            sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true);
-            var encoder = device.createCommandEncoder();
-            for (int level = 0; level < MIP_LEVELS; level++) {
-                try (var image = new NativeImage(width, height, false)) {
-                    for (int y = 0; y < height; y++) {
-                        for (int x = 0; x < width; x++) {
-                            image.setPixel(x, y, pixels[x + y * width]);
-                        }
+    private static TextureResources mipped(Identifier id, int[] pixels, int width, int height) {
+        var device = RenderSystem.getDevice();
+        var texture = device.createTexture(id::toString, TEXTURE_USAGE, GpuFormat.RGBA8_UNORM, width, height, 1, MIP_LEVELS);
+        var encoder = device.createCommandEncoder();
+        for (int level = 0; level < MIP_LEVELS; level++) {
+            try (var image = new NativeImage(width, height, false)) {
+                for (int y = 0; y < height; y++) {
+                    for (int x = 0; x < width; x++) {
+                        image.setPixel(x, y, pixels[x + y * width]);
                     }
-                    encoder.writeToTexture(texture, image, level, 0, 0, 0);
                 }
-                pixels = halve(pixels, width, height);
-                width /= 2;
-                height /= 2;
+                image.writeToGpuTexture(encoder, texture, level, 0, 0, 0);
             }
+            pixels = halve(pixels, width, height);
+            width /= 2;
+            height /= 2;
         }
+        return new TextureResources(texture, device.createTextureView(texture),
+                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR, true));
     }
 
     private static final class Clip {
         private static final int BLEND_STEPS = 32;
         private final ClientAsset.Texture asset;
-        private final DynamicTexture texture;
+        private final PaintedTexture texture;
         private final int[] sheet;
         private final int sheetWidth;
         private final int columns;
         private final int frames;
         private int shown = -1;
 
-        private Clip(ClientAsset.Texture asset, DynamicTexture texture, NativeImage sheet, int columns, int frames) {
+        private Clip(ClientAsset.Texture asset, PaintedTexture texture, NativeImage sheet, int columns, int frames) {
             this.asset = asset;
             this.texture = texture;
             this.sheet = sheet.getPixels();
@@ -312,7 +306,7 @@ public final class CapeTexture {
             int fromY = frame / columns * FACE_HEIGHT;
             int toX = next % columns * FACE_WIDTH;
             int toY = next / columns * FACE_HEIGHT;
-            NativeImage target = texture.getPixels();
+            NativeImage target = texture.pixels();
             for (int y = 0; y < FACE_HEIGHT; y++) {
                 int fromRow = (fromY + y) * sheetWidth + fromX;
                 int toRow = (toY + y) * sheetWidth + toX;

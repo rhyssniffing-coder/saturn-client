@@ -255,14 +255,16 @@ public class ClickGuiScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         Screen behind = screenBehind();
         if (behind != null) {
-            behind.extractBackground(graphics, -1, -1, partialTick);
-            graphics.nextStratum();
-            behind.extractRenderState(graphics, -1, -1, partialTick);
+            graphics.extractWithoutMouse(() -> {
+                behind.extractBackground(graphics);
+                graphics.nextStratum();
+                behind.extractRenderState(graphics);
+            });
         } else if (minecraft.level == null) {
-            extractPanorama(graphics, partialTick);
+            extractPanorama(graphics);
         }
     }
 
@@ -281,7 +283,8 @@ public class ClickGuiScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
         deltaTime = clock.nextDelta();
         if (reduceMotion()) deltaTime = 1;
         float oldWidth = screenWidth();

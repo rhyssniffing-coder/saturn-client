@@ -9,7 +9,7 @@
   },
   "passes": [
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/glow_mask",
       "inputs": [
         {
@@ -20,7 +20,7 @@
       "output": "glow_mask"
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/glow_blur",
       "inputs": [
         {
@@ -198,7 +198,7 @@
       }
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/glow_blur",
       "inputs": [
         {
@@ -376,7 +376,7 @@
       }
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/glow_blur",
       "inputs": [
         {
@@ -554,7 +554,7 @@
       }
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/glow_blur",
       "inputs": [
         {
@@ -732,7 +732,7 @@
       }
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "saturnclient:post/glow",
       "inputs": [
         {
@@ -774,7 +774,7 @@
       }
     },
     {
-      "vertex_shader": "minecraft:core/screenquad",
+      "vertex_shader": "minecraft:core/screentriangle",
       "fragment_shader": "minecraft:post/blit",
       "inputs": [
         {

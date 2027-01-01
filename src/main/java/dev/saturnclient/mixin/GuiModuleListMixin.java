@@ -29,7 +29,7 @@ public abstract class GuiModuleListMixin {
     private GuiRenderState guiRenderState;
 
     @Inject(method = "extractRenderState", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/Hud;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V"))
+            target = "Lnet/minecraft/client/gui/Hud;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
     private void saturn$hudEditorGrid(CallbackInfo ci) {
         if (!(minecraft.gui.screen() instanceof HudEditorScreen)) return;
         var window = minecraft.getWindow();
@@ -40,7 +40,7 @@ public abstract class GuiModuleListMixin {
     }
 
     @Inject(method = "extractRenderState", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/Hud;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+            target = "Lnet/minecraft/client/gui/Hud;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
             shift = At.Shift.AFTER))
     private void saturn$moduleList(CallbackInfo ci) {
         if (minecraft.player == null || minecraft.level == null || StreamProofModule.hideHud()) return;

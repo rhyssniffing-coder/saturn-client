@@ -1,7 +1,7 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
 
 /** Drawings shared by the shooting star game, the padlocks in the bot list and the tutorial. */
 public final class StarArt {
@@ -82,7 +82,7 @@ public final class StarArt {
             px[i] = x + (float) Math.sin(angle) * reach;
             py[i] = y - (float) Math.cos(angle) * reach;
         }
-        r.submit(RenderPipelines.GUI, TextureSetup.noTexture(), x - radius, y - radius, radius * 2, radius * 2, (vertices, pose) -> {
+        r.submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), x - radius, y - radius, radius * 2, radius * 2, (vertices, pose) -> {
             for (int i = 0; i < 8; i += 2) {
                 int before = (i + 7) % 8, after = i + 1;
                 vertices.addVertexWith2DPose(pose, x, y).setColor(color);
@@ -140,7 +140,7 @@ public final class StarArt {
         if (alpha <= .005f || radius <= 1) return;
         int on = ObservatoryPalette.alpha(color, alpha), off = color & 0xFFFFFF;
         double half = Math.PI / count * .5;
-        r.submit(RenderPipelines.GUI, TextureSetup.noTexture(), cx - radius, cy - radius, radius * 2, radius * 2, (vertices, pose) -> {
+        r.submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), cx - radius, cy - radius, radius * 2, radius * 2, (vertices, pose) -> {
             for (int i = 0; i < count; i++) {
                 double angle = turn + i * Math.PI * 2 / count;
                 vertices.addVertexWith2DPose(pose, cx, cy).setColor(on);
@@ -176,7 +176,7 @@ public final class StarArt {
     private static void streak(Renderer2D r, float x0, float y0, float x1, float y1, float nx, float ny, int from, int to) {
         float reach = Math.abs(nx) + Math.abs(ny);
         float left = Math.min(x0, x1) - reach, top = Math.min(y0, y1) - reach;
-        r.submit(RenderPipelines.GUI, TextureSetup.noTexture(), left, top, Math.abs(x1 - x0) + reach * 2, Math.abs(y1 - y0) + reach * 2,
+        r.submit(GuiPipeline.DEFAULT, TextureSetup.noTexture(), left, top, Math.abs(x1 - x0) + reach * 2, Math.abs(y1 - y0) + reach * 2,
                 (vertices, pose) -> {
                     vertices.addVertexWith2DPose(pose, x0, y0).setColor(from);
                     vertices.addVertexWith2DPose(pose, x0, y0).setColor(from);

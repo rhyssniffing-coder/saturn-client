@@ -26,15 +26,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(TitleScreen.class)
 public abstract class TitleScreenMixin {
     private static final String EXTRACT =
-            "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V";
+            "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V";
     private static final String EXTRACT_PANORAMA =
-            "Lnet/minecraft/client/gui/screens/TitleScreen;extractPanorama(Lnet/minecraft/client/gui/GuiGraphicsExtractor;F)V";
+            "Lnet/minecraft/client/gui/screens/TitleScreen;extractPanorama(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V";
     private static final String SUPER_EXTRACT =
-            "Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V";
+            "Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V";
     private static final String DRAW_TEXT =
             "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)V";
     private static final String REALMS_NOTIFICATIONS =
-            "Lcom/mojang/realmsclient/gui/screens/RealmsNotificationsScreen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V";
+            "Lcom/mojang/realmsclient/gui/screens/RealmsNotificationsScreen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V";
 
     /**
      * Draws the cinematic scene over the panorama but before the widget list,
@@ -42,10 +42,9 @@ public abstract class TitleScreenMixin {
      */
     @Inject(method = EXTRACT,
             at = @At(value = "INVOKE", target = EXTRACT_PANORAMA, shift = At.Shift.AFTER))
-    private void saturn$drawMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick,
-                                 CallbackInfo ci) {
+    private void saturn$drawMenu(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         if (customMenu()) {
-            CinematicMenuRenderer.render((TitleScreen) (Object) this, graphics, mouseX, mouseY);
+            CinematicMenuRenderer.render((TitleScreen) (Object) this, graphics, graphics.mouseX(), graphics.mouseY());
             CinematicMenuRenderer.beginVanillaSuppression();
         } else {
             MenuBackdrop.render(graphics, true);
@@ -55,24 +54,21 @@ public abstract class TitleScreenMixin {
     /** Ends the suppression as soon as the vanilla widget list has been extracted. */
     @Inject(method = EXTRACT,
             at = @At(value = "INVOKE", target = SUPER_EXTRACT, shift = At.Shift.AFTER))
-    private void saturn$endVanillaSuppression(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
-                                               float partialTick, CallbackInfo ci) {
+    private void saturn$endVanillaSuppression(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         CinematicMenuRenderer.endVanillaSuppression();
     }
 
     /** The vanilla version line would sit on top of the custom artwork. */
     @Inject(method = EXTRACT,
             at = @At(value = "INVOKE", target = DRAW_TEXT), cancellable = true)
-    private void saturn$hideVersionText(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick,
-                                        CallbackInfo ci) {
+    private void saturn$hideVersionText(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         if (customMenu()) ci.cancel();
     }
 
     /** Realms notices would overwrite the lower scene and are not part of the custom menu. */
     @Inject(method = EXTRACT,
             at = @At(value = "INVOKE", target = REALMS_NOTIFICATIONS), cancellable = true, require = 0)
-    private void saturn$hideRealmsNotices(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick,
-                                          CallbackInfo ci) {
+    private void saturn$hideRealmsNotices(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         if (customMenu()) ci.cancel();
     }
 

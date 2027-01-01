@@ -1,5 +1,6 @@
 package dev.saturnclient.renderer;
 
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -8,9 +9,7 @@ import dev.saturnclient.SaturnClient;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.resources.Identifier;
 
 import org.slf4j.Logger;
@@ -93,8 +92,8 @@ public final class ObservatoryArt {
     public static void render(Renderer2D renderer, float centerX, float bottom, float maxHeight, float maxWidth,
                               float opacity, int tint) {
         if (!ready() || opacity <= 0.003f) return;
-        AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(ID);
-        if (texture.getTextureView() == null) return;
+        TextureHandle texture = Minecraft.getInstance().getTextureManager().getTexture(ID);
+        if (texture.textureView() == null) return;
         float aspect = width / (float) Math.max(1, height);
         float h = maxHeight;
         float w = h * aspect;
@@ -119,9 +118,9 @@ public final class ObservatoryArt {
                 colors[gy][gx] = ObservatoryPalette.alpha(tint, alpha);
             }
         }
-        var setup = TextureSetup.singleTexture(texture.getTextureView(),
+        var setup = TextureSetup.singleTexture(texture.textureView(),
                 RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-        renderer.submit(RenderPipelines.GUI_TEXTURED, setup, x0, y0, w, h, (vertices, pose) -> {
+        renderer.submit(GuiPipeline.TEXTURED, setup, x0, y0, w, h, (vertices, pose) -> {
             for (int gy = 0; gy < GRID; gy++) {
                 for (int gx = 0; gx < GRID; gx++) {
                     float ax = x0 + gx * cellW, ay = y0 + gy * cellH;
@@ -177,11 +176,7 @@ public final class ObservatoryArt {
             }
             width = image.getWidth();
             height = image.getHeight();
-            Minecraft.getInstance().getTextureManager().register(ID, new DynamicTexture(ID::toString, image) {
-                {
-                    sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-                }
-            });
+            PaintedTexture.register(ID, image, FilterMode.LINEAR);
             loaded = true;
             loadedName = file.getFileName().toString();
         } catch (IOException | RuntimeException error) {
@@ -196,7 +191,7 @@ public final class ObservatoryArt {
 
     private static void release() {
         if (loaded) {
-            Minecraft.getInstance().getTextureManager().release(ID);
+            PaintedTexture.release(ID);
         }
         loaded = false;
         loadedName = "";

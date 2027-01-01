@@ -45,8 +45,8 @@ public abstract class ChatScreenModuleListMixin extends Screen {
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void saturn$renderHudOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
-        saturn$overlay().extractRenderState(graphics, mouseX, mouseY, partialTick);
+    private void saturn$renderHudOverlay(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+        saturn$overlay().extractRenderState(graphics);
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)

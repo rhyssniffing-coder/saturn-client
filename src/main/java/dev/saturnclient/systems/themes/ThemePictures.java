@@ -1,10 +1,11 @@
 package dev.saturnclient.systems.themes;
 
+import com.mojang.renderpearl.api.textures.FilterMode;
+import dev.saturnclient.renderer.PaintedTexture;
 import dev.saturnclient.SaturnClient;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -119,14 +120,14 @@ public final class ThemePictures {
         }
         Identifier id = SaturnClient.id("themes/" + names++);
         int width = image.getWidth(), height = image.getHeight();
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
+        PaintedTexture.register(id, image, FilterMode.NEAREST);
         slot.picture = new Picture(id, width, height);
         slot.usedAt = System.nanoTime();
         // Pictures nobody looks at any more give their memory back.
         for (Iterator<Slot> all = SLOTS.values().iterator(); all.hasNext();) {
             Slot old = all.next();
             if (old.busy || slot.usedAt - old.usedAt < UNUSED) continue;
-            if (old.picture != null) Minecraft.getInstance().getTextureManager().release(old.picture.texture());
+            if (old.picture != null) PaintedTexture.release(old.picture.texture());
             all.remove();
         }
     }

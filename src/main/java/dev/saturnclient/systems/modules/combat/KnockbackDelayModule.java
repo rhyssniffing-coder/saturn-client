@@ -20,7 +20,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
 import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
@@ -161,8 +161,8 @@ public final class KnockbackDelayModule extends Module {
     private static boolean knocksBack(Minecraft client, Packet<?> packet) {
         return packet instanceof ClientboundSetEntityMotionPacket motion && client.player != null
                 && motion.id() == client.player.getId() && motion.movement().lengthSqr() > 0
-                || packet instanceof ClientboundExplodePacket explosion
-                && explosion.playerKnockback().filter(knockback -> knockback.lengthSqr() > 0).isPresent();
+                || packet instanceof ClientboundAddEntityMotionPacket push && client.player != null
+                && push.id() == client.player.getId() && push.impulse().lengthSqr() > 0;
     }
 
     private boolean triggered(Minecraft client) {

@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.render.esp;
 
+import net.minecraft.util.CommonColors;
 import dev.saturnclient.settings.BooleanSetting;
 
 import net.minecraft.client.Minecraft;
@@ -93,7 +94,7 @@ public final class StorageEspModule extends WorldEspModule {
             case ChestBlockEntity ignored -> chests.get() ? CHEST : 0;
             case EnderChestBlockEntity ignored -> enderChests.get() ? ENDER : 0;
             case BarrelBlockEntity ignored -> barrels.get() ? BARREL : 0;
-            case ShulkerBoxBlockEntity box -> !shulkers.get() ? 0 : box.getColor() == null ? SHULKER : box.getColor().getTextureDiffuseColor() | 0xFF000000;
+            case ShulkerBoxBlockEntity box -> !shulkers.get() ? 0 : box.getColor() == null ? SHULKER : CommonColors.TEXTURE_TINT_COLORS.pick(box.getColor()) | 0xFF000000;
             case SpawnerBlockEntity ignored -> spawners.get() ? SPAWNER : 0;
             case TrialSpawnerBlockEntity ignored -> spawners.get() ? SPAWNER : 0;
             case HopperBlockEntity ignored -> machines.get() ? MACHINE : 0;
