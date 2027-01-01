@@ -401,9 +401,9 @@ public final class ConfigPanel {
         ruleY = rule(r, place == Place.PUBLIC ? "Description has 3 to 50 characters" : "Description is up to you", aboutFits(), px, ruleY) + 6;
         String[] notes = place == Place.PC ? new String[] {"Stays on this PC. Nothing is sent."}
                 : !online ? new String[] {"Online configs aren't open yet, so this", "stays on your PC for now."}
-                : place == Place.PUBLIC ? new String[] {"Every Saturn player can find and load it. Shows your", "Minecraft name. Sends combat, movement and player",
-                        "settings, never keybinds, look, friends or waypoints."}
-                : new String[] {"Stored online, only for your account, with keybinds", "and HUD places. Friends and waypoints are never sent."};
+                : place == Place.PUBLIC ? new String[] {"Every Saturn player can find and load it. Shows your", "Minecraft name. Sends your whole setup with keybinds,",
+                        "HUD and theme, never friends, waypoints or texts."}
+                : new String[] {"Stored online, only for your account, with keybinds,", "HUD and theme. Friends and waypoints are never sent."};
         for (String note : notes) {
             r.text.draw(fitLabel(r, note, 11, pw), px, ruleY, 11, SaturnStyle.muted());
             ruleY += 16;

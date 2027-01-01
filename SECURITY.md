@@ -19,11 +19,13 @@ This project is not a paid product, an account service, or a verified bypass too
   Minecraft chat key. Everyone can see the name, points and best streak. Opening the leaderboard also sends the account id,
   to find the player's own place. Whoever runs the server can remove a player. The server code is in `cloudflare/leaderboard`.
 - **Online configs are sent only when a player creates or shares one.** Public ones carry the player's name, a title, a
-  description, tags and combat, movement and player settings. Private ones carry all module settings, keybinds and HUD places, and are given
-  only to the same account; whoever runs the server can read them. Text settings, friends, waypoints and server addresses
-  are never sent. Opening the Configs page asks for the player's own online configs, signed with their Minecraft chat
+  description, tags and the whole setup: module settings, keybinds, HUD places and the theme. Of a theme the player made, the
+  name and look go along, and its background picture only when the player shares that theme online too. Discord, Stream Proof,
+  Friends, reconnect and macro settings stay out of public configs. Private ones are given only to the same account; whoever
+  runs the server can read them. Text settings, friends, waypoints and server addresses are never sent.
+  Opening the Configs page asks for the player's own online configs, signed with their Minecraft chat
   key. Loading a public config sends the account id, signed the same way, so that each account counts as one load. A
-  downloaded config can only set values that Saturn offers.
+  downloaded config can only set values that Saturn offers, never starts a bot, and leaves the key that opens the menu alone.
 - **Themes are sent only when a player shares one.** A shared theme is always public and carries the player's name, a title,
   colors, choices and, if it has one, the background picture, all signed with the player's Minecraft chat key. Loading or
   reporting a theme sends the account id, so that each account counts once. Looking at online themes sends no player data.

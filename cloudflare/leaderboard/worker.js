@@ -175,7 +175,7 @@ export class Board extends DurableObject {
     if (action === "mine") return this.configs.mine(b.uuid);
     if (action === "get") return this.configs.get(id, b.uuid);
 
-    const stored = action === "save" ? clean(data, b.public) : null;
+    const stored = action === "save" ? clean(data) : null;
     if (action === "save" && !stored) return { error: "not a config", status: 422 };
     const { member, name, checked, error } = await this.member(b, action === "save");
     if (error) return { error, status: 409 };
