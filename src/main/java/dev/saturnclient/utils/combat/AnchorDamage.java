@@ -28,6 +28,10 @@ public final class AnchorDamage {
     private static final float RADIUS = 5;
     private static final float CRYSTAL_RADIUS = 6;
     private static final float CART_RADIUS = 4;
+    private static final double CART_SPEED_FACTOR = 1.5;
+    private static final double CART_MAX_SPEED = 5;
+    private static final double USUAL_ARROW_SPEED = 1.5;
+    private static final double NEARLY_WORST = 0.9;
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
@@ -57,8 +61,19 @@ public final class AnchorDamage {
         return blastDamage(player, crystal, CRYSTAL_RADIUS, null, null);
     }
 
+    /**
+     * A cart set off by an arrow blows up harder the faster the arrow was, by a random share of {@code 1.5 * arrowSpeed}.
+     * {@code luck} is that share, from 0 to 1.
+     */
+    public static float cartHealthDamage(Minecraft client, Player player, Vec3 cart, BlockPos shield, VoxelShape shape,
+                                         double arrowSpeed, double luck) {
+        float radius = (float) (CART_RADIUS + CART_SPEED_FACTOR * Math.min(arrowSpeed, CART_MAX_SPEED) * luck);
+        return reduced(client, player, blastDamage(player, cart, radius, null, shield, shape));
+    }
+
+    /** For a cart set off by a bow from nearby, close to the hardest blast that can give. */
     public static float cartHealthDamage(Minecraft client, Player player, Vec3 cart, BlockPos shield, VoxelShape shape) {
-        return reduced(client, player, blastDamage(player, cart, CART_RADIUS, null, shield, shape));
+        return cartHealthDamage(client, player, cart, shield, shape, USUAL_ARROW_SPEED, NEARLY_WORST);
     }
 
     private static float blastDamage(Player player, Vec3 center, float radius, BlockPos anchor, BlockPos shield) {

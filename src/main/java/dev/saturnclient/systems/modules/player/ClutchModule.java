@@ -1,9 +1,11 @@
 package dev.saturnclient.systems.modules.player;
 
 import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.InputEvent;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
+import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.settings.RaycastSetting;
 import dev.saturnclient.systems.modules.Category;
@@ -16,6 +18,7 @@ import dev.saturnclient.utils.world.BlockPlacement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -31,7 +34,10 @@ public final class ClutchModule extends Module {
     private static final int ROTATION_PRIORITY = 9;
     private static final float VERTICAL_WEIGHT = 0.25f;
     private static final double MIN_DROP = 0.6;
+    /** You still slide for about this long after landing on the block. */
+    private static final int HOLD_TICKS = 12;
     private final HeartsSetting maxDamage = addSetting(new HeartsSetting("Max damage", 0, 0, 40));
+    private final BooleanSetting sneak = addSetting(new BooleanSetting("Sneak when caught", true));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BlockInteractionController<BlockPlacement.Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, true) {
@@ -73,6 +79,7 @@ public final class ClutchModule extends Module {
     };
 
     private double groundY = Double.NaN;
+    private int savedAt = -HOLD_TICKS;
 
     private record Spot(BlockPos position, double score) {
     }
@@ -134,7 +141,10 @@ public final class ClutchModule extends Module {
         for (var spot : spots) {
             if (!client.level.isUnobstructed(state, spot.position(), CollisionContext.empty())) continue;
             var target = BlockPlacement.find(client, spot.position(), item, eyes, only(spot.position()) != null);
-            if (target != null) return target;
+            if (target != null) {
+                savedAt = player.tickCount;
+                return target;
+            }
         }
         return null;
     }
@@ -158,6 +168,17 @@ public final class ClutchModule extends Module {
     @EventHandler(priority = 194)
     private void onPreTick(PreTickEvent event) {
         interaction.tickSwap(event.client());
+    }
+
+    /** The speed of the fall would carry you right over the edge of the block that caught you. */
+    @EventHandler(priority = 10)
+    private void onInput(InputEvent event) {
+        var player = event.client().player;
+        if (!isEnabled() || !sneak.get() || player == null) return;
+        int since = player.tickCount - savedAt;
+        if (since < 0 || since > HOLD_TICKS) return;
+        var input = event.input();
+        event.input(new Input(input.forward(), input.backward(), input.left(), input.right(), input.jump(), true, input.sprint()));
     }
 
     @EventHandler(priority = 10)

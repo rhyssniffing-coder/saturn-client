@@ -18,15 +18,14 @@ import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
+import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.hud.HudPlacement;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -51,6 +50,10 @@ public final class MinimapModule extends Module implements PlacedHudElement {
     private final BooleanSetting northIndicator = addSetting(new BooleanSetting("North indicator", true));
     private final BooleanSetting chunkMemory = addSetting(new BooleanSetting("Chunk memory", true));
     private final BooleanSetting fogOfWar = addSetting(new BooleanSetting("Fog of war", true));
+    private final BooleanSetting players = addSetting(new BooleanSetting("Players", true));
+    private final BooleanSetting waypoints = addSetting(new BooleanSetting("Waypoints", true));
+    private final BooleanSetting coordinates = addSetting(new BooleanSetting("Coordinates", true));
+    private static final float COORDINATE_HEIGHT = 13;
     private final HudPlacement placement = new HudPlacement(0.01f, 0.08f, false);
     private final HudPopAnimation enablePop = new HudPopAnimation();
 
@@ -63,7 +66,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
     private int scanIndex;
 
     public MinimapModule() {
-        super("Minimap", "Shows a small map of the terrain around you, with north marked.", Category.RENDER);
+        super("Minimap", "Shows a small map of the terrain around you with north, players and your waypoints.", Category.RENDER);
     }
 
     @Override
@@ -79,7 +82,7 @@ public final class MinimapModule extends Module implements PlacedHudElement {
 
         float scale = placement.renderScale(client);
         float size = mapSize.get();
-        float height = size + PLATE_HEIGHT / 2;
+        float height = size + PLATE_HEIGHT / 2 + (coordinates.get() ? COORDINATE_HEIGHT : 0);
         placement.update(client, size, height);
 
         var pose = graphics.pose();
@@ -93,9 +96,17 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             float inner = size - FRAME * 2;
             drawFrame(renderer, x, y, size, radius);
             drawMap(renderer, x + FRAME, y + FRAME, inner, Math.max(0, radius - FRAME));
+            drawMarks(client, renderer, x + size / 2f, y + size / 2f, inner);
             drawPlayer(client, renderer, x + size / 2f, y + size / 2f);
             if (northIndicator.get()) drawCompass(renderer, x, y, size);
             drawHeading(client, renderer, x + size / 2f, y + size - PLATE_HEIGHT / 2);
+            if (coordinates.get()) {
+                var at = client.player.blockPosition();
+                String text = at.getX() + "  " + at.getY() + "  " + at.getZ();
+                float fit = Math.min(1, (size - 4) / Math.max(1, renderer.text.measure(text, 10).width()));
+                renderer.text.draw(text, x + size / 2f - renderer.text.measure(text, 10 * fit).width() / 2,
+                        y + size + PLATE_HEIGHT / 2 + 1, 10 * fit, SaturnStyle.text(), true);
+            }
         } finally {
             pose.popMatrix();
         }
@@ -235,6 +246,42 @@ public final class MinimapModule extends Module implements PlacedHudElement {
             } finally {
                 pose.popMatrix();
             }
+        }
+    }
+
+    /** Waypoints beyond the map stay on its edge; players are only drawn where they are. */
+    private void drawMarks(Minecraft client, Renderer2D renderer, float centerX, float centerY, float inner) {
+        if (drawnSize <= 0) return;
+        float perBlock = inner / drawnSize / zoom.get();
+        var center = client.player.blockPosition();
+        if (waypoints.get()) {
+            for (var mark : WaypointsModule.marks()) {
+                float dx = (float) (mark.x() - center.getX()) * perBlock;
+                float dy = (float) (mark.z() - center.getZ()) * perBlock;
+                float limit = inner / 2 - 4;
+                float far = round.get() ? (float) Math.hypot(dx, dy) : Math.max(Math.abs(dx), Math.abs(dy));
+                if (far > limit) {
+                    dx *= limit / far;
+                    dy *= limit / far;
+                }
+                int color = mark.death() ? SaturnStyle.danger() : HudStyle.accent();
+                renderer.sdf.roundedRect(centerX + dx - 3.5f, centerY + dy - 3.5f, 7, 7, 1, 0xD0000000);
+                renderer.sdf.roundedRect(centerX + dx - 2.5f, centerY + dy - 2.5f, 5, 5, 1, color);
+            }
+        }
+        if (!players.get()) return;
+        float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        for (var player : client.level.players()) {
+            if (player == client.player || !player.isAlive() || player.isSpectator() || player.isInvisibleTo(client.player)
+                    || Targets.bot(player)) continue;
+            var at = player.getPosition(partial);
+            float dx = (float) (at.x - center.getX()) * perBlock;
+            float dy = (float) (at.z - center.getZ()) * perBlock;
+            float far = round.get() ? (float) Math.hypot(dx, dy) : Math.max(Math.abs(dx), Math.abs(dy));
+            if (far > inner / 2 - 3) continue;
+            int color = SaturnClient.FRIENDS.isFriend(player) ? SaturnStyle.good() : 0xFFFF5A5A;
+            renderer.sdf.roundedRect(centerX + dx - 3, centerY + dy - 3, 6, 6, 3, 0xD0000000);
+            renderer.sdf.roundedRect(centerX + dx - 2, centerY + dy - 2, 4, 4, 2, color);
         }
     }
 

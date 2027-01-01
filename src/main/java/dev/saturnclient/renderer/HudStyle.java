@@ -37,9 +37,18 @@ public final class HudStyle {
         return readable(SaturnStyle.secondary());
     }
 
+    /** For the smallest captions: lighter still, because thin letters need more contrast than big ones. */
+    public static int caption() {
+        return lifted(SaturnStyle.accent(), 0.74f);
+    }
+
     public static int readable(int color) {
+        return lifted(color, 0.55f);
+    }
+
+    private static int lifted(int color, float wanted) {
         float light = luminance(color);
-        return light >= 0.55f ? color | 0xFF000000 : SaturnStyle.mix(color, 0xFFFFFFFF, (0.55f - light) / (1 - light));
+        return light >= wanted ? color | 0xFF000000 : SaturnStyle.mix(color, 0xFFFFFFFF, (wanted - light) / (1 - light));
     }
 
     /** Black or white, whichever reads better on the given colour. */

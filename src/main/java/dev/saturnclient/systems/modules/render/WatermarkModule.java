@@ -188,7 +188,7 @@ public final class WatermarkModule extends Module implements PlacedHudElement {
                     try (var clip = renderer.clips.push(box.x(), box.y(), box.width(), HEIGHT)) {
                         float textX = box.x() + PADDING + LEAN / 2;
                         var small = renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
-                        small.draw(segment.label(), textX + 2.5f, small.topInBox(box.y() + 3, 8, LABEL_SIZE), LABEL_SIZE, HudStyle.accent());
+                        small.draw(segment.label(), textX + 2.5f, small.topInBox(box.y() + 3, 8, LABEL_SIZE), LABEL_SIZE, HudStyle.caption());
                         float textY = renderer.text.topInBox(box.y() + 11, HEIGHT - 13, FONT_SIZE);
                         TextRenderer.ColorFunction colors = (glyphX, glyphY) -> SaturnStyle.text();
                         switch (segment.icon) {

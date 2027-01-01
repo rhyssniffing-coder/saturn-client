@@ -7,6 +7,7 @@ import dev.saturnclient.systems.modules.Module;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -25,8 +26,17 @@ public final class ParkourModule extends Module {
     /** Hundredths of a block the scan box is shrunk by; larger values jump earlier. */
     private final IntSetting edgeDistance = addSetting(new IntSetting("Edge Distance", 5, 1, 25));
 
+    /** Walking off a stair or slab is not an edge. */
+    private final BooleanSetting skipSteps = addSetting(new BooleanSetting("Skip small drops", true));
+    /** Follows the jump ahead and leaves it when it would end in the void or a deep hole. */
+    private final BooleanSetting needLanding = addSetting(new BooleanSetting("Only with a landing", true));
+    private static final int MAX_AIR_TICKS = 30;
+    private static final double SAFE_FALL = 3.5;
+    private static final double SMALL_DROP = 1.05;
+    private static final double SPRINT_JUMP_BOOST = 0.2;
+
     public ParkourModule() {
-        super("Parkour", "Automatically jumps at block edges while moving.", Category.MOVEMENT);
+        super("Parkour", "Jumps for you at the last moment before a block edge, when there is somewhere to land.", Category.MOVEMENT);
     }
 
     @Override
@@ -45,6 +55,41 @@ public final class ParkourModule extends Module {
         for (VoxelShape ignored : client.level.getBlockCollisions(player, scan)) {
             return; // ground still under at least part of the footprint
         }
+        if (skipSteps.get() && solid(client, player, player.getBoundingBox()
+                .move(velocity.x, 0, velocity.z).expandTowards(0, -SMALL_DROP, 0))) return;
+        if (needLanding.get() && !lands(client, player, velocity)) return;
         player.jumpFromGround();
+    }
+
+    private static boolean solid(Minecraft client, LocalPlayer player, AABB box) {
+        for (VoxelShape ignored : client.level.getBlockCollisions(player, box)) return true;
+        return false;
+    }
+
+    /** Runs the jump ahead with the speed you have and the keys you hold. */
+    private static boolean lands(Minecraft client, LocalPlayer player, Vec3 velocity) {
+        double yaw = Math.toRadians(player.getYRot());
+        double boost = player.isSprinting() ? SPRINT_JUMP_BOOST : 0;
+        double x = velocity.x - Math.sin(yaw) * boost;
+        double z = velocity.z + Math.cos(yaw) * boost;
+        double length = Math.hypot(x, z);
+        double push = player.isSprinting() ? 0.026 : 0.02;
+        double y = player.getAttributeValue(Attributes.JUMP_STRENGTH);
+        var box = player.getBoundingBox();
+        double start = box.minY;
+        for (int tick = 0; tick < MAX_AIR_TICKS; tick++) {
+            if (!solid(client, player, box.move(x, 0, z).deflate(0, 0.01, 0))) box = box.move(x, 0, z);
+            if (y < 0 && solid(client, player, box.expandTowards(0, y, 0).deflate(0.01, 0, 0.01))) return true;
+            box = box.move(0, y, 0);
+            if (box.minY < start - SAFE_FALL) return false;
+            x = x * 0.91 + velocityShare(x, length) * push;
+            z = z * 0.91 + velocityShare(z, length) * push;
+            y = (y - player.getGravity()) * 0.98;
+        }
+        return false;
+    }
+
+    private static double velocityShare(double part, double length) {
+        return length < 1.0e-6 ? 0 : Math.clamp(part / length, -1, 1);
     }
 }

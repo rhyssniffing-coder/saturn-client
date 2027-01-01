@@ -4,7 +4,7 @@
 > reducing mechanical mismatches, not guaranteed anticheat bypasses. Nothing here is verified in live play unless the
 > beta tester explicitly tested it. See [`BETA_STATUS.md`](BETA_STATUS.md) for checked and unchecked items.
 
-Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md). Covers all modules registered in `ModuleManager.init()`.
+Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md). The sections below describe the longer-standing modules in detail; the table at the end lists every module registered in `ModuleManager`.
 
 **Conventions used throughout:**
 
@@ -354,6 +354,11 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Mechanism:* `InputEvent` 60 requires current and last-sent input both have `jump`; returns Input with `jump=false` when `canGlideUsing` is true and the player is airborne.
 - *Reinterpret:* edge-trigger suppressor for other repeatable actions.
 
+### `ElytraPilotModule`: flies to a place and lands
+- Coordinates (`1200 -800`) or a waypoint name. Takes off by itself, keeps its flying height with rockets, goes round mountains, then circles down onto dry, flat ground near the place.
+- Refuses to start without open sky, rockets or a healthy elytra. Lands early when the elytra runs low or the rockets are gone. Your movement keys take over.
+- In water it floats until you move.
+
 ### `NoJumpDelayModule` â€” zero `noJumpDelay`
 - *Mechanism:* `LivingEntityNoJumpDelayMixin` HEAD of `aiStep` sets shadowed field to 0 for local player.
 - *Reinterpret:* generic field-zeroing framework for vanilla tick delays.
@@ -372,6 +377,19 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Wiring:* `OverlayRenderEvent` 20 (2D), `LevelRendererOverlaysMixin` (Box via `CombatLagRenderer.drawBox`), `EntityEspMixin`/`LevelExtractorEspMixin`/`LevelRendererEspMixin` (Glow via outline post chain).
 - *Note:* Glow requires `PostProcessingModule.active()`; Box is depth-free.
 - *Reinterpret:* per-entity visualizer for loot/projectiles; xray-style outline passes.
+
+### `StorageEspModule`, `BlockEspModule`, `ItemEspModule`, `HoleEspModule`: boxes around things in the world
+
+- *Shared code:* `WorldEspModule` scans a little each tick and hands `WorldBoxes` a list of marks (box, color, optional label); `WorkRenderer` draws them through walls. Range and tracers are shared settings, and Stream Proof hides them.
+- *Storage:* chests, barrels, shulker boxes, other containers and spawners with the name of the mob.
+- *Block:* any blocks picked on `BlockPickScreen`; starts with diamond ore and ancient debris.
+- *Item:* dropped items with name and count, valuable ones in gold.
+- *Hole:* one and two wide holes with blast proof floor and walls (green is bedrock, gold is obsidian), optionally dug shafts and tunnels, searched with at most 0.3 ms per tick.
+
+### `BreachSwapModule` and `CartRefillModule`
+
+- *Breach Swap:* holds a Breach mace for the single tick of a sword hit and goes back to the sword.
+- *Cart Refill:* refills a hotbar slot that ran out of TNT minecarts or rails from the backpack.
 
 ### `TargetEspModule` â€” highlight the current/last target
 - *Settings:* `Mode` Ghost/Crosshair/Ring, `Size` 75, `Speed` 10, `Trail length` 25 (Ghost), `Hold time` 1.5 s, `Others` false.
@@ -492,6 +510,17 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 - *Note:* module descriptions shown in the detail panel are the real `Module.description()` strings, not the FC27 demo catalog; `catalog.json` was not copied into Saturn Client resources. RSHIFT reopens the GUI rather than closing it from the bind path; `ConfigManager` skips restoring its enabled flag.
 - *Reinterpret:* persistent overlay GUI with saved layout; split `MenuBackground` into a standalone menu-skin module.
 
+### `ServerConfigsModule`: a config per server
+
+- Remembers the config you last loaded or saved by hand on a server (`Saturn Client/server-configs.json`) and loads it when you join again. What was set before stays in "Previous setup".
+- Joining again with the same config in use changes nothing, so small changes stay. An online config or `Forget this server` clears the entry. Own worlds and LAN worlds are left alone.
+- Loading a config never switches this module on or off.
+
+### `MacrosModule`: one key for a chain of actions
+
+- Six macros with a key and a text of steps separated by `;`: `/command`, `wait <ms>`, `on|off|toggle <module>`, `slot <1-9>`, anything else is a chat message.
+- One step a tick, 0.3 s between messages, at most 20 steps. The same key again stops a running macro, and so does a world change. Macros are never part of a shared config.
+
 ### `StreamProofModule` â€” manual clean-stream cloak
 - *Settings:* `Mode` Saturn only/All client visuals, `Hide HUD`, `Hide ESP`, `Hide Notifications`, `Panic key` (default P, rebindable).
 - *Mechanism:* the module is a normal configurable module; the panic key enables it immediately and never closes or hides the Saturn GUI. Static gates (`hideHud()`, `hideEsp()`, `hideNotifications()`) are read by the HUD/ESP/notification render paths; `allVisuals()` additionally gates vanilla/third-party HUD hooks in `All client visuals` mode. A targeted `DebugScreenOverlayStreamProofMixin` skips only the debug-overlay `Hud.isHidden()` early return, so the vanilla F3 overlay stays visible without unhiding the rest of the HUD. The ClickGUI is deliberately not gated and has no close handler, so it stays visible and keeps its enabled state while Stream Proof is on. A Minecraft mod cannot hide only from a screen-capture viewer while still drawing to the local window; true viewer-only hiding requires an external overlay or capture exclusion outside this client.
@@ -518,3 +547,216 @@ Version-locked to this checkout (MC 26.3). Companion to [`ARCHITECTURE.md`](ARCH
 `ClickGuiModule.MenuBackground` â†’ `MenuBackdrop.active()` when `CinematicMenu` is disabled or set to `Vanilla`. `TitleScreenMixin` draws the backdrop after `extractPanorama`, hides the logo/splash fades, and resets on `removed()`. `LevelLoadingScreenMixin` cancels `extractBackground` and draws the same backdrop, resets on `onClose()`. Both mixins are registered in `saturnclient.client.mixins.json`.
 
 When `CinematicMenu` is enabled, `MenuBackdrop` delegates to the cinematic frame pack (or orbit mode) and `TitleScreenMixin` uses the full custom renderer instead. See [`CINEMATIC-MENU.md`](CINEMATIC-MENU.md). `HudEditorScreen.extractBackground()` is untouched; the FC27-derived GUI uses its own `BlurRenderer.backdrop(...)`.
+
+---
+
+## Every registered module
+
+Read from the running client (Saturn 1.3, Minecraft 26.4.1).
+
+### Combat
+
+| Module | Class | What it does |
+| --- | --- | --- |
+| Aim Bot | `AimbotModule` | Turns you toward the best target, with your angle limits and smoothing. It only aims, you do the clicking. |
+| Anchor Aura | `AnchorAuraModule` | Places and detonates respawn anchors near enemies when the charge is ready. |
+| Anti Bot | `AntiBotModule` | Stops combat modules from targeting likely server bots. |
+| Auto Anchor | `AutoAnchorModule` | Charges and explodes the respawn anchor you are aiming at. |
+| Auto Cart | `AutoCartModule` | Places a TNT minecart where your arrow lands or where you aim. |
+| Auto Crystal | `AutoCrystalModule` | Places and breaks end crystals on the obsidian or bedrock you are aiming at. |
+| Auto GApple | `AutoGAppleModule` | Eats golden apples when health drops below the threshold, without wasting absorption. |
+| Auto Mace | `AutoMaceModule` | Times mace strikes and smash attacks against nearby targets. |
+| Auto Pot | `AutoPotModule` | Throws a splash healing potion at your feet when your health is low, and buff potions when they run out. |
+| Auto Totem | `AutoTotemModule` | Puts a totem in your offhand or a hotbar slot. Inventory mode opens your inventory to do it; Silent and Grim do not. |
+| Auto Trap | `AutoTrapModule` | Boxes a target in with obsidian. Can make the obsidian itself from lava and water. |
+| Auto Web | `AutoWebModule` | Places cobwebs on nearby players to trap them, on the ground or in the air. |
+| Backtrack | `BacktrackModule` | Delays a target's movement so you can still hit where they just were. |
+| Bed Macro | `BedMacroModule` | Places beds next to enemies and blows them up. Works where beds explode, such as the Nether and the End. |
+| Block Hit | `BlockHitModule` | Raises your shield after each hit, keeps it up for the hold time once it really blocks, then lowers it. |
+| Bow Bot | `BowBotModule` | Aims your bow at visible targets and leads their movement, also when they fall or glide. |
+| Breach Swap | `BreachSwapModule` | When you hit someone in armor with your sword, swaps to your Breach mace for that one hit. You keep the sword's damage and most of their armor is ignored. |
+| Burst Clicker | `BurstClickerModule` | Hits in short bursts with a rest between them. Use Clicker for a steady pace. |
+| Cart Aura | `CartAuraModule` | Places a rail and a TNT minecart next to the closest player and shoots it with a flame bow. |
+| Cart Refill | `CartRefillModule` | When you use up a TNT minecart or your rails, puts more from your backpack into the same hotbar slot. |
+| Clicker | `ClickerModule` | Keeps hitting while you hold attack, each time your weapon is fully charged. Turn off Wait for cooldown for fast clicking on old-combat servers. |
+| Combat Debug | `CombatDebugModule` | Draws your reach and nearby hitboxes, for testing. |
+| Combat Lab | `CombatLabModule` | Lists what your combat modules are doing right now and what they did last, for testing. |
+| Combat Profiles | `CombatProfileModule` | Applies a ready-made set of combat settings, and can put your old ones back. |
+| Criticals | `CriticalsModule` | Times small jumps so that your hits land as critical hits. |
+| Crossbow Cart | `XbowCartModule` | Places a rail, a TNT minecart and fire, then sets it off with a flaming crossbow shot. |
+| Crystal Aura | `CrystalAuraModule` | Places and detonates end crystals near enemies. |
+| Dive Mace | `DiveMaceModule` | Combines elytra dives with timed mace smash attacks. |
+| Fake Lag | `FakeLagModule` | Holds back packets briefly to simulate latency during fights. |
+| Hover Totem | `HoverTotemModule` | Moves the totem under your cursor into the offhand or a chosen hotbar slot. |
+| Instant Totem | `TotemFlowModule` | Refills your offhand totem after a pop without opening the inventory. Other items stay in your offhand until your health drops below the limit. |
+| Key Pearl | `KeyPearlModule` | Switches to an ender pearl, throws it where you look, then switches back. |
+| Key Wind | `KeyWindModule` | Switches to a wind charge, throws it where you look, then switches back. |
+| Kill Aura | `KillauraModule` | Attacks nearby players, hostile mobs or animals, whichever you pick, within the range and angle you set. |
+| Knockback Delay | `KnockbackDelayModule` | Holds back knockback for a moment so you keep your position. |
+| Knockback Displacement | `KnockbackDisplacementModule` | Turns you toward a chosen direction just before a hit so the knockback goes that way, then turns back. |
+| Pearl Catch | `PearlCatchModule` | Throws an ender pearl, then a wind charge that catches it. |
+| Pearl Grappler | `PearlGrapplerModule` | Throws an ender pearl toward the closest player. |
+| Rotation Place | `RotationPlaceModule` | Keeps placing the block you are holding wherever you aim, including where another module aims for you. |
+| Safe Anchor | `SafeAnchorModule` | Puts glowstone between you and a respawn anchor before it blows up, so you take less damage. |
+| Safe Cart | `SafeCartModule` | Protects you from the blast of your own TNT minecart. |
+| Shield Breaker | `ShieldbreakerModule` | Swaps to an axe when you hit a shield, then swaps back. Stun adds one more hit when the shield breaks. |
+| Silent Aim | `SilentAimModule` | Sends swings that would miss to the best visible target in range and angle. |
+| Spear Mace Double Tap | `SpearMaceModule` | Follows a charged spear hit with a falling mace smash. |
+| Spear Swap | `SpearSwapModule` | Swaps to a Lunge spear, stabs, and goes back to the item you were holding. |
+| Sprint Reset | `SprintResetModule` | Resets your sprint after each hit so the next one knocks back further. Pick Sprint Tap, W-Tap or S-Tap. |
+| Sticky Target | `StickyTargetModule` | Keeps the last valid target selected until a new one takes priority. |
+| Stun Cobweb | `StunCobModule` | Places a cobweb at the feet of anyone whose shield just broke, trapping them while they cannot block. |
+| Stun Slam | `StunSlamModule` | While you fall onto someone holding up a shield: breaks the shield with your axe, then slams them with your mace. |
+| Teams | `TeamsModule` | Spots teammates by name color, tag or scoreboard team, so combat modules leave them alone. |
+| Trigger Bot | `TriggerbotModule` | Attacks whoever you look at as soon as your weapon is ready. |
+| Velocity | `VelocityModule` | Reduces the knockback you take. Jump Reset times a jump; Custom and Minemen change the motion itself. |
+
+### Bots
+
+| Module | Class | What it does |
+| --- | --- | --- |
+| Area Miner | `AreaMinerModule` | Mines out an area you pick. Click two corners and it digs layer by layer, picks up what it dropped and eats on its own. |
+| Auto Bot | `AutoBotModule` | Picks the unlocked bot that fits your kit and switches mid-fight when the kit changes. |
+| Auto Builder | `BuilderModule` | Builds a Litematica schematic for you, block by block. Shows it in the world first, lists the materials and can dig out the space for it. |
+| Auto Ore Miner | `OreMinerModule` | Mines the ores you pick and takes safe routes around lava and drops. Repairs its Mending pickaxe and eats when its health gets low. |
+| Bot Thoughts | `BotStatusModule` | Shows what the running bot is doing and why. |
+| Cart Bot | `CartBotModule` | TNT minecart PvP. Aggressive: cart after cart from up close, and pushes on after every pop. |
+| Crystal Bot | `CrystalBotModule` | Crystals and anchors. Defensive: keeps more distance, takes no risky blasts and saves its totems. |
+| Diamond SMP | `DiamondSmpBotModule` | Diamond SMP with webs and pearls. Defensive: attacks while ahead and leaves the trade when they could come back. |
+| Elytra Mace Bot | `ElytraMaceBotModule` | Elytra mace without rockets. Aggressive: short hops on top of them, one after the other. |
+| Farmer | `FarmerModule` | Harvests ripe crops, plants them again and brings the harvest to a chest. Also cuts sugar cane and picks melons and pumpkins, and waits while things grow. |
+| Rocket Mace Bot | `RocketMaceBotModule` | Elytra dives with rockets. Aggressive: low, fast dives without a break. |
+| SMP Bot | `SmpBotModule` | Survival PvP. Defensive: attacks while ahead and leaves the trade when they could come back. |
+| Spear Mace Bot | `SpearMaceBotModule` | Mace smashes from wind charges. Aggressive: launches again and again so they never get to breathe. |
+| Storage Sorter | `SorterModule` | Empties your messy chests into the right ones. Looks what is in the chests around, puts each item to its own kind and starts empty chests for the rest. An item frame on a chest works as a label. |
+| Sword Bot | `SwordBotModule` | Sword duels. Evasive: in for a hit, then out of their reach until the next one. |
+| Tree Chopper | `ChopperModule` | Fells whole trees around you, also tall ones, plants new saplings and brings the wood to a chest. Leaves houses alone. |
+| Villager Trader | `TraderModule` | Trades with villagers until it has what you want. Finds the right villager, buys or sells for emeralds and stores the goods in a chest you pick. |
+
+### Player
+
+| Module | Class | What it does |
+| --- | --- | --- |
+| Anti Crash | `AntiCrashModule` | Blocks data meant to freeze or crash your game: huge chat and titles, particle floods, impossible explosions and entity spam. |
+| Anti Resource Pack | `AntiResourcePackModule` | Skips server resource packs: Spoof tells the server they loaded, Decline refuses them. |
+| Armor Alert | `ArmorAlertModule` | Warns when armor, your shield or your held tool is close to breaking. |
+| Auto Armor | `AutoArmorModule` | Puts on the best armor from your inventory, and can swap out a piece before it breaks. |
+| Auto Drain | `AutoDrainModule` | Removes nearby water and lava sources with a bucket, or by filling them with cobwebs. |
+| Auto EXP | `AutoExpModule` | Throws experience bottles to repair your armor and the shield in your offhand, then goes back to your item. |
+| Auto Eat | `AutoEatModule` | Eats the best food you carry when you get hungry, or a golden apple when you are hurt, then switches back to your item. |
+| Auto MLG | `AutoMlgModule` | Places water under you just before a damaging landing, then picks it back up. In the Nether, or without water, it uses powder snow, a cobweb, slime or hay. |
+| Auto Reconnect | `AutoReconnectModule` | Rejoins the last server after a disconnect, unless you were banned, are not whitelisted or joined from somewhere else. |
+| Auto Respawn | `AutoRespawnModule` | Respawns you after a death and writes down where you died. |
+| Auto Tool | `AutoToolModule` | Switches to the fastest hotbar tool for the block you are mining and switches back afterwards. |
+| Chat Waypoints | `ChatWaypointsModule` | Turns coordinates people write in chat into waypoints, such as 120 64 -300 or X: 120 Z: -300. |
+| Clutch | `ClutchModule` | Places blocks beneath you to save falls before damage is taken. |
+| Fake Player | `FakePlayerModule` | Spawns a copy of you that only you can see, for testing combat and visuals. |
+| Fast Place | `FastPlaceModule` | Shortens the delay between placing blocks. |
+| Friends | `FriendsModule` | Adds or removes the player you are looking at as a friend, with a key or the middle mouse button. |
+| Kit Sorter | `KitSorterModule` | Save a layout for each gamemode. When you get a kit, Saturn sees which gamemode it is and puts everything where you like it. |
+| Mouse Tweaks | `MouseTweaksModule` | Scroll down on an item to send one across, up to bring one back, with Shift for the whole stack. Hold Shift and drag to quick-move everything you pass. |
+| Multi Actions | `MultiActionsModule` | Lets you attack while eating, drinking or blocking with a shield. |
+| Nearby List | `PulseModule` | Lists who and what is around you with the distance. Move it in the HUD editor. |
+| No Sign Screen | `NoSignScreenModule` | Prevents the sign editing screen from opening. |
+| Optimizer | `OptimizerModule` | Cuts delays in the network, player movement, crystals, anchors and eating. |
+| Spin Bot | `SpinbotModule` | Spins your character looking down, as others see it, while your own view and movement stay normal. |
+| Timer | `TimerModule` | Runs your game faster or slower than normal. 1.0x is the normal speed; servers may pull you back. |
+| Visual Range | `VisualRangeModule` | Announces players entering or leaving your render distance, in chat and with a sound. |
+
+### Movement
+
+| Module | Class | What it does |
+| --- | --- | --- |
+| Auto Elytra | `AutoElyModule` | Hold jump to take off with your elytra, and to open it again whenever you drop out of the glide. It can also put the elytra on when you press jump in the air. |
+| Elytra Boost | `ElytraBoostModule` | Makes firework flight with an elytra faster, and can light the next rocket for you when one burns out. |
+| Elytra Pilot | `ElytraPilotModule` | Flies to coordinates such as 1200 -800, or to one of your waypoints by name, and lands there. Wear an elytra, keep rockets in your hotbar and start under open sky. |
+| Fly | `FlyModule` | Lets you fly: jump goes up, sneak goes down, and you hover when you let go. Servers may pull you back. |
+| Inventory Walk | `InventoryWalkModule` | Lets you keep walking while your inventory or a chest is open. Some servers do not allow this. |
+| Long Jump | `LongJumpModule` | Multiplies your forward speed when you jump after standing on the ground for the charge time. |
+| No Jump Delay | `NoJumpDelayModule` | Removes the delay before jumping again after landing. |
+| No Slow | `NoSlowModule` | Keeps you at full speed while you eat, drink or use an item. |
+| No Web | `NoWebModule` | Stops cobwebs from slowing you down, while they still save you from falls. |
+| Omni Sprint | `OmnisprintModule` | Lets you sprint in any direction, including sideways and backwards. |
+| Parkour | `ParkourModule` | Jumps for you at the last moment before a block edge, when there is somewhere to land. |
+| Safe Walk | `SafeWalkModule` | Stops you at block edges, as if you were sneaking. |
+| Scaffold | `ScaffoldModule` | Places blocks under you as you walk. Aim: Direct uses your own, Rotate turns your view, Conservative turns without moving your view. |
+| Speed | `SpeedModule` | Makes you move faster, with modes for different servers. Servers may pull you back. |
+| Target Strafe | `TargetStrafeModule` | Circles your Kill Aura target while you hold a movement key. |
+
+### Render
+
+| Module | Class | What it does |
+| --- | --- | --- |
+| Ambience | `AmbienceModule` | Fills the distance with soft mist and drifting clouds in your theme colors. |
+| Anime Sky | `AnimeSkyModule` | Replaces the sky with an anime-style one. Pick a preset, such as JJK, One Piece or Bleach. |
+| Anti Blind | `AntiBlindModule` | Removes the blindness, darkness and nausea effects from your screen. |
+| Armor HUD | `ArmorHudModule` | Shows your armor, the items in your hands and how much they can still take. |
+| Aspect Ratio | `AspectRatioModule` | Stretches the picture to another aspect ratio, such as 4:3. |
+| Block ESP | `BlockEspModule` | Shows the blocks you pick through walls, such as ores. |
+| Block Highlight | `BlockHighlightModule` | Adds a glowing outline to the block you are looking at. |
+| Cape | `CapeModule` | Shows a cape on you that only you see. For My picture, put a PNG named cape.png in the Saturn Client folder. |
+| Cooldowns | `CooldownHudModule` | Shows pearls, wind charges, shields and other items that are cooling down, with the seconds left. |
+| Coordinates | `CoordinatesHudModule` | Shows where you are, which way you look and the matching place in the other dimension. |
+| Crosshair | `CrosshairModule` | Draws a customizable crosshair with color, gap, dot and outline controls. |
+| Custom FOV | `CustomFovModule` | Sets a custom field of view while enabled, including wider than the game allows. |
+| Damage Popups | `DamagePopupsModule` | Shows floating damage, crit and heal numbers above entities when their health changes. |
+| Dynamic Island | `DynamicIslandModule` | Shows Saturn Client notifications and status in a notch at the top of the screen. |
+| ESP | `EspModule` | Highlights players, and mobs if you like, through walls as 2D boxes, a glow outline or 3D boxes. |
+| Effects HUD | `EffectsModule` | Shows your active potion effects and how long they last. |
+| Fight Report | `FightReportModule` | Counts your hits, longest combo, crits, pots and pearls, and shows when you lost the fight. The reset key starts it over. |
+| Fog | `FogModule` | Adds fog in your theme color. Ambience is the softer version with clouds. |
+| Freecam | `FreecamModule` | Flies the camera around while your character stays put. Servers do not see it. |
+| Freelook | `FreelookModule` | Lets you look around without turning your character. |
+| Friend Tags | `ClientUsersModule` | Shows a tag above you and your friends. Only you see it, and nothing is sent. |
+| Full Bright | `FullBrightModule` | Raises the game's brightness so caves and night are easier to see. |
+| Hand Shaders | `HandShadersModule` | Adds a glow, outline and fill to the items in your hands. |
+| Hand View | `HandViewModule` | Moves, scales and rotates the items in your hands. |
+| Health Indicators | `HealthIndicatorsModule` | Shows floating health bars, hearts and numbers above entities. |
+| Hit Effects | `HitEffectsModule` | Adds sparks, slash arcs and shockwave rings to your hits. |
+| Hit Sounds | `HitSoundsModule` | Plays a sound of your choice on each hit and another one when your target dies. |
+| Hole ESP | `HoleEspModule` | Shows holes where crystals can't hurt you much: green is bedrock, gold is obsidian. Can also show shafts and tunnels dug by players, in pink. |
+| Inventory HUD | `InventoryHudModule` | Shows your inventory contents on the HUD. |
+| Item ESP | `ItemEspModule` | Shows dropped items through walls. Valuable ones are gold. |
+| Jump Circle | `JumpCircleModule` | Draws expanding rings at your feet on jumps and landings. |
+| Keybind HUD | `KeybindHudModule` | Lists the keybinds of active modules on the HUD. |
+| Keystrokes | `KeystrokesModule` | Displays keyboard and mouse input on the HUD. |
+| Kill Counter | `BrutalModule` | Counts your kills since the game started and your streak since your last death, with a flash and a spinning Saturn for each one. |
+| Minimap | `MinimapModule` | Shows a small map of the terrain around you with north, players and your waypoints. |
+| Module List | `ModuleListModule` | Lists enabled modules on the HUD. |
+| Nametags | `NametagsModule` | Replaces name tags with clearer ones that show health, ping, armor, held items and enchantments. |
+| Place Highlight | `PlaceModule` | Highlights the blocks you place. |
+| Radar | `RadarModule` | Shows arrows around your crosshair that point to nearby players. |
+| Rotations | `RotationsModule` | Turns your own model in third person to where the server sees you looking. |
+| Shulker Preview | `ShulkerPreviewModule` | Shows what is inside a shulker box when you hover over it. |
+| Smooth Camera | `SmoothCameraModule` | Eases the camera towards you so walking, jumps and steps look smoother. |
+| Spear Charge Damage | `SpearChargeDamageModule` | Shows how much damage your spear will do while you charge it. |
+| Speed Graph | `SpeedGraphModule` | Graphs your movement speed over time. |
+| Storage ESP | `StorageEspModule` | Shows chests, shulker boxes, barrels and spawners through walls. |
+| Swing Animations | `SwingAnimationsModule` | Changes how your hand swings, and how fast. |
+| Target ESP | `TargetEspModule` | Highlights your current target through walls. |
+| Target HUD | `TargetHudModule` | Shows your current target's health and status on the HUD. |
+| Time Changer | `TimeModule` | Sets the time of day that you see. |
+| Totem Pop Chams | `TotemPopChamsModule` | Shows a rising ghost and a shockwave ring when a player pops a totem. |
+| Trails | `TrailsModule` | Draws fading motion trails behind players. |
+| Trajectories | `TrajectoryModule` | Shows where your arrows, pearls and other projectiles will fly and land. |
+| Vignette | `VignetteModule` | Darkens the screen edges, with a pulse at low health and a flash when you are hurt. |
+| Watermark | `WatermarkModule` | Shows FPS, ping, and time in a HUD overlay. Right-drag a badge in chat to reorder them. |
+| Waypoints | `WaypointsModule` | Marks spots with a box, name and distance. Hold the create key to mark several blocks, or sneak with it to delete. You can also type a name and place below. |
+| Weather Changer | `WeatherModule` | Shows clear sky, rain or a thunderstorm, whatever the server's weather is. |
+| Wet Floor | `WetFloorModule` | Makes ground surfaces look wet with subtle reflections. |
+| Zoom | `ZoomModule` | Smoothly zooms the camera while the zoom bind is held. Scroll to zoom further in or out. |
+
+### Client
+
+| Module | Class | What it does |
+| --- | --- | --- |
+| Cinematic Menu | `CinematicMenuModule` | Replaces the title screen with the animated Saturn scene, with optional sounds and music. |
+| Click GUI | `ClickGuiModule` | Opens this menu, where you find, change and switch modules. |
+| Cycle Theme | `CycleThemeModule` | Switches to the next Saturn Client theme each time you press its bind. |
+| Discord RPC | `DiscordRpcModule` | Shows Saturn Client on your Discord profile. Needs an Application ID from discord.com/developers. |
+| HUD Editor | `HudEditorModule` | Opens the editor for moving, resizing and switching HUD elements. |
+| Macros | `MacrosModule` | One key runs a chain of actions, separated by ; such as: /kit sword; wait 500; on Kill Aura; slot 1. You can use /command, wait, on, off, toggle, slot or a chat message. |
+| Post Processing | `PostProcessingModule` | Adds blur and fades to the HUD and menus. Turning it off also hides Anime Sky, Fog and Ambience. |
+| Server Configs | `ServerConfigsModule` | Loads the config you last used on a server when you join it again. Load or save a config while you play there to set it. |
+| Star Catcher | `StarCatcherModule` | Click the shooting stars on the title screen to earn points and unlock the bots. Long streaks multiply your points. |
+| Stream Proof | `StreamProofModule` | Hides the HUD, ESP and notifications while you stream. The menu itself is never hidden. |

@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.utils.combat.MeleeWeapons;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
@@ -397,7 +398,7 @@ public final class SpearMaceModule extends Module {
         }
 
         if (shieldBreaker.get() && !shieldHit && ShieldBlockUtils.wouldBlockAttack(client, comboTarget)) {
-            int axe = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES));
+            int axe = MeleeWeapons.bestAxe(player.getInventory());
             if (axe >= 0) {
                 switch (tryWeaponStrike(client, axe, comboTarget)) {
                     case WAITING -> {
@@ -418,7 +419,7 @@ public final class SpearMaceModule extends Module {
             }
         }
 
-        int mace = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(Items.MACE));
+        int mace = MeleeWeapons.bestMace(player, comboTarget);
         if (mace < 0 || !AttackUtils.canAttack(client, comboTarget)) {
             retryTick = ticks + RETRY_COOLDOWN_TICKS;
             restore(client);

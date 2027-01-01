@@ -165,7 +165,7 @@ public final class KitScreen extends WorkScreen {
 
         float side = grid + STEP + 8, room = w - 28 - STEP - 8;
         String line = !pointed.isEmpty() ? pointed : picked != NONE ? "Now click the slot it should go to"
-                : !said.isEmpty() ? said : layout.empty() ? "Nothing saved yet. Put your kit in order, then press Save my inventory" : "Click two slots to swap them. Right-click one to leave it free";
+                : !said.isEmpty() ? said : layout.empty() ? "Nothing saved yet. Put your kit in order, then press Save my inventory." : "Click two slots to swap them. Right-click one to leave it free.";
         r.text.drawWrapped(line, side, hotbar + 72, 10.5f, room, 0xFFFFFFFF);
 
         float y = H - 41;

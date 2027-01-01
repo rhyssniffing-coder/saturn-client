@@ -2,7 +2,6 @@ package dev.saturnclient.systems.utility;
 
 import dev.saturnclient.systems.utility.WorkPath.Cell;
 import dev.saturnclient.utils.rotation.Rotation;
-import dev.saturnclient.utils.rotation.RotationUtils;
 import dev.saturnclient.utils.world.BlockPlacement;
 
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;

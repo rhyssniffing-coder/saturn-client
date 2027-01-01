@@ -1,5 +1,10 @@
 package dev.saturnclient.systems.modules.render.esp;
 
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.LivingEntity;
+import java.util.List;
+import java.util.ArrayList;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.render.PostProcessingModule;
@@ -27,6 +32,8 @@ import net.minecraft.world.entity.player.Player;
 public final class EspModule extends Module {
     private static final int FRIEND_COLOR = 0xFF66D98A;
     private static final int ENEMY_COLOR = 0xFFFF5C5C;
+    private static final int HOSTILE_COLOR = 0xFFFF9A4D;
+    private static final int ANIMAL_COLOR = 0xFFB8E986;
 
     private final ModeSetting preset = addSetting(new ModeSetting("Preset", "Custom", "Custom", "Minimal", "Tactical", "Chaotic"));
     private final ModeSetting mode = addSetting(new ModeSetting("Mode", "2D", "2D", "Glow", "Box"));
@@ -34,13 +41,15 @@ public final class EspModule extends Module {
     private final BooleanSetting invisible = addSetting(new BooleanSetting("Invisible players", true));
     private final BooleanSetting friendColors = addSetting(new BooleanSetting("Friend colors", true));
     private final BooleanSetting enemyColors = addSetting(new BooleanSetting("Enemy colors", false));
+    private final BooleanSetting hostile = addSetting(new BooleanSetting("Hostile mobs", false));
+    private final BooleanSetting animals = addSetting(new BooleanSetting("Animals", false));
     private final TwoDEsp twoDimensional = new TwoDEsp(this);
     private final GlowEsp glow = new GlowEsp(this);
     private final BoxEsp box = new BoxEsp(this);
     private EspMode active;
 
     public EspModule() {
-        super("ESP", "Highlights players through walls as 2D boxes, a glow outline or 3D boxes.", Category.RENDER);
+        super("ESP", "Highlights players, and mobs if you like, through walls as 2D boxes, a glow outline or 3D boxes.", Category.RENDER);
         for (var setting : twoDimensional.settings()) {
             addSetting(setting);
         }
@@ -83,7 +92,20 @@ public final class EspModule extends Module {
                 return ENEMY_COLOR;
             }
         }
+        if (entity instanceof Mob) return entity instanceof Enemy ? HOSTILE_COLOR : ANIMAL_COLOR;
         return color();
+    }
+
+    /** Everybody who gets highlighted right now. */
+    public List<LivingEntity> shown(Minecraft client) {
+        var shown = new ArrayList<LivingEntity>();
+        for (var player : client.level.players()) if (shouldRender(player)) shown.add(player);
+        if (hostile.get() || animals.get()) {
+            for (var entity : client.level.entitiesForRendering()) {
+                if (entity instanceof Mob mob && shouldRender(mob)) shown.add(mob);
+            }
+        }
+        return shown;
     }
 
     public TwoDEsp boxes() {
@@ -96,6 +118,7 @@ public final class EspModule extends Module {
 
     public boolean shouldRender(Entity entity) {
         var client = Minecraft.getInstance();
+        if (entity instanceof Mob) return (invisible.get() || !entity.isInvisible()) && Targets.mob(client, entity, hostile.get(), animals.get());
         if (!(entity instanceof Player player) || client.player == null || client.level == null
                 || !player.isAlive() || player.isSpectator() || player.level() != client.level
                 || player.isInvisible() && !invisible.get() || Targets.bot(player)) {

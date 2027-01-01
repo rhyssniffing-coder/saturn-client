@@ -1,5 +1,8 @@
 package dev.saturnclient.systems.modules.combat;
 
+import net.minecraft.world.phys.shapes.Shapes;
+import dev.saturnclient.utils.combat.AnchorDamage;
+import dev.saturnclient.settings.HeartsSetting;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ManualUseEvent;
@@ -67,7 +70,14 @@ public final class CartAuraModule extends Module {
     private static final double CART_TALL = 0.7;
     private static final int PLACE_LEAD = 3;
     private static final double ARROW_MARGIN = 0.3;
+    private static final int NO_LIMIT = 40;
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
+    private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", NO_LIMIT, 1, NO_LIMIT) {
+        @Override
+        protected String formatValue(int value) {
+            return value >= NO_LIMIT ? "No limit" : super.formatValue(value);
+        }
+    });
     private final BlockInteractionController<Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, true) {
         @Override
@@ -142,7 +152,14 @@ public final class CartAuraModule extends Module {
         return null;
     }
 
+    /** False when a cart blowing up there would cost you more than you allow. */
+    private boolean safeForSelf(Minecraft client, Vec3 cart) {
+        return maxSelfDamage.get() >= NO_LIMIT || AnchorDamage.harmless(client.player)
+                || AnchorDamage.cartHealthDamage(client, client.player, cart, null, Shapes.block()) <= maxSelfDamage.get();
+    }
+
     private Target placement(Minecraft client, BlockPos spot) {
+        if (!safeForSelf(client, cartBox(spot).getBottomCenter())) return null;
         var player = client.player;
         var level = client.level;
         var eyes = player.getEyePosition();
@@ -293,7 +310,7 @@ public final class CartAuraModule extends Module {
         for (Player enemy : enemies(client)) {
             MinecartTNT cart = cartNear(client, enemy);
             BlockPos spot = cart == null ? shotSpot(client, enemy) : null;
-            if (cart == null && spot == null) continue;
+            if (cart == null && spot == null || cart != null && !safeForSelf(client, cart.position())) continue;
             var box = cart != null ? cart.getBoundingBox() : cartBox(spot);
             int lead = cart == null ? lead(client, spot) : 0;
             for (int draw = MIN_DRAW; draw <= MAX_DRAW; draw++) {
@@ -312,7 +329,7 @@ public final class CartAuraModule extends Module {
     }
 
     private boolean shotValid(Minecraft client, Shot shot) {
-        if (shot.cart() != null) return shot.cart().isAlive();
+        if (shot.cart() != null) return shot.cart().isAlive() && safeForSelf(client, shot.cart().position());
         return placement(client, shot.spot()) != null && cartNear(client, shot.enemy()) == null;
     }
 

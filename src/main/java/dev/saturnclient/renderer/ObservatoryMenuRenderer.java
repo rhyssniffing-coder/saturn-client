@@ -57,7 +57,9 @@ public final class ObservatoryMenuRenderer {
         SINGLEPLAYER("Singleplayer"), MULTIPLAYER("Multiplayer"), LAST_PLAYED("Last Played"),
         REALMS("Realms"), GAMBLE("Gamble"), STACK(""), MOD_MENU("Mod Menu"), MODS("Mods"), COSMETICS("Cosmetics"),
         HUD_EDITOR("HUD Editor"), THEMES("Themes"), SETTINGS("Settings"), LANGUAGE("Language"),
-        ACCESSIBILITY("Accessibility"), QUIT("Quit Game"), CREDITS("");
+        ACCESSIBILITY("Accessibility"), QUIT("Quit Game"), CREDITS(""),
+        /** Only a picture: for a button that another mod adds for friends. */
+        FRIENDS("");
 
         final String label;
 
@@ -1107,7 +1109,7 @@ public final class ObservatoryMenuRenderer {
             float x = slot.x - (1 - enter) * 18 * ui, y = slot.y, w = slot.w, h = slot.h;
             drawStreak(r, module, x, y, w, h, hover, ui);
             Kind iconKind = slot.kind == Kind.STACK && slot.label.toLowerCase(java.util.Locale.ROOT).contains("friend")
-                    ? Kind.MULTIPLAYER : slot.kind;
+                    ? Kind.FRIENDS : slot.kind;
             float push = 5 * ui * hover;
             int iconColor = !enabled ? 0x66C9CCE6 : ObservatoryPalette.mix(ObservatoryPalette.mix(PALETTE.accent, WHITE, 0.30f), WHITE, hover);
             icon(r, iconKind, x + 16 * ui + push, y + h / 2, 11.5f * ui, iconColor);
@@ -1425,6 +1427,16 @@ public final class ObservatoryMenuRenderer {
                 r.sdf.roundedRect(cx + 0.4f * s, cy + 0.4f * s, 5.2f * s, 3.4f * s, 1.7f * s, back);
                 r.sdf.circle(cx - 1.4f * s, cy - 2.0f * s, 2.2f * s, color);
                 r.sdf.roundedRect(cx - 5 * s, cy + 1.4f * s, 7.2f * s, 3.6f * s, 1.8f * s, color);
+            }
+            case FRIENDS -> {
+                // One person with a heart, so that it is not the same picture as Multiplayer.
+                r.sdf.circle(cx - 1.4f * s, cy - 2.4f * s, 2.3f * s, color);
+                r.sdf.roundedRect(cx - 5 * s, cy + 1.2f * s, 7.2f * s, 3.8f * s, 1.9f * s, color);
+                float hx = cx + 3.6f * s, hy = cy - 1.2f * s;
+                r.sdf.circle(hx - 0.85f * s, hy - 0.5f * s, 1.05f * s, color);
+                r.sdf.circle(hx + 0.85f * s, hy - 0.5f * s, 1.05f * s, color);
+                r.sdf.roundLine(hx - 1.15f * s, hy + 0.15f * s, hx, hy + 1.25f * s, 1.5f * s, color);
+                r.sdf.roundLine(hx + 1.15f * s, hy + 0.15f * s, hx, hy + 1.25f * s, 1.5f * s, color);
             }
             case LAST_PLAYED -> {
                 r.sdf.border(cx - 4.6f * s, cy - 4.6f * s, 9.2f * s, 9.2f * s, 4.6f * s, line, color);

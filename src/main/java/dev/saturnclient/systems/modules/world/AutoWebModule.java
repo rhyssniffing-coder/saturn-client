@@ -1,6 +1,5 @@
 package dev.saturnclient.systems.modules.world;
 
-import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ManualUseEvent;
 import dev.saturnclient.events.PreTickEvent;
@@ -60,7 +59,7 @@ import java.util.Set;
  */
 public final class AutoWebModule extends Module {
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
-    private final BooleanSetting onlyInAir = addSetting(new BooleanSetting("Only In Air", true));
+    private final BooleanSetting onlyInAir = addSetting(new BooleanSetting("Only In Air", false));
     private final BooleanSetting trapHead = addSetting(new BooleanSetting("Trap Head", true));
     private final BooleanSetting onlyOnShieldBreak = addSetting(new BooleanSetting("Only On Shield Break", false));
     private final BlockInteractionController<Target> interaction;

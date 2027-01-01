@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.utils.combat.MeleeWeapons;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
@@ -12,7 +13,6 @@ import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.combat.CombatLabState;
 import dev.saturnclient.utils.combat.ShieldBlockUtils;
 import dev.saturnclient.utils.combat.Targets;
-import dev.saturnclient.utils.player.InventoryUtils;
 import dev.saturnclient.utils.player.SlotSelection;
 
 import net.minecraft.client.Minecraft;
@@ -76,7 +76,7 @@ public final class ShieldbreakerModule extends Module {
             return;
         }
 
-        int axe = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES));
+        int axe = MeleeWeapons.bestAxe(inventory);
         if (axe < 0 || !SlotSelection.begin(this, inventory)) {
             return;
         }

@@ -21,7 +21,7 @@ public final class SafeDefaults {
 
     public static int apply() {
         try {
-            SaturnClient.CONFIGS.save(LocalDateTime.now().format(BACKUP_NAME));
+            SaturnClient.CONFIGS.saveCopy(LocalDateTime.now().format(BACKUP_NAME));
         } catch (IOException | RuntimeException error) {
             // Without a way back, resetting everything is not safe.
             LoggerFactory.getLogger(SafeDefaults.class).error("Defaults not restored: could not save a backup first", error);

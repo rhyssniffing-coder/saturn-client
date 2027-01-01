@@ -1,80 +1,626 @@
 {
-  "ui.click": { "sounds": [{ "name": "saturnclient:ui/click", "volume": 1.0 }] },
-  "ui.hover": { "sounds": [{ "name": "saturnclient:ui/hover", "volume": 0.8 }] },
-  "ui.toggle_on": { "sounds": [{ "name": "saturnclient:ui/toggle_on", "volume": 1.0 }] },
-  "ui.toggle_off": { "sounds": [{ "name": "saturnclient:ui/toggle_off", "volume": 1.0 }] },
-  "ui.slider": { "sounds": [{ "name": "saturnclient:ui/slider", "volume": 1.0 }] },
-  "ui.tab": { "sounds": [{ "name": "saturnclient:ui/tab", "volume": 0.9 }] },
-  "ui.panel_open": { "sounds": [{ "name": "saturnclient:ui/panel_open", "volume": 1.0 }] },
-  "ui.panel_close": { "sounds": [{ "name": "saturnclient:ui/panel_close", "volume": 1.0 }] },
-  "ui.key_latch": { "sounds": [{ "name": "saturnclient:ui/key_latch", "volume": 1.0 }] },
-  "ui.reject": { "sounds": [{ "name": "saturnclient:ui/reject", "volume": 1.0 }] },
-  "ui.bot_on": { "sounds": [{ "name": "saturnclient:ui/bot_on", "volume": 1.0 }] },
-  "ui.bot_off": { "sounds": [{ "name": "saturnclient:ui/bot_off", "volume": 1.0 }] },
-  "ui.swipe": { "sounds": [{ "name": "saturnclient:ui/swipe", "volume": 1.0 }] },
-  "ui.felt.click": { "sounds": [{ "name": "saturnclient:ui/felt/click", "volume": 1.0 }] },
-  "ui.felt.hover": { "sounds": [{ "name": "saturnclient:ui/felt/hover", "volume": 0.8 }] },
-  "ui.felt.toggle_on": { "sounds": [{ "name": "saturnclient:ui/felt/toggle_on", "volume": 1.0 }] },
-  "ui.felt.toggle_off": { "sounds": [{ "name": "saturnclient:ui/felt/toggle_off", "volume": 1.0 }] },
-  "ui.felt.slider": { "sounds": [{ "name": "saturnclient:ui/felt/slider", "volume": 1.0 }] },
-  "ui.felt.tab": { "sounds": [{ "name": "saturnclient:ui/felt/tab", "volume": 0.9 }] },
-  "ui.felt.panel_open": { "sounds": [{ "name": "saturnclient:ui/felt/panel_open", "volume": 1.0 }] },
-  "ui.felt.panel_close": { "sounds": [{ "name": "saturnclient:ui/felt/panel_close", "volume": 1.0 }] },
-  "ui.felt.key_latch": { "sounds": [{ "name": "saturnclient:ui/felt/key_latch", "volume": 1.0 }] },
-  "ui.felt.reject": { "sounds": [{ "name": "saturnclient:ui/felt/reject", "volume": 1.0 }] },
-  "ui.felt.bot_on": { "sounds": [{ "name": "saturnclient:ui/felt/bot_on", "volume": 1.0 }] },
-  "ui.felt.bot_off": { "sounds": [{ "name": "saturnclient:ui/felt/bot_off", "volume": 1.0 }] },
-  "ui.felt.swipe": { "sounds": [{ "name": "saturnclient:ui/felt/swipe", "volume": 1.0 }] },
-  "ui.crystal.click": { "sounds": [{ "name": "saturnclient:ui/crystal/click", "volume": 1.0 }] },
-  "ui.crystal.hover": { "sounds": [{ "name": "saturnclient:ui/crystal/hover", "volume": 0.8 }] },
-  "ui.crystal.toggle_on": { "sounds": [{ "name": "saturnclient:ui/crystal/toggle_on", "volume": 1.0 }] },
-  "ui.crystal.toggle_off": { "sounds": [{ "name": "saturnclient:ui/crystal/toggle_off", "volume": 1.0 }] },
-  "ui.crystal.slider": { "sounds": [{ "name": "saturnclient:ui/crystal/slider", "volume": 1.0 }] },
-  "ui.crystal.tab": { "sounds": [{ "name": "saturnclient:ui/crystal/tab", "volume": 0.9 }] },
-  "ui.crystal.panel_open": { "sounds": [{ "name": "saturnclient:ui/crystal/panel_open", "volume": 1.0 }] },
-  "ui.crystal.panel_close": { "sounds": [{ "name": "saturnclient:ui/crystal/panel_close", "volume": 1.0 }] },
-  "ui.crystal.key_latch": { "sounds": [{ "name": "saturnclient:ui/crystal/key_latch", "volume": 1.0 }] },
-  "ui.crystal.reject": { "sounds": [{ "name": "saturnclient:ui/crystal/reject", "volume": 1.0 }] },
-  "ui.crystal.bot_on": { "sounds": [{ "name": "saturnclient:ui/crystal/bot_on", "volume": 1.0 }] },
-  "ui.crystal.bot_off": { "sounds": [{ "name": "saturnclient:ui/crystal/bot_off", "volume": 1.0 }] },
-  "ui.crystal.swipe": { "sounds": [{ "name": "saturnclient:ui/crystal/swipe", "volume": 1.0 }] },
-  "ui.arcade.click": { "sounds": [{ "name": "saturnclient:ui/arcade/click", "volume": 1.0 }] },
-  "ui.arcade.hover": { "sounds": [{ "name": "saturnclient:ui/arcade/hover", "volume": 0.8 }] },
-  "ui.arcade.toggle_on": { "sounds": [{ "name": "saturnclient:ui/arcade/toggle_on", "volume": 1.0 }] },
-  "ui.arcade.toggle_off": { "sounds": [{ "name": "saturnclient:ui/arcade/toggle_off", "volume": 1.0 }] },
-  "ui.arcade.slider": { "sounds": [{ "name": "saturnclient:ui/arcade/slider", "volume": 1.0 }] },
-  "ui.arcade.tab": { "sounds": [{ "name": "saturnclient:ui/arcade/tab", "volume": 0.9 }] },
-  "ui.arcade.panel_open": { "sounds": [{ "name": "saturnclient:ui/arcade/panel_open", "volume": 1.0 }] },
-  "ui.arcade.panel_close": { "sounds": [{ "name": "saturnclient:ui/arcade/panel_close", "volume": 1.0 }] },
-  "ui.arcade.key_latch": { "sounds": [{ "name": "saturnclient:ui/arcade/key_latch", "volume": 1.0 }] },
-  "ui.arcade.reject": { "sounds": [{ "name": "saturnclient:ui/arcade/reject", "volume": 1.0 }] },
-  "ui.arcade.bot_on": { "sounds": [{ "name": "saturnclient:ui/arcade/bot_on", "volume": 1.0 }] },
-  "ui.arcade.bot_off": { "sounds": [{ "name": "saturnclient:ui/arcade/bot_off", "volume": 1.0 }] },
-  "ui.arcade.swipe": { "sounds": [{ "name": "saturnclient:ui/arcade/swipe", "volume": 1.0 }] },
-  "ui.keyboard.click": { "sounds": [{ "name": "saturnclient:ui/keyboard/click", "volume": 1.0 }] },
-  "ui.keyboard.hover": { "sounds": [{ "name": "saturnclient:ui/keyboard/hover", "volume": 0.8 }] },
-  "ui.keyboard.toggle_on": { "sounds": [{ "name": "saturnclient:ui/keyboard/toggle_on", "volume": 1.0 }] },
-  "ui.keyboard.toggle_off": { "sounds": [{ "name": "saturnclient:ui/keyboard/toggle_off", "volume": 1.0 }] },
-  "ui.keyboard.slider": { "sounds": [{ "name": "saturnclient:ui/keyboard/slider", "volume": 1.0 }] },
-  "ui.keyboard.tab": { "sounds": [{ "name": "saturnclient:ui/keyboard/tab", "volume": 0.9 }] },
-  "ui.keyboard.panel_open": { "sounds": [{ "name": "saturnclient:ui/keyboard/panel_open", "volume": 1.0 }] },
-  "ui.keyboard.panel_close": { "sounds": [{ "name": "saturnclient:ui/keyboard/panel_close", "volume": 1.0 }] },
-  "ui.keyboard.key_latch": { "sounds": [{ "name": "saturnclient:ui/keyboard/key_latch", "volume": 1.0 }] },
-  "ui.keyboard.reject": { "sounds": [{ "name": "saturnclient:ui/keyboard/reject", "volume": 1.0 }] },
-  "ui.keyboard.bot_on": { "sounds": [{ "name": "saturnclient:ui/keyboard/bot_on", "volume": 1.0 }] },
-  "ui.keyboard.bot_off": { "sounds": [{ "name": "saturnclient:ui/keyboard/bot_off", "volume": 1.0 }] },
-  "ui.keyboard.swipe": { "sounds": [{ "name": "saturnclient:ui/keyboard/swipe", "volume": 1.0 }] },
-  "ui.bubbles.click": { "sounds": [{ "name": "saturnclient:ui/bubbles/click", "volume": 1.0 }] },
-  "ui.bubbles.hover": { "sounds": [{ "name": "saturnclient:ui/bubbles/hover", "volume": 0.8 }] },
-  "ui.bubbles.toggle_on": { "sounds": [{ "name": "saturnclient:ui/bubbles/toggle_on", "volume": 1.0 }] },
-  "ui.bubbles.toggle_off": { "sounds": [{ "name": "saturnclient:ui/bubbles/toggle_off", "volume": 1.0 }] },
-  "ui.bubbles.slider": { "sounds": [{ "name": "saturnclient:ui/bubbles/slider", "volume": 1.0 }] },
-  "ui.bubbles.tab": { "sounds": [{ "name": "saturnclient:ui/bubbles/tab", "volume": 0.9 }] },
-  "ui.bubbles.panel_open": { "sounds": [{ "name": "saturnclient:ui/bubbles/panel_open", "volume": 1.0 }] },
-  "ui.bubbles.panel_close": { "sounds": [{ "name": "saturnclient:ui/bubbles/panel_close", "volume": 1.0 }] },
-  "ui.bubbles.key_latch": { "sounds": [{ "name": "saturnclient:ui/bubbles/key_latch", "volume": 1.0 }] },
-  "ui.bubbles.reject": { "sounds": [{ "name": "saturnclient:ui/bubbles/reject", "volume": 1.0 }] },
-  "ui.bubbles.bot_on": { "sounds": [{ "name": "saturnclient:ui/bubbles/bot_on", "volume": 1.0 }] },
-  "ui.bubbles.bot_off": { "sounds": [{ "name": "saturnclient:ui/bubbles/bot_off", "volume": 1.0 }] },
-  "ui.bubbles.swipe": { "sounds": [{ "name": "saturnclient:ui/bubbles/swipe", "volume": 1.0 }] }
+  "ui.click": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/click",
+        "volume": 0.868
+      }
+    ]
+  },
+  "ui.hover": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/hover",
+        "volume": 0.411
+      }
+    ]
+  },
+  "ui.toggle_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/toggle_on",
+        "volume": 0.653
+      }
+    ]
+  },
+  "ui.toggle_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/toggle_off",
+        "volume": 0.597
+      }
+    ]
+  },
+  "ui.slider": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/slider",
+        "volume": 0.663
+      }
+    ]
+  },
+  "ui.tab": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/tab",
+        "volume": 0.568
+      }
+    ]
+  },
+  "ui.panel_open": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/panel_open",
+        "volume": 0.683
+      }
+    ]
+  },
+  "ui.panel_close": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/panel_close",
+        "volume": 0.54
+      }
+    ]
+  },
+  "ui.key_latch": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/key_latch",
+        "volume": 0.744
+      }
+    ]
+  },
+  "ui.reject": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/reject",
+        "volume": 0.749
+      }
+    ]
+  },
+  "ui.bot_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bot_on",
+        "volume": 0.737
+      }
+    ]
+  },
+  "ui.bot_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bot_off",
+        "volume": 0.527
+      }
+    ]
+  },
+  "ui.swipe": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/swipe",
+        "volume": 0.645
+      }
+    ]
+  },
+  "ui.felt.click": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/click",
+        "volume": 0.615
+      }
+    ]
+  },
+  "ui.felt.hover": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/hover",
+        "volume": 0.601
+      }
+    ]
+  },
+  "ui.felt.toggle_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/toggle_on",
+        "volume": 0.506
+      }
+    ]
+  },
+  "ui.felt.toggle_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/toggle_off",
+        "volume": 0.49
+      }
+    ]
+  },
+  "ui.felt.slider": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/slider",
+        "volume": 0.753
+      }
+    ]
+  },
+  "ui.felt.tab": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/tab",
+        "volume": 0.631
+      }
+    ]
+  },
+  "ui.felt.panel_open": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/panel_open",
+        "volume": 0.551
+      }
+    ]
+  },
+  "ui.felt.panel_close": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/panel_close",
+        "volume": 0.458
+      }
+    ]
+  },
+  "ui.felt.key_latch": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/key_latch",
+        "volume": 0.483
+      }
+    ]
+  },
+  "ui.felt.reject": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/reject",
+        "volume": 0.623
+      }
+    ]
+  },
+  "ui.felt.bot_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/bot_on",
+        "volume": 0.595
+      }
+    ]
+  },
+  "ui.felt.bot_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/bot_off",
+        "volume": 0.53
+      }
+    ]
+  },
+  "ui.felt.swipe": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/felt/swipe",
+        "volume": 0.751
+      }
+    ]
+  },
+  "ui.crystal.click": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/click",
+        "volume": 0.701
+      }
+    ]
+  },
+  "ui.crystal.hover": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/hover",
+        "volume": 0.654
+      }
+    ]
+  },
+  "ui.crystal.toggle_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/toggle_on",
+        "volume": 0.69
+      }
+    ]
+  },
+  "ui.crystal.toggle_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/toggle_off",
+        "volume": 0.547
+      }
+    ]
+  },
+  "ui.crystal.slider": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/slider",
+        "volume": 0.901
+      }
+    ]
+  },
+  "ui.crystal.tab": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/tab",
+        "volume": 0.684
+      }
+    ]
+  },
+  "ui.crystal.panel_open": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/panel_open",
+        "volume": 0.744
+      }
+    ]
+  },
+  "ui.crystal.panel_close": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/panel_close",
+        "volume": 0.683
+      }
+    ]
+  },
+  "ui.crystal.key_latch": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/key_latch",
+        "volume": 0.594
+      }
+    ]
+  },
+  "ui.crystal.reject": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/reject",
+        "volume": 0.86
+      }
+    ]
+  },
+  "ui.crystal.bot_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/bot_on",
+        "volume": 0.746
+      }
+    ]
+  },
+  "ui.crystal.bot_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/bot_off",
+        "volume": 0.812
+      }
+    ]
+  },
+  "ui.crystal.swipe": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/crystal/swipe",
+        "volume": 0.78
+      }
+    ]
+  },
+  "ui.arcade.click": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/click",
+        "volume": 0.58
+      }
+    ]
+  },
+  "ui.arcade.hover": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/hover",
+        "volume": 0.563
+      }
+    ]
+  },
+  "ui.arcade.toggle_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/toggle_on",
+        "volume": 0.573
+      }
+    ]
+  },
+  "ui.arcade.toggle_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/toggle_off",
+        "volume": 0.573
+      }
+    ]
+  },
+  "ui.arcade.slider": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/slider",
+        "volume": 0.729
+      }
+    ]
+  },
+  "ui.arcade.tab": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/tab",
+        "volume": 0.619
+      }
+    ]
+  },
+  "ui.arcade.panel_open": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/panel_open",
+        "volume": 0.876
+      }
+    ]
+  },
+  "ui.arcade.panel_close": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/panel_close",
+        "volume": 0.744
+      }
+    ]
+  },
+  "ui.arcade.key_latch": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/key_latch",
+        "volume": 0.51
+      }
+    ]
+  },
+  "ui.arcade.reject": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/reject",
+        "volume": 0.698
+      }
+    ]
+  },
+  "ui.arcade.bot_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/bot_on",
+        "volume": 0.884
+      }
+    ]
+  },
+  "ui.arcade.bot_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/bot_off",
+        "volume": 0.782
+      }
+    ]
+  },
+  "ui.arcade.swipe": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/arcade/swipe",
+        "volume": 0.55
+      }
+    ]
+  },
+  "ui.keyboard.click": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/click",
+        "volume": 0.998
+      }
+    ]
+  },
+  "ui.keyboard.hover": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/hover",
+        "volume": 0.977
+      }
+    ]
+  },
+  "ui.keyboard.toggle_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/toggle_on",
+        "volume": 0.976
+      }
+    ]
+  },
+  "ui.keyboard.toggle_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/toggle_off",
+        "volume": 0.991
+      }
+    ]
+  },
+  "ui.keyboard.slider": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/slider",
+        "volume": 0.995
+      }
+    ]
+  },
+  "ui.keyboard.tab": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/tab",
+        "volume": 0.923
+      }
+    ]
+  },
+  "ui.keyboard.panel_open": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/panel_open",
+        "volume": 0.94
+      }
+    ]
+  },
+  "ui.keyboard.panel_close": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/panel_close",
+        "volume": 0.986
+      }
+    ]
+  },
+  "ui.keyboard.key_latch": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/key_latch",
+        "volume": 0.992
+      }
+    ]
+  },
+  "ui.keyboard.reject": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/reject",
+        "volume": 0.984
+      }
+    ]
+  },
+  "ui.keyboard.bot_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/bot_on",
+        "volume": 0.984
+      }
+    ]
+  },
+  "ui.keyboard.bot_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/bot_off",
+        "volume": 0.984
+      }
+    ]
+  },
+  "ui.keyboard.swipe": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/keyboard/swipe",
+        "volume": 0.997
+      }
+    ]
+  },
+  "ui.bubbles.click": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/click",
+        "volume": 0.793
+      }
+    ]
+  },
+  "ui.bubbles.hover": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/hover",
+        "volume": 0.54
+      }
+    ]
+  },
+  "ui.bubbles.toggle_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/toggle_on",
+        "volume": 0.734
+      }
+    ]
+  },
+  "ui.bubbles.toggle_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/toggle_off",
+        "volume": 0.781
+      }
+    ]
+  },
+  "ui.bubbles.slider": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/slider",
+        "volume": 0.584
+      }
+    ]
+  },
+  "ui.bubbles.tab": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/tab",
+        "volume": 0.688
+      }
+    ]
+  },
+  "ui.bubbles.panel_open": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/panel_open",
+        "volume": 0.654
+      }
+    ]
+  },
+  "ui.bubbles.panel_close": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/panel_close",
+        "volume": 0.611
+      }
+    ]
+  },
+  "ui.bubbles.key_latch": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/key_latch",
+        "volume": 0.674
+      }
+    ]
+  },
+  "ui.bubbles.reject": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/reject",
+        "volume": 0.948
+      }
+    ]
+  },
+  "ui.bubbles.bot_on": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/bot_on",
+        "volume": 0.735
+      }
+    ]
+  },
+  "ui.bubbles.bot_off": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/bot_off",
+        "volume": 0.864
+      }
+    ]
+  },
+  "ui.bubbles.swipe": {
+    "sounds": [
+      {
+        "name": "saturnclient:ui/bubbles/swipe",
+        "volume": 0.761
+      }
+    ]
+  }
 }

@@ -12,10 +12,7 @@ import net.minecraft.resources.Identifier;
 import org.joml.Matrix3x2f;
 
 import java.time.LocalTime;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 
 /** Draws the custom Saturn title screen over the vanilla widgets, which keep their actions. */

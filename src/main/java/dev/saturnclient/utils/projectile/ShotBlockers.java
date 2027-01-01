@@ -17,6 +17,8 @@ public final class ShotBlockers {
     /** They keep moving while the shot and the news of where they are is on its way. */
     private static final double MOVE_TICKS = 5;
     private static final double RANGE = 10;
+    /** In the same time somebody can also stop or turn around. */
+    private static final double SIDESTEP = 0.25;
     /** People push carts along, but not further than this before the shot. */
     private static final double PUSHED = 1.5;
 
@@ -26,7 +28,7 @@ public final class ShotBlockers {
     public static List<AABB> around(Level level, Entity shooter) {
         return level.getEntitiesOfClass(LivingEntity.class, shooter.getBoundingBox().inflate(RANGE),
                         other -> other != shooter && other.isAlive() && !other.isSpectator()).stream()
-                .map(other -> other.getBoundingBox().inflate(ARROW_MARGIN).expandTowards(WeaponShot.motion(other).multiply(MOVE_TICKS, 0, MOVE_TICKS)))
+                .map(other -> other.getBoundingBox().inflate(ARROW_MARGIN + SIDESTEP, ARROW_MARGIN, ARROW_MARGIN + SIDESTEP).expandTowards(WeaponShot.motion(other).multiply(MOVE_TICKS, 0, MOVE_TICKS)))
                 .toList();
     }
 

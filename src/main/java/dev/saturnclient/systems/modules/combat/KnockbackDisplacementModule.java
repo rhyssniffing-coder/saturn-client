@@ -40,7 +40,7 @@ public final class KnockbackDisplacementModule extends Module {
     private static final int MAX_HOLD_TICKS = 15;
 
     private final ModeSetting direction = addSetting(new ModeSetting("Direction", "Back",
-            "Forward", "Back", "Left", "Right", "Custom"));
+            "Back", "Left", "Right", "Custom").retired("Forward", "Back"));
     private final IntSetting customAngle = addSetting(new IntSetting("Custom angle", 0, -180, 180));
     private final IntSetting turnSpeed = addSetting(new IntSetting("Turn speed", 60, 20, 180));
     private final BooleanSetting powerHitsOnly = addSetting(new BooleanSetting("Sprint / KB hits only", false));

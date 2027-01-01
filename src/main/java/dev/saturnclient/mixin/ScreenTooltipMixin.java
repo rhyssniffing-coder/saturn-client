@@ -18,7 +18,7 @@ import java.util.List;
 
 @Mixin(Screen.class)
 public abstract class ScreenTooltipMixin {
-    @Inject(method = "getTooltipFromItem", at = @At("RETURN"))
+    @Inject(method = "getTooltipFromItem", at = @At("RETURN"), cancellable = true)
     private static void saturn$shulkerPreview(Minecraft client, ItemStack stack,
                                               CallbackInfoReturnable<List<Component>> cir) {
         var module = SaturnClient.MODULES.get(ShulkerPreviewModule.class);

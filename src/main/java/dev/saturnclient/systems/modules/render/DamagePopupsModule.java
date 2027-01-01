@@ -17,7 +17,6 @@ import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.utils.hud.HudPlacement;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;

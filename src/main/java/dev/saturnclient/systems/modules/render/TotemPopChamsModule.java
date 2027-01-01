@@ -4,7 +4,6 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.IncomingPacketEvent;
 import dev.saturnclient.mixin.EntityEventPacketAccessor;
-import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.settings.BooleanSetting;

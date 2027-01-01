@@ -1,5 +1,7 @@
 package dev.saturnclient.systems.modules.combat;
 
+import net.minecraft.world.item.ItemStack;
+import java.util.function.Predicate;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.mixin.MinecraftAttackInvoker;
@@ -40,6 +42,7 @@ public final class SpearSwapModule extends Module {
     private final IntSetting attacks = addSetting(new IntSetting("Attacks", 1, 1, 10));
     private final IntSetting swapBackDelay = addSetting(new IntSetting("Swap back delay", 2, 1, 20));
     private final IntSetting cooldown = addSetting(new IntSetting("Cooldown", 0, 0, 10));
+    private final BooleanSetting fromInventory = addSetting(new BooleanSetting("Use inventory", true));
     private LocalPlayer swappedPlayer;
     private int originalSlot = -1;
     private int spearSlot = -1;
@@ -74,7 +77,7 @@ public final class SpearSwapModule extends Module {
             return;
         }
 
-        int slot = findSpear(player);
+        int slot = findSpear(client, player);
         if (slot < 0) {
             if (bindMode().get() == BindModeSetting.Mode.TOGGLE) {
                 setEnabled(false);
@@ -175,10 +178,12 @@ public final class SpearSwapModule extends Module {
         attacked = false;
     }
 
-    private static int findSpear(LocalPlayer player) {
+    private int findSpear(Minecraft client, LocalPlayer player) {
         var lunge = player.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.LUNGE);
-        return InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.SPEARS)
-                && EnchantmentHelper.getItemEnchantmentLevel(lunge, stack) > 0);
+        Predicate<ItemStack> wanted = stack -> stack.is(ItemTags.SPEARS)
+                && EnchantmentHelper.getItemEnchantmentLevel(lunge, stack) > 0;
+        int slot = InventoryUtils.findHotbar(player.getInventory(), wanted);
+        return slot < 0 && fromInventory.get() ? InventoryUtils.fetch(client, wanted) : slot;
     }
 
     @Override

@@ -5,10 +5,7 @@ import dev.saturnclient.audio.MenuAudioManager;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.renderer.FrameClock;
-import dev.saturnclient.renderer.ObservatoryArt;
 import dev.saturnclient.renderer.ObservatoryPalette;
-import dev.saturnclient.renderer.Renderer2D;
-import dev.saturnclient.renderer.SaturnStyle;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -22,8 +19,6 @@ import dev.saturnclient.settings.SecondsSetting;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Random;
 
 /** Controls the animated Saturn title screen and its sounds. */

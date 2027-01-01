@@ -12,8 +12,8 @@ enum CombatGroup {
     SWORD("Sword", "diamond_sword", Set.of("aimbot", "silentaim", "triggerbot", "killaura", "clicker", "burstclicker",
             "blockhit", "criticals", "sprintreset", "autojumpreset", "velocity", "backtrack", "fakelag",
             "knockbackdelay", "knockbackdisplacement", "shieldbreaker", "stuncobweb", "autoweb", "stickytarget", "antibot",
-            "autogapple")),
-    MACE("Mace", "mace", Set.of("stunslam", "keywind", "pearlcatch"), "mace"),
+            "autogapple", "breachswap")),
+    MACE("Mace", "mace", Set.of("breachswap", "stunslam", "keywind", "pearlcatch"), "mace"),
     SPEAR("Spear", "netherite_spear", Set.of(), "spear"),
     CRYSTAL("Crystal", "end_crystal", Set.of("autotrap", "autototem", "hovertotem", "instanttotem", "keypearl"), "crystal", "anchor");
 

@@ -4,7 +4,6 @@ import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.ModuleManager;
 
-import com.mojang.blaze3d.platform.InputConstants;
 
 public final class CycleThemeModule extends Module {
     private final ModuleManager manager;

@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.utils.combat.MeleeWeapons;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
@@ -185,8 +186,8 @@ public final class StunSlamModule extends Module {
         }
         var inventory = client.player.getInventory();
         boolean slam = phase == Phase.SECOND && canSlam(client.player);
-        int weapon = slam ? InventoryUtils.findHotbar(inventory, Items.MACE)
-                : InventoryUtils.findHotbar(inventory, stack -> stack.is(ItemTags.AXES));
+        int weapon = slam ? MeleeWeapons.bestMace(client.player, target)
+                : MeleeWeapons.bestAxe(inventory);
         if (weapon < 0 || !AttributeSwap.swap(client, weapon)) {
             attackSwapFailed = true;
             return;

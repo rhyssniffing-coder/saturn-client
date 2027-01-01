@@ -25,6 +25,7 @@ final class BotCatch {
     private static final float TOLERANCE = 0.4f;
     private static final double CLOSE_ENOUGH = 0.3;
     private static final int TIMEOUT_TICKS = 14;
+    private static final int STEADY_TICKS = 3;
     private static final double SPEED = 1.5;
     private static final double GRAVITY = 0.03;
     private static final double DRAG = 0.99;
@@ -40,6 +41,7 @@ final class BotCatch {
     private Vec3 pearlSpeed = Vec3.ZERO;
     private int pearlAge;
     private int age;
+    private int grounded;
     private int originalSlot = -1;
     private int selectedSlot = -1;
 
@@ -56,6 +58,7 @@ final class BotCatch {
         originalSlot = inventory.getSelectedSlot();
         charge = false;
         age = 0;
+        grounded = 0;
         select(client, Items.ENDER_PEARL);
         enemy = target;
         aim = lob(player);
@@ -93,6 +96,7 @@ final class BotCatch {
         if (!busy()) return;
         LocalPlayer player = client.player;
         var inventory = player.getInventory();
+        grounded = player.onGround() ? grounded + 1 : 0;
         if (++age > TIMEOUT_TICKS || !SlotSelection.owns(this, inventory) || inventory.getSelectedSlot() != selectedSlot
                 || !player.getMainHandItem().is(charge ? Items.WIND_CHARGE : Items.ENDER_PEARL)) {
             finish(client);
@@ -103,7 +107,8 @@ final class BotCatch {
         // Both move while aiming, so the charge goes out as soon as the angle the server knows is good enough.
         if (charge ? miss(player, sent) > CLOSE_ENOUGH : Math.abs(sent.pitch() - aim.pitch()) > TOLERANCE || Math.abs(sent.pitch()) < 89
                 && Math.abs(RotationUtils.yawDifference(sent.yaw(), aim.yaw())) > TOLERANCE / Math.max(0.1, Math.cos(Math.toRadians(sent.pitch())))) return;
-        if (!charge && !player.onGround()) return;
+        // The server still adds the last jump for a moment, which would carry the pearl far past the charge.
+        if (!charge && grounded < STEADY_TICKS) return;
         Vec3 inherited = inherited(player);
         var animation = player.getMainHandItem().getInteractAnimation();
         if (!(client.gameMode.useItem(player, InteractionHand.MAIN_HAND) instanceof InteractionResult.Success success)) {

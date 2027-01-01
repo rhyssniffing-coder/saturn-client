@@ -74,7 +74,15 @@ final class CartCombo {
     private static final double TOO_CLOSE = 1.7;
     private static final float SHIELD_FROM = 4;
     private static final float SHIELD_WORTH = 1;
-    private static final float SPARE_HEALTH = 2;
+    private static final float SPARE_HEALTH = 3;
+    /** How fast a lobbed arrow usually comes down. */
+    private static final double LOB_SPEED = 1.5;
+    private static final double AVERAGE = 0.5;
+    private static final double NEARLY_WORST = 0.9;
+    /** A bolt waits this long for the bot to get out of a blast that costs it as much as the enemy. */
+    private static final int STEP_BACK_TICKS = 10;
+    private static final float CHEAP_BLAST = 5;
+    private static final float GOOD_TRADE = 0.6f;
     private static final int CHECKED_SPOTS = 6;
     private static final double PATH_STEP = 0.25;
 
@@ -184,7 +192,7 @@ final class CartCombo {
     }
 
     private boolean planBolt(Minecraft client, BlockPos spot) {
-        if (!survives(client, spot, null)) return false;
+        if (!survives(client, spot, null, CartShot.CROSSBOW_SPEED, AVERAGE)) return false;
         BlockPos flame = fireSpot(client, spot);
         if (flame == null) return false;
         plan(client, spot);
@@ -263,27 +271,41 @@ final class CartCombo {
         return spots;
     }
 
-    private static float ownDamage(Minecraft client, BlockPos spot, BlockPos block) {
-        return AnchorDamage.cartHealthDamage(client, client.player, CartShot.cart(spot).getBottomCenter(), block, Shapes.block());
+    /** Whether the blast is worth what it does to the bot where it stands now, and not its own death. */
+    private boolean affordable(Minecraft client) {
+        if (!survives(client, rail, null, CartShot.CROSSBOW_SPEED, NEARLY_WORST)) return false;
+        float own = ownDamage(client, rail, null, CartShot.CROSSBOW_SPEED, AVERAGE);
+        return own <= CHEAP_BLAST || age > STEP_BACK_TICKS
+                || own < GOOD_TRADE * AnchorDamage.cartHealthDamage(client, enemy, CartShot.cart(rail).getBottomCenter(), null, Shapes.block(),
+                CartShot.CROSSBOW_SPEED, AVERAGE);
     }
 
+    private static float ownDamage(Minecraft client, BlockPos spot, BlockPos block, double arrowSpeed, double luck) {
+        return AnchorDamage.cartHealthDamage(client, client.player, CartShot.cart(spot).getBottomCenter(), block, Shapes.block(), arrowSpeed, luck);
+    }
+
+    /** For the lobbed arrow, which arrives slowly. */
     private static boolean survives(Minecraft client, BlockPos spot, BlockPos block) {
+        return survives(client, spot, block, LOB_SPEED, NEARLY_WORST);
+    }
+
+    private static boolean survives(Minecraft client, BlockPos spot, BlockPos block, double arrowSpeed, double luck) {
         var player = client.player;
         return player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
-                || ownDamage(client, spot, block) + SPARE_HEALTH < player.getHealth() + player.getAbsorptionAmount();
+                || ownDamage(client, spot, block, arrowSpeed, luck) + SPARE_HEALTH < player.getHealth() + player.getAbsorptionAmount();
     }
 
     /** The block next to the cart that keeps the most of the blast off the bot, or null when none helps enough. */
     private static BlockPlacement.Target shield(Minecraft client, BlockPos spot) {
         Item item = shieldItem(client);
-        float open = ownDamage(client, spot, null);
+        float open = ownDamage(client, spot, null, LOB_SPEED, AVERAGE);
         if (item == null || open < SHIELD_FROM) return null;
         BlockPlacement.Target best = null;
         float bestDamage = open - SHIELD_WORTH;
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockPos cell = spot.relative(side);
             if (!client.level.getBlockState(cell).canBeReplaced() || !client.level.getEntities(null, new AABB(cell)).isEmpty()) continue;
-            float damage = ownDamage(client, spot, cell);
+            float damage = ownDamage(client, spot, cell, LOB_SPEED, AVERAGE);
             if (damage >= bestDamage) continue;
             var found = BlockPlacement.find(client, cell, item, client.player.getEyePosition(), false);
             if (found == null || !seesRail(client, spot, cell)) continue;
@@ -457,7 +479,7 @@ final class CartCombo {
         if (sent == null || aim == null) return;
         boolean done = switch (steps.peek()) {
             case DRAW -> draw(client, sent);
-            case BOLT -> hitsCart(client) && shoot(client);
+            case BOLT -> affordable(client) && hitsCart(client) && shoot(client);
             case BRACE -> brace(client);
             default -> place(client, sent);
         };
@@ -518,6 +540,8 @@ final class CartCombo {
             return false;
         }
         client.options.keyUse.setDown(true);
+        // Knocked next to the rail while drawing: the block or the shield may still keep the blast off.
+        if (shield == null && !steps.contains(Step.BRACE) && !survives(client, rail, null)) return false;
         if (!placing() && !worth(rail, 2) || !lands(client, sent, player.getTicksUsingItem())) return false;
         stopDrawing(client);
         return true;

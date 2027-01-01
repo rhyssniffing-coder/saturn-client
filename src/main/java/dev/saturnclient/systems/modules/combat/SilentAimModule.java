@@ -1,5 +1,8 @@
 package dev.saturnclient.systems.modules.combat;
 
+import net.minecraft.world.entity.LivingEntity;
+import dev.saturnclient.utils.combat.TargetChoice;
+import dev.saturnclient.settings.ReachSetting;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.AttackEvent;
 import dev.saturnclient.events.EventHandler;
@@ -13,8 +16,6 @@ import dev.saturnclient.systems.modules.player.MultiActionsModule;
 import dev.saturnclient.utils.combat.AttackUtils;
 import dev.saturnclient.utils.combat.EnemyRaycast;
 import dev.saturnclient.utils.combat.MeleeWeapons;
-import dev.saturnclient.utils.combat.TargetFinder;
-import dev.saturnclient.utils.combat.Targets;
 import dev.saturnclient.utils.player.Gameplay;
 import dev.saturnclient.utils.player.SlotSelection;
 import dev.saturnclient.utils.rotation.Rotation;
@@ -31,7 +32,8 @@ public final class SilentAimModule extends Module {
     private static final float ROTATION_SPEED = 180;
     private static final float AIM_INSET = 0.125f;
 
-    private final IntSetting range = addSetting(new IntSetting("Range", 3, 1, 6));
+    private final TargetChoice targets = new TargetChoice(this::addSetting, true);
+    private final ReachSetting range = addSetting(new ReachSetting("Range", 3, 6));
     private final IntSetting fov = addSetting(new IntSetting("FOV", 360, 10, 360));
     private final BooleanSetting onlyOnMiss = addSetting(new BooleanSetting("Only on miss", true));
     private final IntSetting rotationPriority = addSetting(new IntSetting("Rotation priority", 2, -10, 10));
@@ -42,7 +44,7 @@ public final class SilentAimModule extends Module {
     private long lastRedirect;
 
     public SilentAimModule() {
-        super("Silent Aim", "Sends swings that would miss to the best visible player in range and angle.", Category.COMBAT);
+        super("Silent Aim", "Sends swings that would miss to the best visible target in range and angle.", Category.COMBAT);
     }
 
     @Override
@@ -77,7 +79,7 @@ public final class SilentAimModule extends Module {
 
         var hit = client.level.getEntity(entityId);
         // Only on miss means the outgoing attack has no attackable player entity id.
-        if (onlyOnMiss.get() && hit instanceof Player && Targets.attackable(client, hit)) return false;
+        if (onlyOnMiss.get() && hit != null && targets.allows(client, hit, true)) return false;
 
         var target = target(client);
         return target != null && target != hit && redirect(client, target);
@@ -88,21 +90,14 @@ public final class SilentAimModule extends Module {
                 && client.player.getAttackStrengthScale(0) < MIN_ATTACK_STRENGTH && target(client) != null;
     }
 
-    private Player target(Minecraft client) {
-        var player = client.player;
-        var eyes = player.getEyePosition();
-        double maxDistance = range.get() * range.get();
-        return TargetFinder.nearest(client, false, candidate -> {
-            if (candidate == player || TargetFinder.hitboxDistanceSqr(eyes, candidate) > maxDistance) return false;
-            var point = AttackUtils.aimPoint(candidate, eyes, false, AIM_INSET);
-            return eyes.distanceToSqr(point) >= 1.0e-8 && Math.abs(RotationUtils.yawDifference(
-                    player.getYRot(), RotationUtils.lookAt(eyes, point).yaw())) <= fov.get() / 2f;
-        }, candidate -> TargetFinder.hitboxDistanceSqr(eyes, candidate));
+    private LivingEntity target(Minecraft client) {
+        return targets.best(client, range.blocks(), fov.get(), false,
+                (candidate, eyes) -> AttackUtils.aimPoint(candidate, eyes, false, AIM_INSET));
     }
 
-    private boolean redirect(Minecraft client, Player target) {
+    private boolean redirect(Minecraft client, LivingEntity target) {
         var player = client.player;
-        if (!Targets.attackable(client, target)) return false;
+        if (!targets.allows(client, target, true)) return false;
         if (attackDelay.get() > 0 && GameTime.nanos() - lastRedirect < attackDelay.get() * 1_000_000L) return false;
         if (player.getAttackStrengthScale(0) < MIN_ATTACK_STRENGTH) return false;
 
@@ -117,7 +112,7 @@ public final class SilentAimModule extends Module {
         SaturnClient.ROTATIONS.requestSilent(rotation, ROTATION_SPEED, rotationPriority.get(), true);
         var server = SaturnClient.ROTATIONS.serverRotation();
         SaturnClient.ROTATIONS.forcePacketRotation(server == null ? rotation : rotation.nearestTo(server));
-        SaturnClient.TARGETS.report(target);
+        if (target instanceof Player enemy) SaturnClient.TARGETS.report(enemy);
 
         redirecting = true;
         try {

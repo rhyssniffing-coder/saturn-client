@@ -55,7 +55,7 @@ public final class KeystrokesModule extends Module implements PlacedHudElement {
     private static final int ATTACK = 4;
     private static final int USE = 5;
     private static final int JUMP = 6;
-    private final HudPlacement placement = new HudPlacement(0, 0.3f, false).withCenterSnap();
+    private final HudPlacement placement = new HudPlacement(0, 0.385f, false).withCenterSnap();
     private final SpringAnimation visibility = new SpringAnimation();
     private final FrameClock clock = new FrameClock();
     private final SpringAnimation[] keys = new SpringAnimation[JUMP + 1];

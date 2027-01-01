@@ -44,7 +44,7 @@ public final class CombatCone {
             return false;
         }
 
-        double halfAngle = Math.toRadians(Math.min(180, fovDegrees) / 2.0);
+        double halfAngle = Math.toRadians(Math.min(360, fovDegrees) / 2.0);
         Vec3 forward = rotation.direction().normalize();
         Vec3 towards = RotationUtils.lookAt(eyes, point).direction().normalize();
         return forward.dot(towards) >= Math.cos(halfAngle);

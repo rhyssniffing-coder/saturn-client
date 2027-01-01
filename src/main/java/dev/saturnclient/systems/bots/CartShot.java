@@ -17,7 +17,7 @@ import java.util.function.IntToDoubleFunction;
 final class CartShot {
     private static final double GRAVITY = 0.05;
     private static final double DRAG = 0.99;
-    private static final double CROSSBOW_SPEED = 3.15;
+    static final double CROSSBOW_SPEED = 3.15;
     private static final double CART_BOTTOM = 0.0625;
     private static final double CART_TOP = 0.7625;
     private static final double CART_MARGIN = 0.01;

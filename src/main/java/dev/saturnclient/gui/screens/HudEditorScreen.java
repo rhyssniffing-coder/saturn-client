@@ -8,6 +8,7 @@ import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
+import dev.saturnclient.renderer.FrameClock;
 import dev.saturnclient.utils.hud.HudPlacement;
 
 import com.mojang.blaze3d.platform.InputConstants;
@@ -29,6 +30,9 @@ public final class HudEditorScreen extends Screen {
     private boolean panelDragging;
     private final Screen returnTo;
     private final boolean switched;
+    private final FrameClock clock = new FrameClock();
+    /** 0 to 1: how far the panel has made room for the element being dragged. */
+    private float aside;
 
     public HudEditorScreen(ModuleManager manager, IntSupplier accent, Screen returnTo, boolean switched) {
         super(Component.literal("HUD Editor"));
@@ -101,10 +105,45 @@ public final class HudEditorScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         boolean overPanel = panelDragging || hudPanel.contains(mouseX, mouseY);
         overlay.extractRenderState(graphics, overPanel ? -1 : mouseX, overPanel ? -1 : mouseY, partialTick);
+        // The panel gets out of the way while an element is held, so the place under it can be seen.
+        float delta = clock.nextDelta();
+        boolean still = dev.saturnclient.SaturnClient.MODULES.get(dev.saturnclient.systems.modules.client.ClickGuiModule.class).reduceMotion();
+        aside = still ? overlay.holding() ? 1 : 0 : FrameClock.approach(aside, overlay.holding() ? 1 : 0, 14, delta);
+        hudPanel.presence = 1 - .9f * aside;
         graphics.nextStratum();
         hudPanel.extractRenderState(graphics, mouseX, mouseY, partialTick);
         try (Renderer2D renderer = new Renderer2D(graphics)) {
+            try (var fade = renderer.pushOpacity(1 - aside)) {
+                drawHelp(renderer);
+            }
             UiFx.draw(renderer, height);
+        }
+    }
+
+    private static final String[] HELP = {"DRAG", "Move", "SCROLL", "Resize", "ARROWS", "Nudge", "SHIFT", "No grid", "R", "Normal size", "ESC", "Done"};
+
+    /** One quiet line above the hotbar that tells what the mouse and the keys do here. It leaves while something is dragged. */
+    private void drawHelp(Renderer2D renderer) {
+        if (minecraft.player == null || aside > .98f) return;
+        float s = Math.clamp(Math.min(width / 960f, height / 540f), .7f, 1.5f), h = 20 * s, pad = 10 * s;
+        var bold = PageStyle.semibold(renderer);
+        float w = pad * 2 - 12 * s;
+        for (int i = 0; i < HELP.length; i += 2) {
+            w += bold.measure(HELP[i], 7.5f * s).width() + 9 * s + 5 * s + renderer.text.measure(HELP[i + 1], 9 * s).width() + 12 * s;
+        }
+        float x = (width - w) / 2, y = height - h - 56 * s;
+        renderer.graphics().nextStratum();
+        renderer.sdf.shadow(x, y + 2 * s, w, h, h / 2, 10 * s, 0x66000000);
+        renderer.sdf.roundedRect(x, y, w, h, h / 2, 0xE60D0D13);
+        renderer.sdf.border(x, y, w, h, h / 2, .8f * s, 0x40FFFFFF);
+        x += pad;
+        for (int i = 0; i < HELP.length; i += 2) {
+            float key = bold.measure(HELP[i], 7.5f * s).width() + 9 * s;
+            renderer.sdf.roundedRect(x, y + 4 * s, key, h - 8 * s, 4 * s, 0x2EFFFFFF);
+            bold.centeredInBox(HELP[i], x, y + 4 * s, key, h - 8 * s, 7.5f * s, 0xFFFFFFFF);
+            x += key + 5 * s;
+            renderer.text.draw(HELP[i + 1], x, renderer.text.topInBox(y, h, 9 * s), 9 * s, 0xFFC4C6D4);
+            x += renderer.text.measure(HELP[i + 1], 9 * s).width() + 12 * s;
         }
     }
 
@@ -136,7 +175,7 @@ public final class HudEditorScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (hudPanel.contains(mouseX, mouseY)) return hudPanel.mouseScrolled(mouseX, mouseY, horizontal, vertical);
-        return overlay.mouseScrolled(mouseX, mouseY, horizontal, vertical)
+        return overlay.resizeHovered(vertical)
                 || super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
 
@@ -144,7 +183,16 @@ public final class HudEditorScreen extends Screen {
     public boolean keyPressed(KeyEvent event) {
         boolean escape = event.key() == InputConstants.KEY_ESCAPE;
         if ((!escape || hudPanel.isTyping()) && hudPanel.keyPressed(event)) return true;
-        return super.keyPressed(event);
+        float step = event.hasShiftDown() ? 8 : 1;
+        boolean used = switch (event.key()) {
+            case InputConstants.KEY_LEFT -> overlay.nudgeHovered(-step, 0);
+            case InputConstants.KEY_RIGHT -> overlay.nudgeHovered(step, 0);
+            case InputConstants.KEY_UP -> overlay.nudgeHovered(0, -step);
+            case InputConstants.KEY_DOWN -> overlay.nudgeHovered(0, step);
+            case InputConstants.KEY_R -> overlay.resetHovered();
+            default -> false;
+        };
+        return used || super.keyPressed(event);
     }
 
     @Override

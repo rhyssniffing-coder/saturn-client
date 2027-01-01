@@ -2,9 +2,9 @@ package dev.saturnclient.systems.bots;
 
 import dev.saturnclient.systems.bots.BotSupplies.Need;
 import dev.saturnclient.systems.modules.combat.DiveMaceModule;
-import dev.saturnclient.systems.modules.combat.KillauraModule;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 
@@ -23,9 +23,16 @@ public final class RocketMaceBotModule extends PvpBotModule {
     private static final Playstyle HIT_AND_RUN = Playstyle.of("Hit and run", "one high dive, gets away and comes back for the next.", Playstyle.Approach.HIT_AND_RUN);
     private static final Playstyle OPPORTUNIST = Playstyle.of("Opportunist", "fights on the ground and dives when they eat, get hit or are low.", Playstyle.Approach.OPPORTUNIST);
     private static final int TAKEOFF_TICKS = 40;
+    private static final int DRESS_TICKS = 6;
+    /** Taking off takes half a second without armor: out of their reach, or while they still fly back from a hit. */
+    private static final double TAKEOFF_DISTANCE = 5;
+    private static final int JUST_HIT = 5;
+    private static final int TAKEOFF_PATIENCE = 50;
 
     private int cleared;
     private int caughtAt;
+    private int dressReady;
+    private int groundedSince;
 
     public RocketMaceBotModule() {
         super("Rocket Mace Bot", "Elytra dives with rockets.", true, AGGRESSIVE, HIT_AND_RUN, OPPORTUNIST);
@@ -35,14 +42,29 @@ public final class RocketMaceBotModule extends PvpBotModule {
     protected void started(Minecraft client) {
         caughtAt = client.player.tickCount - DROP_TICKS;
         cleared = client.player.tickCount - TAKEOFF_TICKS;
+        dressReady = 0;
+        groundedSince = client.player.tickCount;
     }
 
     @Override
     protected void equip(Minecraft client, BotLoadout loadout, Player target) {
+        if (!client.player.onGround() || groundedSince > client.player.tickCount) groundedSince = client.player.tickCount;
         boolean dives = canDive(client);
-        loadout.set(DiveMaceModule.class, "Height", style() == AGGRESSIVE ? 8 : style() == HIT_AND_RUN ? 15 : 12);
+        loadout.set(DiveMaceModule.class, "Height", style() == HIT_AND_RUN ? 15 : 12);
         loadout.use(DiveMaceModule.class, dives);
-        loadout.use(KillauraModule.class, dives && client.player.onGround() && !itemUse.busy());
+        // An elytra protects from nothing, so it comes off for every fight on foot.
+        int now = client.player.tickCount;
+        if (!dives && client.player.onGround() && BotInventory.wearingElytra(client) && target != null
+                && (now >= dressReady || now < dressReady - DRESS_TICKS)) {
+            dressReady = now + DRESS_TICKS;
+            BotInventory.wear(client, BotInventory::chestplate);
+        }
+    }
+
+    /** A sword hit on the way down takes the damage out of the smash, so nothing else may swing during a dive. */
+    @Override
+    protected boolean hitsAlone(Minecraft client) {
+        return true;
     }
 
     /** Dives belong to DiveMace, everything else to the bot's own hits. */
@@ -77,16 +99,31 @@ public final class RocketMaceBotModule extends PvpBotModule {
         return true;
     }
 
+    @Override
+    protected boolean fliesIn(Minecraft client) {
+        return canDive(client);
+    }
+
     private boolean canDive(Minecraft client) {
         var player = client.player;
-        if (falling(client)) return false;
+        if (falling(client) || itemUse.steady()) return false;
         if (!BotInventory.hotbar(client, Items.MACE) || !BotInventory.flightArmor(client)) return false;
         // Mid-air without rockets left, the dive still finishes with what is in flight.
         if (player.isFallFlying()) return true;
         if (target() == null || !clear(client, target())) return false;
         boolean rockets = BotInventory.hotbar(client, Items.FIREWORK_ROCKET)
                 || player.getOffhandItem().is(Items.FIREWORK_ROCKET);
-        return rockets && (!player.onGround() || headroom());
+        return rockets && (!player.onGround() || headroom() && takesOff(player, target()));
+    }
+
+    /** Whether this is a moment in which the enemy cannot hit the bot out of its takeoff. */
+    private boolean takesOff(LocalPlayer player, Player target) {
+        if (BotMelee.gap(player, target) > TAKEOFF_DISTANCE || target.hurtTime >= JUST_HIT && hitLately(player) || BotMelee.open(target)) return true;
+        return player.tickCount - groundedSince > TAKEOFF_PATIENCE;
+    }
+
+    private boolean hitLately(LocalPlayer player) {
+        return melee.sinceHit(player) <= JUST_HIT + 2;
     }
 
     @Override

@@ -3,6 +3,8 @@
   "package": "dev.saturnclient.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "ItemStackTooltipMixin",
+    "LevelWeatherMixin",
     "LightmapBrightnessMixin",
     "GameRendererNauseaMixin",
     "HudNauseaMixin",

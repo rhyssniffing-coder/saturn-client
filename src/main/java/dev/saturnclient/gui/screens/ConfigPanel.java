@@ -256,7 +256,10 @@ public final class ConfigPanel {
         List<Item> items = all.stream().filter(item -> item.tags().containsAll(filter)
                 && (item.title().toLowerCase(Locale.ROOT).contains(words) || item.about().toLowerCase(Locale.ROOT).contains(words))).toList();
         beginList(top, items.size(), statusVisible() ? 28 : 0);
-        if (all.isEmpty()) empty(r, top, "You have no configs yet", "Press Create to save your current settings.");
+        if (all.isEmpty()) {
+            empty(r, top, "You have no configs yet", "Save how everything is set now, and switch back to it with one click.");
+            button(r, "config-first", "Create your first config", WIDTH / 2 - 100, top + (height - top) * .36f + 52, 200, 34, 1, () -> show(Tab.CREATE));
+        }
         else if (items.isEmpty()) empty(r, top, "No configs found", "Try fewer tags or another name.");
         cards(r, items, true);
     }

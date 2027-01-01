@@ -18,8 +18,6 @@ import dev.saturnclient.utils.world.BlockInteractionController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -127,8 +125,6 @@ public final class StunWebModule extends Module {
         double s = h > 0.6 ? 0.6 / h : 1;
         return v.add(m.x * s * 2, 0, m.z * s * 2);
     }
-
-    private static final SoundSource SOUND_SRC = SoundSource.PLAYERS;
 
     private Target placeWeb(Minecraft client, BlockPos pos, Player player) {
         for (Direction d : Direction.values()) {

@@ -12,8 +12,9 @@ import dev.saturnclient.utils.combat.CombatProfiles;
  * <p>Profiles never enable another module and no bypass is claimed.</p>
  */
 public final class CombatProfileModule extends Module {
-    private final ModeSetting profile = addSetting(new ModeSetting("Profile", "Saturn Guard",
-            CombatProfiles.NAMES.toArray(String[]::new)));
+    private final ModeSetting profile = addSetting(new ModeSetting("Profile", "Careful",
+            CombatProfiles.NAMES.toArray(String[]::new)).retired("Crystal Balanced", "Crystal").retired("Anchor Balanced", "Anchor")
+            .retired("Saturn Guard", "Careful").retired("Custom", "Aggressive").retired("Cluster", "Beds"));
     private final ActionSetting apply = addSetting(new ActionSetting("Apply profile",
             () -> CombatProfiles.apply(profile.get())));
     private final ActionSetting revert = addSetting(new ActionSetting("Revert profile",

@@ -6,6 +6,7 @@ import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.ModuleToggleEvent;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.settings.BindModeSetting;
+import dev.saturnclient.systems.config.ServerConfigsModule;
 import dev.saturnclient.systems.bots.AutoBotModule;
 import dev.saturnclient.systems.bots.BotQueue;
 import dev.saturnclient.systems.bots.BotStatusModule;
@@ -25,6 +26,7 @@ import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.modules.client.CycleThemeModule;
 import dev.saturnclient.systems.modules.client.CinematicMenuModule;
 import dev.saturnclient.systems.modules.client.HudEditorModule;
+import dev.saturnclient.systems.modules.client.MacrosModule;
 import dev.saturnclient.systems.modules.client.StreamProofModule;
 import dev.saturnclient.systems.modules.combat.AimbotModule;
 import dev.saturnclient.systems.modules.combat.BowBotModule;
@@ -42,10 +44,13 @@ import dev.saturnclient.systems.modules.combat.AutoCrystalModule;
 import dev.saturnclient.systems.modules.combat.CrystalAuraModule;
 import dev.saturnclient.systems.modules.combat.AutoMaceModule;
 import dev.saturnclient.systems.modules.combat.AutoGAppleModule;
+import dev.saturnclient.systems.modules.combat.AutoPotModule;
 import dev.saturnclient.systems.modules.combat.DiveMaceModule;
 import dev.saturnclient.systems.modules.combat.AutoTrapModule;
 import dev.saturnclient.systems.modules.combat.AutoCartModule;
+import dev.saturnclient.systems.modules.combat.BreachSwapModule;
 import dev.saturnclient.systems.modules.combat.CartAuraModule;
+import dev.saturnclient.systems.modules.combat.CartRefillModule;
 import dev.saturnclient.systems.modules.combat.SafeCartModule;
 import dev.saturnclient.systems.modules.combat.CriticalsModule;
 import dev.saturnclient.systems.modules.combat.HoverTotemModule;
@@ -70,6 +75,7 @@ import dev.saturnclient.systems.modules.combat.RotationPlaceModule;
 import dev.saturnclient.systems.modules.combat.StunSlamModule;
 import dev.saturnclient.systems.modules.movement.OmnisprintModule;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
+import dev.saturnclient.systems.modules.movement.ElytraPilotModule;
 import dev.saturnclient.systems.modules.movement.NoSlowModule;
 import dev.saturnclient.systems.modules.movement.NoWebModule;
 import dev.saturnclient.systems.modules.movement.speed.SpeedModule;
@@ -83,7 +89,9 @@ import dev.saturnclient.systems.modules.movement.SafeWalkModule;
 import dev.saturnclient.systems.modules.movement.ScaffoldModule;
 import dev.saturnclient.systems.modules.movement.FlyModule;
 import dev.saturnclient.systems.modules.movement.LongJumpModule;
+import dev.saturnclient.systems.modules.player.AutoArmorModule;
 import dev.saturnclient.systems.modules.player.AutoExpModule;
+import dev.saturnclient.systems.modules.player.AutoRespawnModule;
 import dev.saturnclient.systems.modules.player.AutoMlgModule;
 import dev.saturnclient.systems.modules.player.ClutchModule;
 import dev.saturnclient.systems.modules.player.FastPlaceModule;
@@ -103,6 +111,7 @@ import dev.saturnclient.systems.modules.render.CapeModule;
 import dev.saturnclient.systems.modules.render.FogModule;
 import dev.saturnclient.systems.modules.render.PlaceModule;
 import dev.saturnclient.systems.modules.render.TimeModule;
+import dev.saturnclient.systems.modules.render.WeatherModule;
 import dev.saturnclient.systems.modules.render.DamagePopupsModule;
 import dev.saturnclient.systems.modules.render.EffectsModule;
 import dev.saturnclient.systems.modules.render.HitEffectsModule;
@@ -110,6 +119,10 @@ import dev.saturnclient.systems.modules.render.FakePlayerModule;
 import dev.saturnclient.systems.modules.render.KeybindHudModule;
 import dev.saturnclient.systems.modules.render.KeystrokesModule;
 import dev.saturnclient.systems.modules.render.InventoryHudModule;
+import dev.saturnclient.systems.modules.render.ArmorHudModule;
+import dev.saturnclient.systems.modules.render.CooldownHudModule;
+import dev.saturnclient.systems.modules.render.CoordinatesHudModule;
+import dev.saturnclient.systems.modules.movement.InventoryWalkModule;
 import dev.saturnclient.systems.modules.render.SpeedGraphModule;
 import dev.saturnclient.systems.modules.render.ModuleListModule;
 import dev.saturnclient.systems.modules.render.TrajectoryModule;
@@ -154,7 +167,11 @@ import dev.saturnclient.systems.modules.player.MouseTweaksModule;
 import dev.saturnclient.systems.modules.player.ChatWaypointsModule;
 import dev.saturnclient.systems.modules.client.DiscordRpcModule;
 import dev.saturnclient.systems.modules.render.DynamicIslandModule;
+import dev.saturnclient.systems.modules.render.esp.BlockEspModule;
 import dev.saturnclient.systems.modules.render.esp.EspModule;
+import dev.saturnclient.systems.modules.render.esp.HoleEspModule;
+import dev.saturnclient.systems.modules.render.esp.ItemEspModule;
+import dev.saturnclient.systems.modules.render.esp.StorageEspModule;
 import dev.saturnclient.systems.modules.render.MinimapModule;
 import dev.saturnclient.systems.modules.render.CrosshairModule;
 import dev.saturnclient.systems.modules.render.ClientUsersModule;
@@ -227,8 +244,10 @@ public class ModuleManager {
         register(new KnockbackDisplacementModule());
         register(new SprintResetModule());
         register(new AutoGAppleModule());
+        register(new AutoPotModule());
         register(criticals);
         register(shieldBreaker);
+        register(new BreachSwapModule());
         register(spearSwap);
         register(autoMace);
         register(new DiveMaceModule());
@@ -245,6 +264,7 @@ public class ModuleManager {
         register(new CartAuraModule());
         register(new AutoCartModule());
         register(new SafeCartModule());
+        register(new CartRefillModule());
         register(new HoverTotemModule());
         register(new AutoTotemModule());
         register(new TriggerbotModule());
@@ -262,6 +282,8 @@ public class ModuleManager {
         register(new FriendsModule());
         register(new AutoMlgModule());
         register(new AutoExpModule());
+        register(new AutoArmorModule());
+        register(new AutoRespawnModule());
         register(new ClutchModule());
         register(new FullBrightModule());
         register(new CustomFovModule());
@@ -271,6 +293,7 @@ public class ModuleManager {
         register(new SpeedModule());
         register(new NoSlowModule());
         register(new NoWebModule());
+        register(new InventoryWalkModule());
         register(new ElytraBoostModule());
         register(new PearlCatchModule());
         register(new PearlGrapplerModule());
@@ -278,6 +301,7 @@ public class ModuleManager {
         register(new KeyWindModule());
         register(new TargetStrafeModule());
         register(new AutoElyModule());
+        register(new ElytraPilotModule());
         register(new NoJumpDelayModule());
         register(new ParkourModule());
         register(new SafeWalkModule());
@@ -294,6 +318,10 @@ public class ModuleManager {
         register(new TimerModule());
         register(rotationVisuals);
         register(esp);
+        register(new StorageEspModule());
+        register(new BlockEspModule());
+        register(new ItemEspModule());
+        register(new HoleEspModule());
         register(new HandShadersModule());
         register(new BlockHighlightModule());
         register(new SwingAnimationsModule());
@@ -314,6 +342,7 @@ public class ModuleManager {
         register(new FogModule());
         register(new PlaceModule());
         register(new TimeModule());
+        register(new WeatherModule());
         register(new CapeModule());
         register(new TrajectoryModule());
         register(watermark);
@@ -351,11 +380,16 @@ public class ModuleManager {
         register(new FightReportModule());
         register(new KeystrokesModule());
         register(new InventoryHudModule());
+        register(new ArmorHudModule());
+        register(new CooldownHudModule());
+        register(new CoordinatesHudModule());
         register(new SpeedGraphModule());
         register(new ModuleListModule());
         register(clickGui);
         register(cycleTheme);
         register(new StreamProofModule());
+        register(new ServerConfigsModule());
+        register(new MacrosModule());
         register(new CinematicMenuModule());
         register(new StarCatcherModule());
         register(new HudEditorModule(this));
@@ -504,7 +538,13 @@ public class ModuleManager {
             }
         } else if (canUseBind && pressed && !state.pressed) {
             if (module.locked()) tellLocked(module);
-            else module.toggle();
+            else {
+                module.toggle();
+                if (!(module instanceof ClickGuiModule) && SaturnClient.MODULES.get(ClickGuiModule.class).bindSounds()) {
+                    dev.saturnclient.audio.UiSounds.play(module.isEnabled() ? dev.saturnclient.audio.SaturnSounds.TOGGLE_ON
+                            : dev.saturnclient.audio.SaturnSounds.TOGGLE_OFF);
+                }
+            }
         }
         state.pressed = pressed;
     }

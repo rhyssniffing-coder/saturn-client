@@ -7,6 +7,13 @@ import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.IntSetting;
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.player.SlotSelection;
@@ -26,6 +33,14 @@ import net.minecraft.world.phys.HitResult;
 public final class AutoToolModule extends Module {
     private final BooleanSetting preferCorrectTool = addSetting(new BooleanSetting("Prefer correct tool", true));
     private final BooleanSetting requireAttack = addSetting(new BooleanSetting("Require attack", true));
+    private final BooleanSetting fortune = addSetting(new BooleanSetting("Fortune on ores", true));
+    private final BooleanSetting silkTouch = addSetting(new BooleanSetting("Silk Touch on fragile blocks", true));
+    private final IntSetting spare = addSetting(new IntSetting("Spare tools below", 5, 0, 100) {
+        @Override
+        protected String formatValue(int value) {
+            return value == 0 ? "Off" : value + " uses";
+        }
+    });
 
     private Inventory inventory;
     private BlockPos targetPos;
@@ -105,21 +120,39 @@ public final class AutoToolModule extends Module {
         return client.level != null && !client.level.getBlockState(pos).isAir() ? pos : null;
     }
 
+    /** Blocks that break into nothing, or into less, without Silk Touch. */
+    private static boolean fragile(BlockState state) {
+        return state.is(Blocks.ENDER_CHEST) || state.is(BlockTags.IMPERMEABLE) || state.is(Blocks.ICE)
+                || state.is(Blocks.PACKED_ICE) || state.is(Blocks.BLUE_ICE) || state.is(Blocks.GLASS_PANE)
+                || state.is(Blocks.SEA_LANTERN) || state.is(Blocks.BEE_NEST) || state.is(Blocks.BUDDING_AMETHYST)
+                || state.getBlock() instanceof StainedGlassPaneBlock;
+    }
+
+    private static boolean ore(BlockState state) {
+        return state.is(ConventionalBlockTags.ORES) && !state.is(Blocks.ANCIENT_DEBRIS);
+    }
+
     private int bestSlot(Inventory inventory, BlockState state) {
+        boolean ore = fortune.get() && ore(state);
+        boolean fragile = silkTouch.get() && fragile(state);
+        var player = inventory.player;
         int best = -1;
         float bestScore = 0;
         for (int slot = 0; slot < Inventory.getSelectionSize(); slot++) {
             ItemStack stack = inventory.getItem(slot);
             if (stack.isEmpty()) continue;
+            if (spare.get() > 0 && stack.isDamageableItem() && !player.hasInfiniteMaterials()
+                    && stack.getMaxDamage() - stack.getDamageValue() <= spare.get()) continue;
+            boolean silk = fragile && level(stack, Enchantments.SILK_TOUCH) > 0;
             float speed = stack.getDestroySpeed(state);
             boolean correct = stack.isCorrectToolForDrops(state);
-            if (preferCorrectTool.get() && !correct) continue;
-            if (speed <= 1.0F && !correct) continue;
+            if (!silk && (preferCorrectTool.get() || speed <= 1.0F) && !correct) continue;
             if (speed > 1.0F) {
-                int efficiency = efficiency(stack);
+                int efficiency = level(stack, Enchantments.EFFICIENCY);
                 if (efficiency > 0) speed += efficiency * efficiency + 1;
             }
-            float score = speed + (correct ? 1000.0F : 0.0F);
+            float score = speed + (correct ? 1000.0F : 0.0F) + (silk ? 5000.0F : 0.0F);
+            if (ore && correct) score += 200.0F * level(stack, Enchantments.FORTUNE);
             if (score > bestScore || score == bestScore && slot == inventory.getSelectedSlot()) {
                 bestScore = score;
                 best = slot;
@@ -128,10 +161,10 @@ public final class AutoToolModule extends Module {
         return best;
     }
 
-    private static int efficiency(ItemStack stack) {
+    private static int level(ItemStack stack, ResourceKey<Enchantment> key) {
         var level = Minecraft.getInstance().level;
         if (level == null) return 0;
-        return level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(Enchantments.EFFICIENCY)
+        return level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).get(key)
                 .map(enchantment -> EnchantmentHelper.getItemEnchantmentLevel(enchantment, stack)).orElse(0);
     }
 

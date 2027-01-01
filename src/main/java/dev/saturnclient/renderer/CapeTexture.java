@@ -76,6 +76,61 @@ public final class CapeTexture {
         return IMAGES.computeIfAbsent(name, CapeTexture::load);
     }
 
+    private static final String OWN_FILE = "cape.png";
+    private static final long OWN_CHECK_NANOS = 2_000_000_000L;
+    private static final int OWN_LIMIT = 2048;
+    private static ClientAsset.Texture own;
+    private static long ownModified = -1, ownChecked;
+
+    /** The player's own picture from the Saturn Client folder, loaded again when the file changes, or null. */
+    public static ClientAsset.Texture own() {
+        long now = System.nanoTime();
+        if (ownModified != -1 && now - ownChecked < OWN_CHECK_NANOS) return own;
+        ownChecked = now;
+        var file = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("Saturn Client").resolve(OWN_FILE);
+        long modified = 0;
+        try {
+            if (java.nio.file.Files.isRegularFile(file)) modified = java.nio.file.Files.getLastModifiedTime(file).toMillis();
+            if (modified == ownModified) return own;
+            ownModified = modified;
+            own = null;
+            if (modified == 0) return null;
+            try (var input = java.nio.file.Files.newInputStream(file); var picture = NativeImage.read(input)) {
+                if (picture.getWidth() > OWN_LIMIT || picture.getHeight() > OWN_LIMIT) throw new IOException("Picture is larger than " + OWN_LIMIT);
+                own = register(SaturnClient.id("cape/own"), ownCape(picture));
+            }
+        } catch (IOException | RuntimeException error) {
+            org.slf4j.LoggerFactory.getLogger(CapeTexture.class).warn("Could not use {} as a cape: {}", file, error.toString());
+        }
+        return own;
+    }
+
+    /** A picture twice as wide as high already is a cape texture; any other one is cropped onto the back of the cape. */
+    private static NativeImage ownCape(NativeImage picture) {
+        int width = picture.getWidth(), height = picture.getHeight();
+        boolean layout = width == height * 2 && width >= 64;
+        var cape = new NativeImage(WIDTH, HEIGHT, false);
+        if (layout) {
+            for (int y = 0; y < HEIGHT; y++) {
+                for (int x = 0; x < WIDTH; x++) cape.setPixel(x, y, picture.getPixel(x * width / WIDTH, y * height / HEIGHT));
+            }
+            return cape;
+        }
+        float fit = Math.min(width / (float) FACE_WIDTH, height / (float) FACE_HEIGHT);
+        float left = (width - FACE_WIDTH * fit) / 2, top = (height - FACE_HEIGHT * fit) / 2;
+        cape.fillRect(0, 0, WIDTH, HEIGHT, ARGB.opaque(picture.getPixel((int) left, (int) top)));
+        for (int y = 0; y < FACE_HEIGHT; y++) {
+            for (int x = 0; x < FACE_WIDTH; x++) {
+                int color = ARGB.opaque(picture.getPixel(Math.min(width - 1, (int) (left + (x + 0.5f) * fit)),
+                        Math.min(height - 1, (int) (top + (y + 0.5f) * fit))));
+                cape.setPixel(SCALE + x, SCALE + y, color);
+                // The side facing your back, as on the other capes.
+                cape.setPixel(12 * SCALE + x, SCALE + y, color);
+            }
+        }
+        return cape;
+    }
+
     public static ClientAsset.Texture clip(String name, int columns, int frames, long frameNanos) {
         Clip clip = CLIPS.computeIfAbsent(name, key -> loadClip(key, columns, frames));
         clip.show(System.nanoTime() % (frameNanos * frames) / (double) frameNanos);

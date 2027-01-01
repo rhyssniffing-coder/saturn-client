@@ -10,22 +10,25 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.network.chat.Component;
 
 /** Rejoins the last server after a disconnect, with a delay and an attempt limit. */
 public final class AutoReconnectModule extends Module {
     private final IntSetting delay = addSetting(new IntSetting("Delay (s)", 5, 1, 60));
     private final IntSetting attempts = addSetting(new IntSetting("Attempts", 5, 1, 50));
 
-    /** Hammering a server that banned you only makes things worse. */
-    private static final Pattern BANNED = Pattern.compile("\\b(ban|banned|blacklisted)\\b", Pattern.CASE_INSENSITIVE);
+    /**
+     * Kicks that joining again cannot solve. Hammering a server that banned you only makes things worse, and after a
+     * login from somewhere else two clients would keep throwing each other out.
+     */
+    private static final Pattern FINAL = Pattern.compile("\\b(ban|banned|blacklisted)\\b|white-?list|another location"
+            + "|already (connected|online|logged)|outdated (client|server)|incompatible", Pattern.CASE_INSENSITIVE);
 
     private ServerData lastServer;
     private long disconnectedAt;
     private int tries;
 
     public AutoReconnectModule() {
-        super("Auto Reconnect", "Rejoins the last server after a disconnect, unless you were banned.", Category.PLAYER);
+        super("Auto Reconnect", "Rejoins the last server after a disconnect, unless you were banned, are not whitelisted or joined from somewhere else.", Category.PLAYER);
     }
 
     @Override
@@ -47,7 +50,7 @@ public final class AutoReconnectModule extends Module {
             disconnectedAt = 0;
             return;
         }
-        if (BANNED.matcher(client.gui.screen().getNarrationMessage().getString()).find()) {
+        if (FINAL.matcher(client.gui.screen().getNarrationMessage().getString()).find()) {
             return;
         }
         long now = System.currentTimeMillis();

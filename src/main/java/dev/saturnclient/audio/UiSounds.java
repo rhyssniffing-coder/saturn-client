@@ -1,6 +1,7 @@
 package dev.saturnclient.audio;
 
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.systems.modules.client.ClickGuiModule;
 import dev.saturnclient.systems.themes.UserTheme;
 import dev.saturnclient.systems.themes.UserThemes;
 
@@ -61,7 +62,8 @@ public final class UiSounds {
 
     public static void play(SoundEvent event, float pitch) {
         try {
-            float volume = VOLUME;
+            float volume = VOLUME * SaturnClient.MODULES.get(ClickGuiModule.class).soundVolume();
+            if (volume <= 0) return;
             if (UserThemes.inUse()) {
                 UserTheme theme = UserThemes.active();
                 if (theme.sounds == MenuSounds.SILENT || theme.volume <= 0) return;

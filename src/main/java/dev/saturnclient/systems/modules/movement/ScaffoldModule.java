@@ -7,6 +7,10 @@ import dev.saturnclient.events.PreTickEvent;
 import dev.saturnclient.events.TickBoundaryEvent;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.ModeSetting;
+import dev.saturnclient.events.OverlayRenderEvent;
+import dev.saturnclient.renderer.Renderer2D;
+import dev.saturnclient.renderer.SaturnStyle;
+import dev.saturnclient.utils.hud.HudPlacement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.rotation.Rotation;
@@ -41,6 +45,10 @@ public final class ScaffoldModule extends Module {
             "Technique", "Conservative", "Direct", "Rotate", "Conservative"));
     private final BooleanSetting fullWorldRaycast = addSetting(new BooleanSetting("Full-world raycast", true));
     private final BooleanSetting edgeStop = addSetting(new BooleanSetting("Stop at edges", true));
+    private final BooleanSetting fastTower = addSetting(new BooleanSetting("Fast tower", false));
+    private final BooleanSetting showBlocks = addSetting(new BooleanSetting("Show blocks left", true));
+    private static final double JUMP_SPEED = 0.42;
+    private static final int FEW_BLOCKS = 16;
 
     private final BlockInteractionController<BlockPlacement.Target> interaction = new BlockInteractionController<>(
             this, this::isEnabled, this::addSetting, true) {
@@ -89,7 +97,7 @@ public final class ScaffoldModule extends Module {
     private int floorY;
 
     public ScaffoldModule() {
-        super("Scaffold", "Places blocks under you as you walk. Direct uses your own aim, Rotate turns you, and Conservative turns without moving your view.", Category.MOVEMENT);
+        super("Scaffold", "Places blocks under you as you walk. Aim: Direct uses your own, Rotate turns your view, Conservative turns without moving your view.", Category.MOVEMENT);
         interaction.setDefaultDelays(1, 1);
         technique.onChanged(ignored -> {
             if (isEnabled()) applyTechnique();
@@ -125,6 +133,49 @@ public final class ScaffoldModule extends Module {
     @Override
     public void tickInput(Minecraft client) {
         interaction.tickInput(client);
+        if (fastTower.get()) tower(client);
+    }
+
+    /** Holding jump on the spot starts the next jump as soon as the block below is there, without falling back first. */
+    private static void tower(Minecraft client) {
+        var player = client.player;
+        if (player == null || client.level == null || !client.options.keyJump.isDown() || player.onGround()
+                || player.isInWater() || player.getAbilities().flying || player.getDeltaMovement().horizontalDistanceSqr() > MOVING_SQR) return;
+        var motion = player.getDeltaMovement();
+        double above = player.getY() - Mth.floor(player.getY());
+        var below = BlockPos.containing(player.getX(), player.getY() - 0.5, player.getZ());
+        if (motion.y > 0.2 || above > 0.25 || client.level.getBlockState(below).getCollisionShape(client.level, below).isEmpty()) return;
+        player.setDeltaMovement(motion.x, JUMP_SPEED, motion.z);
+    }
+
+    private static int blocksLeft(net.minecraft.world.entity.player.Inventory inventory) {
+        int count = 0;
+        for (int slot = 0; slot < net.minecraft.world.entity.player.Inventory.getSelectionSize(); slot++) {
+            var stack = inventory.getItem(slot);
+            if (BlockPlacement.placeable(stack)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    @EventHandler(priority = 20)
+    private void onOverlayRender(OverlayRenderEvent event) {
+        var client = event.client();
+        if (!isEnabled() || !showBlocks.get() || client.player == null || client.gui.hud.isHidden()
+                || client.player.hasInfiniteMaterials()) return;
+        int left = blocksLeft(client.player.getInventory());
+        String text = left == 1 ? "1 block" : left + " blocks";
+        int color = left == 0 ? SaturnStyle.danger() : left <= FEW_BLOCKS ? 0xFFFFC857 : SaturnStyle.text();
+        float scale = HudPlacement.scale(client);
+        var pose = event.graphics().pose();
+        pose.pushMatrix();
+        pose.scale(scale);
+        try (var renderer = new Renderer2D(event.graphics())) {
+            float width = renderer.text.measure(text, 12).width();
+            renderer.text.draw(text, event.graphics().guiWidth() / scale / 2 - width / 2,
+                    event.graphics().guiHeight() / scale / 2 + 14, 12, color, true);
+        } finally {
+            pose.popMatrix();
+        }
     }
 
     /**

@@ -5,6 +5,12 @@ import dev.saturnclient.mixin.FireworkRocketAccessor;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.IntSetting;
 import dev.saturnclient.settings.ModeSetting;
+import dev.saturnclient.settings.SecondsSetting;
+import dev.saturnclient.utils.player.Gameplay;
+import dev.saturnclient.utils.player.InventoryUtils;
+import dev.saturnclient.utils.player.SlotSelection;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Items;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.rotation.Rotation;
@@ -33,6 +39,9 @@ public final class ElytraBoostModule extends Module {
         }
     });
     private final BooleanSetting hover = addSetting(new BooleanSetting("Hover", false));
+    private final BooleanSetting autoFirework = addSetting(new BooleanSetting("Auto firework", false));
+    private final SecondsSetting fireworkDelay = addSetting(new SecondsSetting("Firework delay", 10, 2, 60));
+    private int lastFirework = Integer.MIN_VALUE / 2;
     private Vec3 lastMove;
     private boolean usedItem;
     private float useYaw, usePitch;
@@ -40,8 +49,9 @@ public final class ElytraBoostModule extends Module {
     private Rotation glided;
 
     public ElytraBoostModule() {
-        super("Elytra Boost", "Boosts elytra flight with fireworks and configurable timing.", Category.MOVEMENT);
+        super("Elytra Boost", "Makes firework flight with an elytra faster, and can light the next rocket for you when one burns out.", Category.MOVEMENT);
         hover.visibleWhen(this::grim);
+        fireworkDelay.visibleWhen(autoFirework::get);
     }
 
     public void afterMove(LocalPlayer player) {
@@ -72,6 +82,7 @@ public final class ElytraBoostModule extends Module {
     public void tickInput(Minecraft client) {
         steer = null;
         LocalPlayer player = client.player;
+        if (player != null && autoFirework.get()) lightRocket(client, player);
         if (!isEnabled() || !grim() || player == null || lastMove == null || !player.isFallFlying() || !hasRocket(player)) return;
         Rotation server = SaturnClient.ROTATIONS.serverRotation();
         if (usedItem) {
@@ -82,6 +93,31 @@ public final class ElytraBoostModule extends Module {
             steer = toward(want, server == null ? new Rotation(player.getYRot(), player.getXRot()) : server);
         }
         SaturnClient.ROTATIONS.forcePacketRotation(steer);
+    }
+
+    /** Lights a rocket from the hotbar while you hold forward and the last one has burned out. */
+    private void lightRocket(Minecraft client, LocalPlayer player) {
+        if (player.tickCount < lastFirework) lastFirework = Integer.MIN_VALUE / 2;
+        if (!player.isFallFlying() || !client.options.keyUp.isDown() || !Gameplay.canAct(client) || client.gameMode == null
+                || player.isUsingItem() || player.tickCount - lastFirework < fireworkDelay.seconds() * 20 || hasRocket(player)) return;
+        if (player.getOffhandItem().is(Items.FIREWORK_ROCKET)) {
+            lastFirework = player.tickCount;
+            client.gameMode.useItem(player, InteractionHand.OFF_HAND);
+            return;
+        }
+        var inventory = player.getInventory();
+        int slot = InventoryUtils.findHotbar(inventory, Items.FIREWORK_ROCKET);
+        if (slot < 0 || !SlotSelection.begin(this, inventory)) return;
+        int before = inventory.getSelectedSlot();
+        try {
+            SlotSelection.select(this, inventory, slot);
+            SlotSelection.syncCarriedItem(client);
+            lastFirework = player.tickCount;
+            client.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+        } finally {
+            SlotSelection.complete(this, before);
+            SlotSelection.syncCarriedItem(client);
+        }
     }
 
     private static Rotation toward(Vec3 direction, Rotation server) {

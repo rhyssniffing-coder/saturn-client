@@ -16,14 +16,26 @@ import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.utils.hud.HudPlacement;
 
+import dev.saturnclient.events.EventHandler;
+import dev.saturnclient.events.IncomingPacketEvent;
+import dev.saturnclient.mixin.EntityEventPacketAccessor;
+import dev.saturnclient.renderer.PixelSnap;
+import dev.saturnclient.settings.BooleanSetting;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.util.ARGB;
+import net.minecraft.world.entity.EntityEvent;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
 import org.joml.Matrix3x2f;
 
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class TargetHudModule extends Module implements PlacedHudElement {
     private static final float MIN_WIDTH = 214;
@@ -34,12 +46,26 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
     private static final float BAR_HEIGHT = 13;
     private static final int BAR_BLOCKS = 10;
     private static final float RADIUS = HudStyle.RADIUS;
+    private static final float GEAR_HEIGHT = 20;
+    private static final float GEAR_GAP = 3;
+    private static final float GEAR_STEP = 18;
+    private static final float ITEM_SIZE = 16;
+    private static final EquipmentSlot[] GEAR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND};
     private static final float FONT_SIZE = 15;
     private static final float HEALTH_SIZE = 25;
     private static final float SMALL_SIZE = 9.5f;
     private static final float DAMAGE_DURATION = 0.35f;
     private static final float TRAIL_HOLD = 0.3f;
     private final SecondsSetting holdTime = addSetting(new SecondsSetting("Hold time", 10, 50));
+    private final BooleanSetting gear = addSetting(new BooleanSetting("Show gear", true));
+    private final BooleanSetting showPops = addSetting(new BooleanSetting("Show totem pops", true));
+    /** Totems each player in view has used since they last died. Filled from the network thread. */
+    private final Map<Integer, Integer> pops = new ConcurrentHashMap<>();
+    private final SpringAnimation gearMotion = new SpringAnimation();
+    private final SpringAnimation popMotion = new SpringAnimation();
+    private int shownPops;
+    private Object popsLevel;
     private AbstractClientPlayer heldTarget;
     private long lastSeen;
     private final HudPlacement placement = new HudPlacement(0.5f, -1, true, 40);
@@ -63,7 +89,19 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
         super("Target HUD", "Shows your current target's health and status on the HUD.", Category.RENDER);
     }
 
+    @EventHandler
+    private void onIncomingPacket(IncomingPacketEvent event) {
+        if (!(event.packet() instanceof ClientboundEntityEventPacket packet)) return;
+        int id = ((EntityEventPacketAccessor) packet).saturn$entityId();
+        if (packet.getEventId() == EntityEvent.PROTECTED_FROM_DEATH) pops.merge(id, 1, Integer::sum);
+        else if (packet.getEventId() == EntityEvent.DEATH) pops.remove(id);
+    }
+
     public void render(Minecraft client, GuiGraphicsExtractor graphics) {
+        if (popsLevel != client.level) {
+            popsLevel = client.level;
+            pops.clear();
+        }
         if (client.player == null || client.level == null || client.gui.hud.isHidden()) {
             resetHeldTarget();
             clearVisibility();
@@ -117,11 +155,21 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
             float targetWidth = Math.max(MIN_WIDTH, HudStyle.heavy(renderer, name).measure(name, FONT_SIZE).width() + HEAD_WIDTH + LEAN * 2 + 88);
             width = width <= 0 ? targetWidth : FrameClock.approach(width, targetWidth, 22, delta);
             if (Math.abs(width - targetWidth) < 0.1f) width = targetWidth;
-            placement.update(client, width, HEIGHT);
+            int popped = showPops.get() ? pops.getOrDefault(player.getId(), 0) : 0;
+            if (popped > shownPops) popMotion.reset(1);
+            shownPops = popped;
+            float flash = Math.clamp(popMotion.update(0, 9, 1, delta), 0, 1);
+            boolean something = popped > 0;
+            if (gear.get()) for (EquipmentSlot slot : GEAR) something |= !player.getItemBySlot(slot).isEmpty();
+            float open = Math.clamp(gearMotion.update(something ? 1 : 0, 18, 0.9f, delta), 0, 1);
+            float strip = (GEAR_HEIGHT + GEAR_GAP) * open;
+            placement.update(client, width + HudStyle.lean(strip), HEIGHT + strip, HEIGHT);
             renderer.opacity(visibility);
             int edges = placement.touchedEdges();
-            HudPopAnimation.pop(graphics.pose(), visibility, placement.x(), placement.y(), width, HEIGHT, edges);
+            HudPopAnimation.pop(graphics.pose(), visibility, placement.x(), placement.y(), width + HudStyle.lean(strip), HEIGHT + strip, edges);
             graphics.pose().translate(placement.x(), placement.y());
+            if (open > 0.02f) drawGear(renderer, client, player, width, popped, flash, open);
+            graphics.pose().translate(HudStyle.lean(strip), 0);
             drawHud(renderer, player, width, health, trailingHealth, damageAge, edges, healthDigits, delta);
         } finally {
             graphics.pose().popMatrix();
@@ -217,6 +265,49 @@ public final class TargetHudModule extends Module implements PlacedHudElement {
                         renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD).topInBox(16, 9, SMALL_SIZE), SMALL_SIZE, SaturnStyle.muted());
             }
         }
+    }
+
+    /** Armor, both hands and the totems used so far, on a strip of their own under the health. */
+    private void drawGear(Renderer2D renderer, Minecraft client, AbstractClientPlayer player, float width, int popped, float flash, float open) {
+        var graphics = renderer.graphics();
+        float y = HEIGHT + GEAR_GAP, lean = HudStyle.lean(GEAR_HEIGHT), grow = open * open * (3 - 2 * open);
+        try (var fade = renderer.pushOpacity(grow)) {
+            HudStyle.solid(renderer, 0, y, width, GEAR_HEIGHT, HudStyle.dark());
+            if (popped > 0) {
+                String text = popped + (popped == 1 ? "  POP" : "  POPS");
+                var font = renderer.text.withFont(TextRenderer.Font.HITMARKER);
+                float tag = font.measure(text, 11).width() + lean + 14;
+                int fill = ARGB.srgbLerp(flash, SaturnStyle.danger(), 0xFFFFFFFF);
+                HudStyle.slab(renderer, width - tag, y, tag, GEAR_HEIGHT, fill);
+                font.centeredInBox(text, width - tag, y, tag, GEAR_HEIGHT, 11, HudStyle.on(fill));
+            }
+        }
+        if (!gear.get()) return;
+        // Items ignore see-through drawing, so they grow in and out instead.
+        float size = grow * visibility;
+        if (size < 0.02f) return;
+        graphics.nextStratum();
+        float x = lean + 5;
+        for (EquipmentSlot slot : GEAR) {
+            if (slot == EquipmentSlot.MAINHAND) x += 5;
+            ItemStack stack = player.getItemBySlot(slot);
+            if (!stack.isEmpty()) {
+                float itemY = y + (GEAR_HEIGHT - ITEM_SIZE) / 2;
+                if (size >= 0.999f) {
+                    PixelSnap.push(graphics, x, itemY, ITEM_SIZE);
+                } else {
+                    graphics.pose().pushMatrix();
+                    graphics.pose().translate(x + ITEM_SIZE / 2, itemY + ITEM_SIZE / 2);
+                    graphics.pose().scale(size);
+                    graphics.pose().translate(-ITEM_SIZE / 2, -ITEM_SIZE / 2);
+                }
+                graphics.item(player, stack, 0, 0, slot.ordinal());
+                graphics.itemDecorations(client.font, stack, 0, 0);
+                graphics.pose().popMatrix();
+            }
+            x += GEAR_STEP;
+        }
+        graphics.nextStratum();
     }
 
     /** The target's face, sheared to match the slabs, in a frame of its health colour. */

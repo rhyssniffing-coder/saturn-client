@@ -15,6 +15,8 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback;
+import dev.saturnclient.renderer.ContainerTooltip;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -42,6 +44,7 @@ public class SaturnClient implements ClientModInitializer {
             CONFIGS.autosave();
             UserThemes.settle(true);
         });
+        ClientTooltipComponentCallback.EVENT.register(data -> data instanceof ContainerTooltip picture ? picture : null);
         ClientTickEvents.START_CLIENT_TICK.register(this::startTick);
         ClientTickEvents.END_CLIENT_TICK.register(this::endTick);
     }

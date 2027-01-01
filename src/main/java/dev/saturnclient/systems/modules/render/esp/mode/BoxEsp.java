@@ -21,10 +21,7 @@ public final class BoxEsp extends EspMode {
 
     public void submit(Minecraft client, PoseStack pose, LevelRenderState state, SubmitNodeCollector collector) {
         float tick = state.worldPartialTicks;
-        for (var player : client.level.players()) {
-            if (!module.shouldRender(player)) {
-                continue;
-            }
+        for (var player : module.shown(client)) {
             int color = module.color(player);
             if (hurt.get()) {
                 color = TargetEspRenderer.hurtColor(player, color, tick);

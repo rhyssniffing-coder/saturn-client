@@ -340,11 +340,9 @@ public final class TraderModule extends WorkBotModule {
                     empty = true;
                     continue;
                 }
-                score += price(found) * 6;
-            } else {
-                // Rather ask someone new than pay a high price.
-                score += 60;
             }
+            // Rather ask someone new than pay a high price.
+            score += found != null ? price(found) * 6 : 60;
             if (other.isSleeping()) {
                 asleep = true;
                 continue;

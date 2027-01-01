@@ -14,7 +14,12 @@ import dev.saturnclient.renderer.HandShaderRenderer;
 import dev.saturnclient.renderer.ScreenSpaceLine;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.settings.BindSetting;
+import dev.saturnclient.settings.ActionSetting;
 import dev.saturnclient.settings.BooleanSetting;
+import dev.saturnclient.settings.IntSetting;
+import dev.saturnclient.settings.StringSetting;
+import net.minecraft.resources.Identifier;
+import java.util.regex.Pattern;
 import dev.saturnclient.systems.config.SafeFiles;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -66,14 +71,31 @@ public final class WaypointsModule extends Module {
                     .withCull(false)
                     .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT)).build()).createRenderSetup());
     private static final float LABEL_SIZE = 12;
+    private static final float ARROW_LABEL_SIZE = 10;
     private static WaypointsModule instance;
 
     private final BindSetting createBind = addSetting(new BindSetting("Create bind"));
     private final BooleanSetting labels = addSetting(new BooleanSetting("Labels", true));
+    private final BooleanSetting arrows = addSetting(new BooleanSetting("Off-screen arrows", true));
+    private final BooleanSetting deaths = addSetting(new BooleanSetting("Mark your deaths", true));
+    private final IntSetting reach = addSetting(new IntSetting("Show within", 0, 0, 5000) {
+        @Override
+        protected String formatValue(int value) {
+            return value == 0 ? "Any distance" : value + " blocks";
+        }
+    });
     private final BooleanSetting fill = addSetting(new BooleanSetting("Fill", true));
     private final BooleanSetting glow = addSetting(new BooleanSetting("Glow", true));
     private final BooleanSetting pulse = addSetting(new BooleanSetting("Pulse", true));
-    private final dev.saturnclient.settings.ActionSetting clearAll = addSetting(new dev.saturnclient.settings.ActionSetting("Clear all", this::clearAll));
+    private final ActionSetting clearAll = addSetting(new ActionSetting("Clear all", this::clearAll));
+    private final StringSetting newName = addSetting(new StringSetting("New waypoint name", ""));
+    private final StringSetting newPlace = addSetting(new StringSetting("New waypoint place", ""));
+    private final ActionSetting add = addSetting(new ActionSetting("Add waypoint", this::addTyped));
+    private static final Pattern NUMBER = Pattern.compile("-?\\d{1,8}");
+    private static final Identifier ARROW = SaturnClient.id("icons/hud/arrow.png");
+    private static final String DEATH = "Last death";
+    private static final float EDGE_MARGIN = 34;
+    private boolean wasDead;
     private final GlowSettings shader = new GlowSettings(this::addSetting, () -> true, 0);
     private final HandShaderRenderer renderer = new HandShaderRenderer();
     private final List<Waypoint> waypoints = new ArrayList<>();
@@ -107,7 +129,7 @@ public final class WaypointsModule extends Module {
     }
 
     public WaypointsModule() {
-        super("Waypoints", "Marks spots with a box, name and distance. Hold the create key to mark several blocks, or sneak with it to delete.", Category.RENDER);
+        super("Waypoints", "Marks spots with a box, name and distance. Hold the create key to mark several blocks, or sneak with it to delete. You can also type a name and place below.", Category.RENDER);
         instance = this;
         setEnabled(true);
     }
@@ -128,11 +150,56 @@ public final class WaypointsModule extends Module {
 
     /** Adds a single-block waypoint from chat-coordinate parsing. */
     public static void addChatWaypoint(int x, int y, int z) {
+        addWaypoint("Chat " + x + " " + z, x, y, z);
+    }
+
+    /** One spot for other HUD elements to draw. */
+    public record Mark(String name, double x, double y, double z, boolean death) {
+    }
+
+    /** The waypoints of the world you are in, or none while the module is off. */
+    public static List<Mark> marks() {
+        if (instance == null || !instance.isEnabled()) return List.of();
+        instance.load();
+        var marks = new ArrayList<Mark>();
+        for (Waypoint waypoint : instance.waypoints) {
+            if (!instance.here(waypoint)) continue;
+            marks.add(new Mark(waypoint.name, (waypoint.minX + waypoint.maxX + 1) / 2.0, waypoint.maxY + 1,
+                    (waypoint.minZ + waypoint.maxZ + 1) / 2.0, DEATH.equals(waypoint.name)));
+        }
+        return marks;
+    }
+
+    /** "x y z" or "x z"; with nothing typed it marks the spot you stand on. */
+    private void addTyped() {
+        var client = Minecraft.getInstance();
+        if (client.player == null || client.level == null) return;
+        var numbers = new ArrayList<Integer>();
+        var matcher = NUMBER.matcher(newPlace.get());
+        while (matcher.find()) numbers.add(Integer.parseInt(matcher.group()));
+        BlockPos here = client.player.blockPosition();
+        BlockPos pos;
+        if (newPlace.get().isBlank()) pos = here;
+        else if (numbers.size() == 2) pos = new BlockPos(numbers.get(0), here.getY(), numbers.get(1));
+        else if (numbers.size() == 3) pos = new BlockPos(numbers.get(0), numbers.get(1), numbers.get(2));
+        else {
+            notify(client, "Write the place as x y z or x z, or leave it empty for where you stand");
+            return;
+        }
+        load();
+        String name = newName.get().isBlank() ? nextName() : newName.get().strip();
+        addWaypoint(name.length() > 40 ? name.substring(0, 40) : name, pos.getX(), pos.getY(), pos.getZ());
+        notify(client, name + " saved at " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
+        newName.setValue("");
+        newPlace.setValue("");
+    }
+
+    /** Adds a one-block waypoint, or moves the one with that name in this world. */
+    private static void addWaypoint(String name, int x, int y, int z) {
         if (instance == null) {
             return;
         }
         instance.load();
-        String name = "Chat " + x + " " + z;
         String dimension = instance.dimension();
         // Repeated chat lines (death spam, mob info) must not rewrite the file
         // or shuffle the list - only replace the waypoint when it moved.
@@ -169,6 +236,11 @@ public final class WaypointsModule extends Module {
             return;
         }
         load();
+        boolean dead = client.player.isDeadOrDying();
+        if (dead && !wasDead && deaths.get()) {
+            addWaypoint(DEATH, client.player.getBlockX(), client.player.getBlockY(), client.player.getBlockZ());
+        }
+        wasDead = dead;
         boolean createDown = createBind.isDown();
         if (!createDown) {
             if (createWasDown) {
@@ -280,17 +352,55 @@ public final class WaypointsModule extends Module {
                         (waypoint.minZ + waypoint.maxZ + 1) / 2.0);
                 var relative = anchor.subtract(camera.position());
                 var projected = matrix.transform(new Vector4f((float) relative.x, (float) relative.y, (float) relative.z, 1));
-                if (!projected.isFinite() || projected.w <= 0.001f) continue;
+                if (!projected.isFinite() || tooFar(waypoint, client)) continue;
+                String label = waypoint.name + "  " + Math.round(anchor.distanceTo(client.player.position())) + "m";
                 float x = (projected.x / projected.w + 1) * viewportWidth / 2;
                 float y = (1 - projected.y / projected.w) * viewportHeight / 2;
-                if (x < 0 || x > viewportWidth || y < 0 || y > viewportHeight) continue;
-                String label = waypoint.name + "  " + Math.round(anchor.distanceTo(client.player.position())) + "m";
+                if (projected.w <= 0.001f || x < 0 || x > viewportWidth || y < 0 || y > viewportHeight) {
+                    if (arrows.get()) drawArrow(text, label, projected, viewportWidth, viewportHeight, DEATH.equals(waypoint.name));
+                    continue;
+                }
                 text.text.draw(label, x - text.text.measure(label, LABEL_SIZE).width() / 2,
                         y - text.text.lineHeight(LABEL_SIZE), LABEL_SIZE, SaturnStyle.text(), true);
             }
         } finally {
             pose.popMatrix();
         }
+    }
+
+    private boolean tooFar(Waypoint waypoint, Minecraft client) {
+        if (reach.get() == 0) return false;
+        double x = (waypoint.minX + waypoint.maxX + 1) / 2.0 - client.player.getX();
+        double z = (waypoint.minZ + waypoint.maxZ + 1) / 2.0 - client.player.getZ();
+        return x * x + z * z > (double) reach.get() * reach.get();
+    }
+
+    /** An arrow near the edge of the screen, pointing where you would have to turn. */
+    private static void drawArrow(Renderer2D renderer, String label, Vector4f projected, float width, float height, boolean death) {
+        // Behind the camera both directions come out mirrored.
+        float side = projected.w < 0 ? -1 : 1;
+        float dx = projected.x * side * width, dy = -projected.y * side * height;
+        if (projected.w < 0 && Math.abs(dx) < width * 0.05f) dx = width * 0.05f;
+        float length = (float) Math.hypot(dx, dy);
+        if (length < 1.0e-4f) return;
+        dx /= length;
+        dy /= length;
+        float halfX = width / 2 - EDGE_MARGIN, halfY = height / 2 - EDGE_MARGIN;
+        float stretch = Math.min(halfX / Math.max(1.0e-4f, Math.abs(dx)), halfY / Math.max(1.0e-4f, Math.abs(dy)));
+        float x = width / 2 + dx * stretch, y = height / 2 + dy * stretch;
+        int color = death ? SaturnStyle.danger() : SaturnStyle.accent();
+        var pose = renderer.graphics().pose();
+        pose.pushMatrix();
+        try {
+            pose.translate(x, y);
+            pose.rotate((float) Math.atan2(dx, -dy));
+            renderer.textures.icon(ARROW, -6, -6, 12, color);
+        } finally {
+            pose.popMatrix();
+        }
+        float labelWidth = renderer.text.measure(label, ARROW_LABEL_SIZE).width();
+        float labelX = Math.clamp(x - labelWidth / 2, 4, Math.max(4, width - labelWidth - 4));
+        renderer.text.draw(label, labelX, dy > 0.5f ? y - 20 : y + 9, ARROW_LABEL_SIZE, SaturnStyle.alpha(SaturnStyle.text(), 0xD0), true);
     }
 
     private String dimension() {
@@ -318,13 +428,14 @@ public final class WaypointsModule extends Module {
         int accent = ThemeColors.primary();
         int submitted = 0;
         for (Waypoint waypoint : waypoints) {
-            if (!here(waypoint)) {
+            if (!here(waypoint) || tooFar(waypoint, Minecraft.getInstance())) {
                 continue;
             }
             boolean building = waypoint == expanding;
             float wave2 = pulse.get() ? 0.7f + 0.3f * wave : 1f;
-            int fillColor = (int) ((building ? 0x66 : 0x44) * wave2) << 24 | (accent & 0x00FFFFFF);
-            int edgeColor = (building ? 0xFF : 0xC0) << 24 | (accent & 0x00FFFFFF);
+            int tint = DEATH.equals(waypoint.name) ? SaturnStyle.danger() : accent;
+            int fillColor = (int) ((building ? 0x66 : 0x44) * wave2) << 24 | (tint & 0x00FFFFFF);
+            int edgeColor = (building ? 0xFF : 0xC0) << 24 | (tint & 0x00FFFFFF);
             float x0 = (float) (waypoint.minX - origin.x - 0.01);
             float y0 = (float) (waypoint.minY - origin.y - 0.01);
             float z0 = (float) (waypoint.minZ - origin.z - 0.01);

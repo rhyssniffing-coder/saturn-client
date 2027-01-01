@@ -4,7 +4,6 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import dev.saturnclient.renderer.HandShaderRenderer;
 import dev.saturnclient.renderer.ScreenSpaceLine;
@@ -25,7 +24,6 @@ import org.joml.Matrix4f;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,6 +37,8 @@ public final class TrailsModule extends Module {
     private final IntSetting duration = addSetting(new IntSetting("Duration", 700, 200, 1500));
     private final IntSetting width = addSetting(new IntSetting("Width", 2, 1, 8));
     private final BooleanSetting includeSelf = addSetting(new BooleanSetting("Include self", false));
+    private final BooleanSetting friends = addSetting(new BooleanSetting("Friend color", true));
+    private static final int FRIEND_COLOR = 0x66D98A;
     private final HandShaderRenderer renderer = new HandShaderRenderer();
     private final Map<UUID, Trail> trails = new HashMap<>();
 
@@ -47,6 +47,7 @@ public final class TrailsModule extends Module {
 
     private static final class Trail {
         net.minecraft.client.multiplayer.ClientLevel level;
+        boolean friend;
         final ArrayDeque<TrailPoint> points = new ArrayDeque<>();
     }
 
@@ -66,9 +67,10 @@ public final class TrailsModule extends Module {
 
         for (Player player : client.level.players()) {
             if (player == client.player && !includeSelf.get()) continue;
-            if (player.isSpectator()) continue;
+            if (player.isSpectator() || player != client.player && (player.isInvisibleTo(client.player) || dev.saturnclient.utils.combat.Targets.bot(player))) continue;
             var trail = trails.computeIfAbsent(player.getUUID(), ignored -> new Trail());
             trail.level = client.level;
+            trail.friend = friends.get() && dev.saturnclient.SaturnClient.FRIENDS.isFriend(player);
             var points = trail.points;
             var position = new Vec3(player.getX(), player.getY() + player.getBbHeight() * 0.5, player.getZ());
             if (points.isEmpty() || points.getLast().position().distanceToSqr(position) > 0.09 * 0.09) {
@@ -106,7 +108,7 @@ public final class TrailsModule extends Module {
                                     previous.subtract(origin), point.position().subtract(origin),
                                     pixelsWide, pixelsTall, width.get());
                             if (corners != null) {
-                                int fill = alpha << 24 | color;
+                                int fill = alpha << 24 | (trail.friend ? FRIEND_COLOR : color);
                                 for (Vec3 corner : corners) {
                                     vertices.addVertex(pose, (float) corner.x, (float) corner.y,
                                             (float) corner.z).setColor(fill);

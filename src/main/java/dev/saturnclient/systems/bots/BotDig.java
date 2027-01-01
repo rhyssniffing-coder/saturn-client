@@ -16,7 +16,8 @@ import java.util.List;
 
 /** Gets out of a hole that no path leads out of, such as a deep crater, by digging one stair after another. */
 final class BotDig {
-    private static final int ROTATION_PRIORITY = 8;
+    /** Below the aim for throwing something, or a potion would wait for the digging and the digging for the potion. */
+    private static final int ROTATION_PRIORITY = 7;
     private static final int TRAPPED_TICKS = 20;
     /** Mining progress per tick below this means tough blocks, like obsidian without a pickaxe. */
     private static final float SLOWEST = 0.01f;
@@ -60,6 +61,10 @@ final class BotDig {
 
     boolean jump() {
         return jump;
+    }
+
+    boolean mining() {
+        return mining;
     }
 
     void stop(Minecraft client) {

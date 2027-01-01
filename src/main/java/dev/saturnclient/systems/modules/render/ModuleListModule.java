@@ -11,6 +11,7 @@ import dev.saturnclient.renderer.TextRenderer;
 import dev.saturnclient.renderer.ThemeColors;
 import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.settings.ModeSetting;
+import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.hud.PlacedHudElement;
 import dev.saturnclient.systems.modules.Category;
 import dev.saturnclient.systems.modules.Module;
@@ -44,10 +45,11 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
     private final BooleanSetting background = addSetting(new BooleanSetting("Background", true));
     private final BooleanSetting accentBar = addSetting(new BooleanSetting("Accent bar", true));
     private final BooleanSetting border = addSetting(new BooleanSetting("Border", false));
+    private final BooleanSetting menuModules = addSetting(new BooleanSetting("Menu modules", false));
     private final HudPlacement placement = new HudPlacement(1, 0, false);
     private final FrameClock clock = new FrameClock();
     private final HudPopAnimation pop = new HudPopAnimation();
-    private static final String[] PLACEHOLDERS = {"Lorem", "Ipsum"};
+    private static final String[] PLACEHOLDERS = {"Your modules", "Show here"};
     private final Map<Object, Entry> entries = new IdentityHashMap<>();
 
     public ModuleListModule() {
@@ -194,8 +196,11 @@ public final class ModuleListModule extends Module implements PlacedHudElement {
         return entry;
     }
 
-    private static boolean listed(Module module) {
-        return module.category() != Category.RENDER && !(module instanceof ClickGuiModule);
+    /** Menu settings such as Cinematic Menu say nothing about the fight, so they stay out unless they are wanted. */
+    private boolean listed(Module module) {
+        if (module.category() == Category.RENDER || module instanceof ClickGuiModule) return false;
+        return menuModules.get() || module.category() != Category.CLIENT && !(module instanceof HudElement)
+                && !(module instanceof dev.saturnclient.systems.modules.player.FriendsModule);
     }
 
     private static boolean shown(Object key, boolean preview) {

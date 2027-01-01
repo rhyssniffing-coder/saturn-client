@@ -239,6 +239,30 @@ public final class HudPlacement {
                 : verticalRange() == 0 ? 0 : Math.min(1, (y - MARGIN) / verticalRange());
     }
 
+    /** Moves the element by a few pixels without snapping. */
+    public void nudge(float stepX, float stepY) {
+        if (width <= 0 || height <= 0) return;
+        centered = false;
+        x = Math.clamp(x + stepX / size, MARGIN, MARGIN + availableWidth());
+        y = Math.clamp(y + stepY / size, MARGIN, MARGIN + availableHeight());
+        horizontal = availableWidth() == 0 ? 0 : (x - MARGIN) / availableWidth();
+        if (horizontalAnchor) {
+            leftAligned = horizontal < 0.5f;
+            rememberEdge();
+        }
+        vertical = y >= MARGIN + availableHeight() - 0.01f ? 1
+                : verticalRange() == 0 ? 0 : Math.min(1, (y - MARGIN) / verticalRange());
+    }
+
+    /** The size the element is growing to, where 1 is normal. */
+    public float targetSize() {
+        return targetSize;
+    }
+
+    public void resetSize() {
+        targetSize = 1;
+    }
+
     private void rememberEdge() {
         anchoredEdge = screenWidth <= MARGIN * 2 ? 0
                 : (x + (leftAligned ? 0 : width) - MARGIN) / (screenWidth - MARGIN * 2);
@@ -246,6 +270,8 @@ public final class HudPlacement {
 
     private float snap(float value, float minimum, float maximum) {
         value = Math.clamp(value, minimum, maximum);
+        // Shift lets an element go anywhere.
+        if (Minecraft.getInstance().hasShiftDown()) return value;
         float reach = EDGE_SNAP / currentScale(Minecraft.getInstance());
         if (value - minimum <= reach) return minimum;
         if (maximum - value <= reach) return maximum;

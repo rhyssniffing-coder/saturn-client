@@ -238,7 +238,12 @@ public class ClickGuiScreen extends Screen {
     }
 
     private float maxBodyHeight() {
-        return Math.max(ROW_HEIGHT * 2, Math.min(ROW_HEIGHT * VISIBLE_MODULES, screenHeight() - SCREEN_MARGIN * 2 - HEADER_HEIGHT - FOOTER_HEIGHT));
+        return Math.max(ROW_HEIGHT * 2, Math.min(ROW_HEIGHT * (overlay ? 11 : VISIBLE_MODULES), usableHeight() - SCREEN_MARGIN * 2 - HEADER_HEIGHT - FOOTER_HEIGHT));
+    }
+
+    /** In the HUD editor the line with the keys and the hotbar stay free below the panel. */
+    private float usableHeight() {
+        return screenHeight() * (overlay ? .855f : 1);
     }
 
     private void layoutPanels() {
@@ -246,7 +251,7 @@ public class ClickGuiScreen extends Screen {
         int perRow = Math.max(1, Math.min(categories.length, (int) ((available + PANEL_GAP) / (PANEL_WIDTH + PANEL_GAP))));
         float rowWidth = perRow * PANEL_WIDTH + (perRow - 1) * PANEL_GAP;
         float left = (screenWidth() - rowWidth) / 2;
-        float top = Math.max(SCREEN_MARGIN, (screenHeight() - HEADER_HEIGHT - FOOTER_HEIGHT - maxBodyHeight()) / 2);
+        float top = Math.max(SCREEN_MARGIN, (usableHeight() - HEADER_HEIGHT - FOOTER_HEIGHT - maxBodyHeight()) / 2);
         for (int i = 0; i < categories.length; i++) {
             float x = left + (i % perRow) * (PANEL_WIDTH + PANEL_GAP);
             float y = top + HEADER_HEIGHT + (i / perRow) * (HEADER_HEIGHT + maxBodyHeight() + FOOTER_HEIGHT + PANEL_GAP);
@@ -275,6 +280,9 @@ public class ClickGuiScreen extends Screen {
     private float windowZoom() {
         return 0.9f + 0.1f * windowPop.value();
     }
+
+    /** Set by the HUD editor to let the panel step back. */
+    float presence = 1;
 
     private float windowOpacity() {
         return FrameClock.smoothStep(Math.clamp(windowPop.value(), 0, 1));
@@ -315,7 +323,7 @@ public class ClickGuiScreen extends Screen {
         lastMouseX = x;
         lastMouseY = y;
         graphics.nextStratum();
-        UniformGuiFade.begin(graphics, windowOpacity());
+        UniformGuiFade.begin(graphics, windowOpacity() * presence);
 
         graphics.nextStratum();
         graphics.pose().pushMatrix();
@@ -326,7 +334,7 @@ public class ClickGuiScreen extends Screen {
             graphics.pose().translate(centerX, centerY);
             graphics.pose().scale(windowZoom());
             graphics.pose().translate(-centerX, -centerY);
-            float opacity = FrameClock.smoothStep(panelFade);
+            float opacity = FrameClock.smoothStep(panelFade) * (dev.saturnclient.systems.modules.render.PostProcessingModule.active() ? 1 : presence);
             for (Panel panel : panels) {
                 boolean top = panel == hoveredPanel;
                 drawPanel(renderer, panel, top ? x : -1, top ? y : -1, opacity);
@@ -476,7 +484,12 @@ public class ClickGuiScreen extends Screen {
         float height = HEADER_HEIGHT + body;
         renderer.opacity(opacity);
         try {
-            glass(renderer, panel.x, top, PANEL_WIDTH, height + FOOTER_HEIGHT * panel.amount, PANEL_RADIUS);
+            // Without Post Processing the glass can't fade, so a plain panel stands in while this one steps back.
+            if (presence < .99f && !dev.saturnclient.systems.modules.render.PostProcessingModule.active()) {
+                renderer.sdf.roundedRect(panel.x, top, PANEL_WIDTH, height + FOOTER_HEIGHT * panel.amount, PANEL_RADIUS, 0xF0303036);
+            } else {
+                glass(renderer, panel.x, top, PANEL_WIDTH, height + FOOTER_HEIGHT * panel.amount, PANEL_RADIUS);
+            }
             float centerY = top + HEADER_HEIGHT / 2;
             float iconX = panel.x + CARD_INSET + 6;
             float titleX = iconX + CATEGORY_ICON + CATEGORY_ICON_GAP;

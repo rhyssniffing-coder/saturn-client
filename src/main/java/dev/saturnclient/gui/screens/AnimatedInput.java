@@ -71,10 +71,10 @@ final class AnimatedInput {
         float centerY = y + height / 2;
         float baseOpacity = renderer.opacity();
         try (var clip = renderer.clips.push(x, y, width, height)) {
-            float presence = placeholderMotion.update(value.isEmpty() && !focused ? 1 : 0, 18, delta);
+            float presence = placeholderMotion.update(!value.isEmpty() ? 0 : focused ? .6f : 1, 18, delta);
             if (presence > 0.001f) {
                 renderer.opacity(baseOpacity * presence);
-                label(renderer, placeholder, x + 1, centerY - 2 * (1 - presence), SaturnStyle.muted());
+                label(renderer, placeholder, x + 1 + (focused ? 4 : 0), centerY, SaturnStyle.muted());
                 renderer.opacity(baseOpacity);
             }
             int cursor = input.getCursorPosition();

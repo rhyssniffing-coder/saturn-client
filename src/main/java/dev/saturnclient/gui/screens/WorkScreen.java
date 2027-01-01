@@ -118,7 +118,7 @@ abstract class WorkScreen extends Screen {
                 r.sdf.shadow(0, 4, W, H, 14, 18, 0x80000000);
                 r.sdf.roundedRect(0, 0, W, H, 14, SaturnStyle.alpha(HudStyle.base(), 0xF4));
                 r.sdf.border(0, 0, W, H, 14, 1, 0x33FFFFFF);
-                PageStyle.heavy(r).draw(title.getString(), 20, 14, 20, 0xFFFFFFFF);
+                PageStyle.heavy(r).draw(HudStyle.caps(title.getString()), 20, 14, 20, 0xFFFFFFFF);
                 draw();
                 if (!still) UiFx.trace(r, 0, 0, W, H, 14, (age - .08f) / .85f, 1.4f, SaturnStyle.accent());
             }
@@ -140,7 +140,7 @@ abstract class WorkScreen extends Screen {
 
     /** One line next to the title. */
     void hint(String line) {
-        float x = 20 + PageStyle.heavy(r).measure(title.getString(), 20).width() + 14;
+        float x = 20 + PageStyle.heavy(r).measure(HudStyle.caps(title.getString()), 20).width() + 14;
         text(line, x, 14, 22, 10.5f, W - x - 16, 0xFFB4B6C6, false);
     }
 

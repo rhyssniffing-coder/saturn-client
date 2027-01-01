@@ -1,5 +1,7 @@
 package dev.saturnclient.systems.config;
 
+import java.util.Comparator;
+import java.io.UncheckedIOException;
 import dev.saturnclient.settings.BindModeSetting;
 import dev.saturnclient.settings.BindSetting;
 import dev.saturnclient.settings.BooleanSetting;
@@ -27,6 +29,7 @@ import dev.saturnclient.systems.modules.player.FullBrightModule;
 import dev.saturnclient.systems.modules.player.MouseTweaksModule;
 import dev.saturnclient.systems.modules.player.VisualRangeModule;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
+import dev.saturnclient.systems.modules.movement.ElytraPilotModule;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
@@ -71,7 +74,7 @@ public final class ConfigManager {
     private static final Set<Class<? extends Module>> PERSONAL = Set.of(FriendsModule.class, AutoReconnectModule.class,
             AntiCrashModule.class, AntiResourcePackModule.class, ChatWaypointsModule.class, MouseTweaksModule.class,
             VisualRangeModule.class, ArmorAlertModule.class, CustomFovModule.class, FullBrightModule.class,
-            CombatDebugModule.class, CombatLabModule.class, CombatProfileModule.class);
+            CombatDebugModule.class, CombatLabModule.class, CombatProfileModule.class, ElytraPilotModule.class);
     private static final DateTimeFormatter BACKUP_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Logger LOGGER = LoggerFactory.getLogger(ConfigManager.class);
@@ -148,6 +151,7 @@ public final class ConfigManager {
         TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         names.addAll(configNames(versionDirectory));
         names.addAll(configNames(directory));
+        for (Path earlier : earlierVersions()) names.addAll(configNames(earlier));
         return List.copyOf(names);
     }
 
@@ -161,6 +165,12 @@ public final class ConfigManager {
     }
 
     public void save(String name) throws IOException {
+        saveCopy(name);
+        manager.get(ServerConfigsModule.class).used(name);
+    }
+
+    /** Saves a backup of the running settings, which does not make it the config in use. */
+    public void saveCopy(String name) throws IOException {
         String valid = validatedName(name);
         Path target = versionDirectory.resolve(valid + ".json");
         backupBeforeUpgrade(target, valid);
@@ -203,16 +213,51 @@ public final class ConfigManager {
 
     private void restoreAutosave() {
         Path source = autosaveFile();
-        if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
-            Path legacy = legacyAutosaveFile();
-            if (!Files.isRegularFile(legacy, LinkOption.NOFOLLOW_LINKS)) return;
-            source = legacy;
+        boolean moved = !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS);
+        if (moved) {
+            source = earlierAutosave();
+            if (source == null) return;
+            LOGGER.info("No settings for Minecraft {} yet, taking over {}", gameVersion, source.getFileName());
         }
         try {
             load(source, false);
         } catch (IOException | RuntimeException error) {
             LOGGER.error("Could not load the Saturn Client autosave", error);
-            SafeFiles.keepUnreadable(source);
+            if (!moved) SafeFiles.keepUnreadable(source);
+        }
+    }
+
+    /** The settings last saved on another Minecraft version, so that a game update doesn't reset everything; or null. */
+    private Path earlierAutosave() {
+        Path newest = null;
+        try (var files = Files.list(directory.getParent())) {
+            newest = files.filter(path -> path.getFileName().toString().matches("autosave-.+\\.json"))
+                    .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .max(Comparator.comparingLong(ConfigManager::modified)).orElse(null);
+        } catch (IOException | UncheckedIOException error) {
+            LOGGER.warn("Could not look for settings of earlier game versions", error);
+        }
+        if (newest != null) return newest;
+        Path legacy = legacyAutosaveFile();
+        return Files.isRegularFile(legacy, LinkOption.NOFOLLOW_LINKS) ? legacy : null;
+    }
+
+    /** The config folders of other Minecraft versions, the one used last first. */
+    private List<Path> earlierVersions() {
+        try (var folders = Files.list(directory)) {
+            return folders.filter(path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+                    .filter(path -> !path.equals(versionDirectory) && !path.getFileName().toString().equals("backups"))
+                    .sorted(Comparator.comparingLong(ConfigManager::modified).reversed()).toList();
+        } catch (IOException | UncheckedIOException error) {
+            return List.of();
+        }
+    }
+
+    private static long modified(Path path) {
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (IOException unreadable) {
+            return 0;
         }
     }
 
@@ -288,6 +333,7 @@ public final class ConfigManager {
         keepPrevious();
         restore(root, label);
         lastOnline = serialize();
+        manager.get(ServerConfigsModule.class).replaced();
         manager.get(DynamicIslandModule.class).configLoaded(label);
     }
 
@@ -360,7 +406,7 @@ public final class ConfigManager {
         if (!(element instanceof JsonPrimitive value) || setting instanceof StringSetting) return null;
         if (shared && (setting instanceof BindSetting || setting instanceof BindModeSetting)) return null;
         if (setting instanceof BooleanSetting) return value.isBoolean() ? value : null;
-        if (setting instanceof ModeSetting mode) return mode.choices().contains(value.getAsString()) ? value : null;
+        if (setting instanceof ModeSetting mode) return mode.accepts(value.getAsString()) ? value : null;
         try {
             if (setting instanceof BindModeSetting) return new JsonPrimitive(BindModeSetting.Mode.valueOf(value.getAsString()).name());
             int number = integer(value);
@@ -373,6 +419,13 @@ public final class ConfigManager {
     }
 
     public void load(String name) throws IOException {
+        load(resolve(name), true);
+        manager.get(ServerConfigsModule.class).used(name);
+    }
+
+    /** Loads the config of the server that was just joined; what was set before stays in "Previous setup". */
+    void loadForServer(String name) throws IOException {
+        keepPrevious();
         load(resolve(name), true);
     }
 
@@ -439,6 +492,8 @@ public final class ConfigManager {
             }
             var modules = moduleElement.getAsJsonObject();
             for (Module module : manager.modules()) {
+                // Which config belongs to which server is not part of a config; only the start of the game brings its switch back.
+                if (module instanceof ServerConfigsModule && autosaveReady) continue;
                 boolean renamedIsland = modules.has("DynamicIslandModule");
                 boolean legacy = !modules.has("StatsModule") && !renamedIsland;
                 String key = module.getClass().getSimpleName();
@@ -457,6 +512,8 @@ public final class ConfigManager {
                 } catch (RuntimeException error) {
                     skipped.add(key + ".enabled");
                 }
+                // A config must never make you take off.
+                if (module instanceof ElytraPilotModule) enabled = false;
                 boolean island = legacy && module instanceof DynamicIslandModule;
                 var settingsOwner = island && modules.has("NotificationsModule")
                         && modules.get("NotificationsModule").isJsonObject()
@@ -547,6 +604,7 @@ public final class ConfigManager {
         String valid = validatedName(name);
         boolean deleted = Files.deleteIfExists(versionDirectory.resolve(valid + ".json"));
         deleted |= Files.deleteIfExists(directory.resolve(valid + ".json"));
+        if (!deleted) deleted = Files.deleteIfExists(resolve(valid));
         if (!deleted) throw new IOException("Config not found");
     }
 
@@ -564,7 +622,12 @@ public final class ConfigManager {
         Path current = versionDirectory.resolve(valid + ".json");
         if (Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS)) return current;
         Path legacy = directory.resolve(valid + ".json");
-        return Files.isRegularFile(legacy, LinkOption.NOFOLLOW_LINKS) ? legacy : current;
+        if (Files.isRegularFile(legacy, LinkOption.NOFOLLOW_LINKS)) return legacy;
+        for (Path folder : earlierVersions()) {
+            Path earlier = folder.resolve(valid + ".json");
+            if (Files.isRegularFile(earlier, LinkOption.NOFOLLOW_LINKS)) return earlier;
+        }
+        return current;
     }
 
     private static JsonObject readRoot(Path path) throws IOException {
@@ -762,7 +825,7 @@ public final class ConfigManager {
         }
         if (setting instanceof ModeSetting mode) {
             String choice = value.getAsString();
-            if (!mode.choices().contains(choice)) return () -> { };
+            if (!mode.accepts(choice)) return () -> { };
             return () -> mode.selectChoice(choice);
         }
         if (setting instanceof StringSetting text) {

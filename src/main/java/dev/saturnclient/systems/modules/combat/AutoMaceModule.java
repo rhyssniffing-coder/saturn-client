@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.utils.combat.MeleeWeapons;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
@@ -28,13 +29,11 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.function.Predicate;
 
 /**
  * Documented state machine (no bypass claims):
@@ -162,7 +161,7 @@ public final class AutoMaceModule extends Module {
         originalSlot = selectedSlot = player.getInventory().getSelectedSlot();
         attackTarget = target;
         if (breakShield) {
-            int axe = prepareWeapon(client, stack -> stack.is(ItemTags.AXES));
+            int axe = prepareWeapon(MeleeWeapons.bestAxe(player.getInventory()));
             if (axe < 0 || !AttributeSwap.attackWithSlot(client, target, axe)) {
                 retryTick = ticks + RETRY_COOLDOWN_TICKS;
                 restore(client);
@@ -183,7 +182,7 @@ public final class AutoMaceModule extends Module {
             restore(client);
             return;
         }
-        int mace = prepareWeapon(client, stack -> stack.is(Items.MACE));
+        int mace = prepareWeapon(MeleeWeapons.bestMace(client.player, attackTarget));
         if (mace < 0 || !AttributeSwap.attackWithSlot(client, attackTarget, mace)) {
             retryTick = ticks + RETRY_COOLDOWN_TICKS;
             restore(client);
@@ -292,8 +291,7 @@ public final class AutoMaceModule extends Module {
         return AttackUtils.aimPoint(target, eyes, aimMode.get().equals("Head"), 0);
     }
 
-    private int prepareWeapon(Minecraft client, Predicate<ItemStack> matches) {
-        int slot = InventoryUtils.findHotbar(client.player.getInventory(), matches);
+    private int prepareWeapon(int slot) {
         if (slot < 0) {
             return -1;
         }

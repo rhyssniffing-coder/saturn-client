@@ -30,6 +30,9 @@ public final class TargetStrafeModule extends Module {
     });
     private final BooleanSetting optimalSpeed = addSetting(new BooleanSetting("Optimal speed", false));
     private final BooleanSetting invisible = addSetting(new BooleanSetting("Invisible", false));
+    private final BooleanSetting avoidEdges = addSetting(new BooleanSetting("Avoid edges", true));
+    private static final double SAFE_DROP = 3;
+    private static final double LOOK_AHEAD = 1.3;
     private static final int TRACK_WINDOW = 4;
     private final Vec3[] history = new Vec3[2 * TRACK_WINDOW + 1];
     private final double[] driftX = new double[PushOrbitPlanner.horizon() + 1];
@@ -79,7 +82,7 @@ public final class TargetStrafeModule extends Module {
             if (window != null) {
                 if (!window.available()) {
                     int lead = Math.clamp(Math.round(radius / 0.3), 0, driftX.length - 1);
-                    return keys(input, yaw, x + driftX[(int) lead], z + driftZ[(int) lead]);
+                    return keys(input, yaw, x + driftX[lead], z + driftZ[lead]);
                 }
                 var plan = PushOrbitPlanner.plan(player, speed.grimContactBoxes(target), driftX, driftZ, window.room(),
                         true, window.lastTick(), input.jump(), yaw, direction, behindX, behindZ);
@@ -107,7 +110,29 @@ public final class TargetStrafeModule extends Module {
             }
             return keys(input, yaw, worldX, worldZ);
         }
+        if (avoidEdges.get() && player.onGround() && !safe(client, player, z * direction + x * correction, -x * direction + z * correction)) {
+            direction = -direction;
+            // Nowhere to circle to: hand the keys back instead of walking over the edge.
+            if (!safe(client, player, z * direction + x * correction, -x * direction + z * correction)) return null;
+        }
         return keys(input, yaw, z * direction + x * correction, -x * direction + z * correction);
+    }
+
+    /** False when a step that way ends over a deep drop, in lava or against a wall. */
+    private static boolean safe(Minecraft client, LocalPlayer player, double worldX, double worldZ) {
+        double length = Math.hypot(worldX, worldZ);
+        if (length < 1.0e-5) return true;
+        var ahead = player.getBoundingBox().move(worldX / length * LOOK_AHEAD, 0, worldZ / length * LOOK_AHEAD).deflate(0.05);
+        if (client.level.getBlockCollisions(player, ahead.move(0, player.maxUpStep() + 0.05, 0)).iterator().hasNext()) {
+            // A single block can be jumped, two cannot.
+            if (client.level.getBlockCollisions(player, ahead.move(0, 1.1, 0)).iterator().hasNext()) return false;
+        }
+        var feet = net.minecraft.core.BlockPos.containing(ahead.getCenter().x, player.getY() + 0.1, ahead.getCenter().z);
+        for (int down = 0; down <= SAFE_DROP; down++) {
+            if (client.level.getFluidState(feet.below(down)).is(net.minecraft.tags.FluidTags.LAVA)) return false;
+        }
+        return client.level.getBlockCollisions(player, ahead.expandTowards(0, -SAFE_DROP, 0)).iterator().hasNext()
+                || !client.level.getFluidState(feet.below()).isEmpty();
     }
 
     private void track(LocalPlayer player, Player target) {

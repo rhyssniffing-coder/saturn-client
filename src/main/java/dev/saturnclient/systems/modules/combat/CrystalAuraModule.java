@@ -88,6 +88,7 @@ public final class CrystalAuraModule extends Module {
     private final BooleanSetting pauseOnKill = addSetting(new BooleanSetting("Pause on kill", true));
     private final BooleanSetting breakLast = addSetting(new BooleanSetting("Break last", true));
     private final HeartsSetting maxSelfDamage = addSetting(new HeartsSetting("Max self damage", 8, 0, 40));
+    private final HeartsSetting minDamage = addSetting(new HeartsSetting("Minimum damage", 0, 0, 20));
     private final BooleanSetting antiSuicide = addSetting(new BooleanSetting("Anti suicide", true));
     private final RaycastSetting raycast = addSetting(new RaycastSetting());
     private final BooleanSetting hurtSync = addSetting(new BooleanSetting("Hurt sync", true));
@@ -275,7 +276,7 @@ public final class CrystalAuraModule extends Module {
                     || !AnchorAuraModule.clearOfPlayers(client, pos))) continue;
             if (!AutoCrystalModule.canPlaceCrystal(client, pos)) continue;
             float damage = damage(client, enemy, pos, !existing, offset);
-            if (damage > 0) candidates.add(new Candidate(pos.immutable(), !existing, damage));
+            if (damage > 0 && damage >= minDamage.get()) candidates.add(new Candidate(pos.immutable(), !existing, damage));
         }
         float best = 0;
         float bestExisting = 0;

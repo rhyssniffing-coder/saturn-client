@@ -33,7 +33,7 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
     private static final float LABEL_SIZE = 9;
     private static final float SMOOTHING = 0.3f;
     private static final long VALUE_INTERVAL = 50_000_000L;
-    private final HudPlacement placement = new HudPlacement(0, 0.6f, false).withCenterSnap();
+    private final HudPlacement placement = new HudPlacement(0, 0.66f, false).withCenterSnap();
     private final SpringAnimation visibility = new SpringAnimation();
     private final SpringAnimation ceiling = new SpringAnimation(1);
     private final FrameClock clock = new FrameClock();
@@ -111,7 +111,7 @@ public final class SpeedGraphModule extends Module implements PlacedHudElement {
                 valueDigits.draw(renderer, x, valueY, (glyphX, glyphY) -> SaturnStyle.text());
                 var small = renderer.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
                 float labelX = x + valueDigits.width() + 6;
-                small.draw("BLOCKS / S", labelX, y + 1, LABEL_SIZE, HudStyle.accent(), true);
+                small.draw("BLOCKS / S", labelX, y + 1, LABEL_SIZE, HudStyle.caption(), true);
                 small.draw(String.format(Locale.ROOT, "BEST %.1f", count == 0 ? 0 : peak()), labelX, y + 11, LABEL_SIZE, SaturnStyle.text(), true);
             }
         } finally {

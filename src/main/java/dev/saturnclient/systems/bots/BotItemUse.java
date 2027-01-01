@@ -20,12 +20,14 @@ final class BotItemUse {
     private static final int TIMEOUT_TICKS = 12;
     private static final float TOLERANCE = 3;
     private static final float STEEP = 80;
+    private static final int STEADY_TICKS = 2;
 
     private Predicate<ItemStack> item;
     private Rotation rotation;
     private boolean jump;
     private boolean jumpNow;
     private boolean used;
+    private boolean steady;
     private int originalSlot = -1;
     private int selectedSlot = -1;
     private int age;
@@ -55,8 +57,25 @@ final class BotItemUse {
         this.jump = jump;
         used = false;
         jumpNow = false;
+        steady = false;
         age = 0;
         return true;
+    }
+
+    /**
+     * Like {@link #begin}, but thrown standing still. A thrown item takes over the movement the server saw last, and when
+     * the connection delivers several ticks at once that is several ticks of movement: a pearl thrown out of a jump
+     * then flies 50 blocks too far.
+     */
+    boolean beginSteady(Minecraft client, Predicate<ItemStack> item, Rotation rotation) {
+        if (!client.player.onGround() || !begin(client, item, rotation, false)) return false;
+        steady = true;
+        return true;
+    }
+
+    /** Whether the bot has to stand still on the ground for the throw. */
+    boolean steady() {
+        return busy() && steady && !used;
     }
 
     void tick() {
@@ -74,6 +93,7 @@ final class BotItemUse {
             finish(client);
             return false;
         }
+        if (steady && (age <= STEADY_TICKS || !player.onGround())) return false;
         Rotation sent = SaturnClient.ROTATIONS.serverRotation();
         if (sent == null || Math.abs(sent.pitch() - rotation.pitch()) > TOLERANCE
                 || Math.abs(rotation.pitch()) < STEEP

@@ -5,6 +5,7 @@ import dev.saturnclient.SaturnClient;
 import dev.saturnclient.audio.SaturnSounds;
 import dev.saturnclient.audio.UiSounds;
 import dev.saturnclient.renderer.FrameClock;
+import dev.saturnclient.renderer.HudStyle;
 import dev.saturnclient.renderer.ObservatoryPalette;
 import dev.saturnclient.renderer.Renderer2D;
 import dev.saturnclient.renderer.SaturnStyle;
@@ -32,13 +33,12 @@ import dev.saturnclient.systems.stars.StarAudio;
 import dev.saturnclient.systems.stars.StarBank;
 import dev.saturnclient.systems.stars.StarCatcherModule;
 import dev.saturnclient.systems.stars.StarHud;
-import dev.saturnclient.systems.hud.HudElement;
 import dev.saturnclient.systems.bots.BotQueue;
 import dev.saturnclient.systems.modules.Category;
+import dev.saturnclient.systems.modules.Favorites;
 import dev.saturnclient.systems.modules.Module;
 import dev.saturnclient.systems.modules.ModuleManager;
 import dev.saturnclient.systems.modules.client.ClickGuiModule;
-import dev.saturnclient.systems.modules.render.DynamicIslandModule;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -74,6 +74,8 @@ public final class OgModernScreen extends Screen {
     private static final int TRACK = 0xFF4C4C4C;
     private static final int CREAM = 0xFFE4E4E4;
     private static final int MUTED = 0xFFA0A0A0;
+    /** Longest text a setting takes; a macro with several commands needs some room. */
+    private static final int TEXT_MAX = 240;
     private static final int FAINT = 0xFF8A8A8A;
     private static final int HEART_FULL = 0xFFFC1313;
     private static final int HEART_EMPTY = 0xFF767575;
@@ -464,7 +466,18 @@ public final class OgModernScreen extends Screen {
         // Descriptions match from the start of a word: "aim" finds "aimed" but not "claimed".
         return module.name().toLowerCase(Locale.ROOT).contains(needle)
                 || compact(module.name()).contains(compact(needle))
-                || (" " + module.description().toLowerCase(Locale.ROOT)).contains(" " + needle);
+                || (" " + module.description().toLowerCase(Locale.ROOT)).contains(" " + needle)
+                || matchingSetting(module, needle) != null;
+    }
+
+    /** The setting a search points to, for words that are in neither the name nor the description. */
+    private static Setting<?> matchingSetting(Module module, String needle) {
+        if (needle.length() < 3) return null;
+        for (Setting<?> setting : module.settings()) {
+            if (setting.isVisible() && canReset(setting) && !setting.name().equals("Bind mode")
+                    && (" " + setting.label().toLowerCase(Locale.ROOT)).contains(" " + needle)) return setting;
+        }
+        return null;
     }
 
     /** Lets "killaura" find Kill Aura. */
@@ -472,7 +485,27 @@ public final class OgModernScreen extends Screen {
         return text.toLowerCase(Locale.ROOT).replace(" ", "");
     }
 
+    private List<Module> foundModules = List.of();
+    private String foundFor;
+    private long foundAt;
+
+    /** A search reads every name, description and setting, and several parts of one frame ask for it, so its result is kept for a moment. */
     private List<Module> visibleModules() {
+        if (query.isBlank()) {
+            foundFor = null;
+            return findModules();
+        }
+        String wanted = query + '\n' + friendsOnly + activeOnly;
+        long now = System.nanoTime();
+        if (!wanted.equals(foundFor) || now - foundAt > 150_000_000L) {
+            foundModules = findModules();
+            foundFor = wanted;
+            foundAt = now;
+        }
+        return new ArrayList<>(foundModules);
+    }
+
+    private List<Module> findModules() {
         String needle = query.strip().toLowerCase(Locale.ROOT);
         List<Module> result = new ArrayList<>();
         // An active search looks across every category; the rail filter only
@@ -493,13 +526,16 @@ public final class OgModernScreen extends Screen {
         }
         // Name matches first, then modules that only mention the word in their description.
         if (!needle.isEmpty()) result.sort(java.util.Comparator.comparingInt(module -> searchRank(module, needle)));
+        // Modules with a star lead every list, in their usual order.
+        else if (Favorites.any()) result.sort(java.util.Comparator.comparingInt(module -> Favorites.has(module) ? 0 : 1));
         return result;
     }
 
     private static int searchRank(Module module, String needle) {
         String name = module.name().toLowerCase(Locale.ROOT);
         String joined = compact(name), wanted = compact(needle);
-        return name.startsWith(needle) || joined.startsWith(wanted) ? 0 : name.contains(needle) || joined.contains(wanted) ? 1 : 2;
+        return name.startsWith(needle) || joined.startsWith(wanted) ? 0 : name.contains(needle) || joined.contains(wanted) ? 1
+                : (" " + module.description().toLowerCase(Locale.ROOT)).contains(" " + needle) ? 2 : 3;
     }
 
     private boolean searchActive() {
@@ -719,6 +755,11 @@ public final class OgModernScreen extends Screen {
                     // downsample high and the pass count low to stay responsive.
                     renderer.blur.backdropSaturated(renderer, 0, 0, width, height, 5, 3, 0xFFFFFFFF);
                     graphics.nextStratum();
+                    // A light veil, so that white text also reads in front of a bright sky.
+                    renderer.sdf.gradientRoundedRect(0, 0, width, height, 0, 0x3D07070E, 0x5207070E, 0x5207070E, 0x3D07070E);
+                } else if (!themedBackdrop) {
+                    // Without the blur everything behind stays sharp; the menu would be unreadable on top of it.
+                    renderer.sdf.gradientRoundedRect(0, 0, width, height, 0, 0xC907070E, 0xE007070E, 0xE007070E, 0xC907070E);
                 }
                 if (!themedBackdrop && !owner.reduceMotion()) {
                     dev.saturnclient.renderer.ThemeBackdrop.drift(renderer, owner.theme(), width, height, orbitTime);
@@ -763,6 +804,8 @@ public final class OgModernScreen extends Screen {
 
     private float orbitScale() {
         float fit = Math.min(width / 1662f, height / 928f) * Math.clamp(owner.guiScale(), .6f, 1.4f);
+        // In a small window everything grows a little, or the text would be too small to read.
+        fit *= Math.clamp(1 + (1000 - minecraft.getWindow().getHeight()) / 1800f, 1, 1.22f);
         // The planet always keeps some room beside the two panels.
         return Math.min(fit, width / 1360f);
     }
@@ -782,7 +825,10 @@ public final class OgModernScreen extends Screen {
         return .30f + .70f * (1 + 2.4f * t * t * t + 1.4f * t * t);
     }
     private float orbitCx() { return width / 2f + (orbitCardRest() / 2 - width / 2f) * orbitSphereFade; }
-    private float orbitCy() { return height / 2f + 8 * orbitScale(); }
+    private float orbitCy() {
+        // Where the menu is enlarged, the planet moves up to leave room for the themes below it.
+        return height / 2f + 8 * orbitScale() - Math.max(0, 860 * orbitScale() - height) * .5f;
+    }
     private boolean orbitSidePanel() { return orbitViewCategory() >= 0; }
 
     private float orbitCardW() {
@@ -818,6 +864,11 @@ public final class OgModernScreen extends Screen {
     private float[] orbitGearRect(float[] cell) {
         float s = orbitScale();
         return new float[]{cell[0] + cell[2] - 80 * s, cell[1] + cell[3] / 2 - 11 * s, 24 * s, 22 * s};
+    }
+
+    private float[] orbitStarRect(float[] cell) {
+        float s = orbitScale();
+        return new float[]{cell[0] + cell[2] - 107 * s, cell[1] + cell[3] / 2 - 11 * s, 24 * s, 22 * s};
     }
 
     private int orbitCellAt(float mx, float my) {
@@ -1035,7 +1086,34 @@ public final class OgModernScreen extends Screen {
         return new float[]{orbitCx() + x * c - y * n, orbitCy() + x * n + y * c};
     }
 
-    private double orbitAngle(int index) { return orbitSpin + index * Math.PI * 2 / ORBIT_NAMES.length; }
+    private double orbitAngle(int index) { return evenAngle(orbitSpin + index * Math.PI * 2 / ORBIT_NAMES.length); }
+
+    /** Share of the flattened ring's length that lies before each of these equal steps of angle. */
+    private static final float[] RING_LENGTH = ringLength();
+
+    private static float[] ringLength() {
+        float[] length = new float[361];
+        for (int i = 1; i < length.length; i++) {
+            double from = Math.toRadians(i - 1), to = Math.toRadians(i);
+            length[i] = length[i - 1] + (float) Math.hypot(Math.sin(to) - Math.sin(from), RING_OPEN * (Math.cos(to) - Math.cos(from)));
+        }
+        for (int i = 0; i < length.length; i++) length[i] /= length[360];
+        return length;
+    }
+
+    /** Spreads the categories evenly along the ring; equal angles would crowd them at its two ends. */
+    private static double evenAngle(double angle) {
+        double turns = Math.floor(angle / (Math.PI * 2));
+        float share = (float) (angle / (Math.PI * 2) - turns);
+        int low = 0, high = 360;
+        while (high - low > 1) {
+            int middle = (low + high) / 2;
+            if (RING_LENGTH[middle] <= share) low = middle;
+            else high = middle;
+        }
+        float span = RING_LENGTH[high] - RING_LENGTH[low];
+        return turns * Math.PI * 2 + Math.toRadians(low + (span <= 0 ? 0 : (share - RING_LENGTH[low]) / span));
+    }
 
     /** How near a category is to the viewer: 0 behind the planet, 1 in front. */
     private float orbitNear(int index) { return ((float) Math.cos(orbitAngle(index)) + 1) / 2; }
@@ -1121,16 +1199,6 @@ public final class OgModernScreen extends Screen {
         return r.text.withFont(TextRenderer.Font.INTER_SEMIBOLD);
     }
 
-    private void orbitLogo(Renderer2D r, float x, float y, float size) {
-        r.sdf.circle(x, y, size * .28f, 0xFFF0F0F0);
-        for (int i = 0; i < 64; i++) {
-            double a = i * Math.PI / 32, b = (i+1) * Math.PI / 32;
-            float ax = size * .54f * (float)Math.cos(a), ay = size * .15f * (float)Math.sin(a);
-            float bx = size * .54f * (float)Math.cos(b), by = size * .15f * (float)Math.sin(b);
-            r.sdf.roundLine(x + ax*.91f + ay*.42f, y - ax*.42f + ay*.91f,
-                x + bx*.91f + by*.42f, y - bx*.42f + by*.91f, Math.max(.65f,size*.035f), 0xFFFFFFFF);
-        }
-    }
     private void orbitText(Renderer2D r, String text, float x, float y, float size, int color) {
         drawLabel(r.text, text, x-r.text.measure(text,size).width()/2, y, size, color);
     }
@@ -1201,7 +1269,23 @@ public final class OgModernScreen extends Screen {
         }
     }
 
+    private final int[] orbitRunning = new int[ORBIT_NAMES.length];
+
+    /** Counts the modules that are on, per category with a module list. */
+    private void countRunning() {
+        java.util.Arrays.fill(orbitRunning, 0);
+        for (Module module : manager.modules()) {
+            if (!module.isEnabled()) continue;
+            Category category = module.category();
+            if (category == Category.CLIENT || category == Category.BOTS && module instanceof dev.saturnclient.systems.bots.BotStatusModule) continue;
+            for (int i = 0; i < orbitRunning.length; i++) {
+                if (categoryAtRail(ORBIT_RAIL[i]) == category) orbitRunning[i]++;
+            }
+        }
+    }
+
     private void drawOrbit3d(Renderer2D r, float mx, float my, float cx, float cy, float size) {
+        countRunning();
         int accent = owner.accentColor() | 0xFF000000;
         int hot = overPanels(mx, my) ? -1 : orbitTileAt(mx, my);
         // The categories always circle the planet counter-clockwise. They slow down under the cursor, so they are
@@ -1303,7 +1387,10 @@ public final class OgModernScreen extends Screen {
             float x = cx + ex * c - ey * n, y = cy + ex * n + ey * c;
             float k = 1 - i / (float) steps;
             if (i < steps && Math.sin(angle) >= 0 == front) {
-                r.sdf.roundLine(px, py, x, y, Math.max(.5f, radius * .032f * k), ObservatoryPalette.alpha(light, .85f * k * k * shown));
+                // Each piece stops a little short: overlapping see-through ends would show as beads.
+                float thick = Math.max(.5f, radius * .032f * k), dx = x - px, dy = y - py;
+                float cut = Math.min(.45f, thick * .40f / Math.max(.01f, (float) Math.hypot(dx, dy)));
+                r.sdf.roundLine(px + dx * cut, py + dy * cut, x - dx * cut, y - dy * cut, thick, ObservatoryPalette.alpha(light, .85f * k * k * shown));
             }
             px = x;
             py = y;
@@ -1372,6 +1459,18 @@ public final class OgModernScreen extends Screen {
             StarArt.padlock(r, p[0] + radius * .78f, p[1] - radius * .70f, radius * .74f, 0, StarArt.GOLD, 1);
         }
         r.textures.icon(orbitIcon(i), p[0] - icon / 2, p[1] - icon / 2, icon, ObservatoryPalette.mix(0xFFD9DBE8, 0xFFFFFFFF, Math.max(near, lit)));
+
+        int running = orbitRunning[i];
+        if (running > 0) {
+            // How many modules of this category are switched on.
+            TextRenderer small = semibold(r);
+            String count = Integer.toString(running);
+            float text = radius * .42f, h = radius * .62f, w = Math.max(h, small.measure(count, text).width() + h * .55f);
+            float bx = p[0] + radius * .74f - w / 2, by = p[1] - radius * .78f - h / 2;
+            r.sdf.roundedRect(bx - line, by - line, w + line * 2, h + line * 2, h / 2 + line, 0xFF0B0B12);
+            r.sdf.roundedRect(bx, by, w, h, h / 2, ObservatoryPalette.mix(accent, 0xFFFFFFFF, .12f));
+            drawLabel(small, count, bx + (w - small.measure(count, text).width()) / 2, by + h / 2, text, HudStyle.on(accent));
+        }
 
         float[] plate = orbitPlate(i);
         r.sdf.roundedRect(plate[0], plate[1], plate[2], plate[3], plate[3] / 2, ObservatoryPalette.mix(0xC70B0B12, ObservatoryPalette.alpha(ObservatoryPalette.shade(accent, .50f), .92f), lit));
@@ -1458,9 +1557,20 @@ public final class OgModernScreen extends Screen {
 
     /** Index of the header button (HUD, SETTINGS, MENU) under the cursor, or -1. */
     private int orbitNavAt(float mx, float my) {
-        float pillH = 30 * orbitScale();
-        if (!inside(mx, my, width * .685f, height * .135f - pillH / 2, width * .20f, pillH)) return -1;
-        return mx < width * .75f ? 0 : mx < width * .82f ? 1 : 2;
+        float[] pill = orbitNavRect();
+        if (!inside(mx, my, pill[0], pill[1], pill[2], pill[3])) return -1;
+        return Math.clamp((int) ((mx - pill[0]) / pill[2] * 3), 0, 2);
+    }
+
+    /** Lines up with the right edge of the panels below it. */
+    private float[] orbitNavRect() {
+        float s = orbitScale(), w = Math.min(width * .24f, 372 * s), h = 32 * s;
+        return new float[]{width - 28 * s - w, orbitCardY() - 14 * s - h, w, h};
+    }
+
+    /** The header button that belongs to what is open now, or -1. */
+    private int orbitNavOpen() {
+        return orbitCategory < 0 ? -1 : categoryAtRail(railIndex) == Category.CLIENT ? 1 : 2;
     }
 
     private void clickOrbitNav(int item) {
@@ -1480,13 +1590,14 @@ public final class OgModernScreen extends Screen {
         drawLabel(r.text, "CLIENT", width * .16f, height * .15f, size * .1f, 0xFFE4E4EC);
 
         // Navigation pill: HUD / SETTINGS / MENU (same click zones as before).
-        float pillX = width * .685f, pillW = width * .20f, pillH = 30 * s, pillY = height * .135f - pillH / 2;
+        float[] pill = orbitNavRect();
+        float pillX = pill[0], pillY = pill[1], pillW = pill[2], pillH = pill[3];
         orbitCapsule(r, pillX, pillY, pillW, pillH, 0);
         String[] items = {"HUD", "SETTINGS", "MENU"};
-        float[] edges = {pillX, width * .75f, width * .82f, pillX + pillW};
-        int over = orbitNavAt(mx, my);
-        float navOn = uiAnim("nav-on", over >= 0 ? 1 : 0, 14);
-        if (over >= 0) navAt = over;
+        float[] edges = {pillX, pillX + pillW / 3, pillX + pillW * 2 / 3, pillX + pillW};
+        int over = orbitNavAt(mx, my), lit = over >= 0 ? over : orbitNavOpen();
+        float navOn = uiAnim("nav-on", lit < 0 ? 0 : over >= 0 ? 1 : .6f, 14);
+        if (lit >= 0) navAt = lit;
         // One light that glides between the three buttons.
         if (navOn < .05f) uiAnims.remove("nav-x");
         float navX = uiAnim("nav-x", navAt, 20);
@@ -1602,22 +1713,25 @@ public final class OgModernScreen extends Screen {
     private void orbitGlass(Renderer2D r, float x, float y, float w, float h, float radius, float line) {
         r.sdf.shadow(x, y + 8 * line, w, h, radius, 18 * line, 0x66000000);
         // The glass does not follow the opacity by itself: it would stand there in full until the panel is gone.
-        r.blur.liquidGlass(r, x, y, w, h, radius, ObservatoryPalette.alpha(0xFF0D0D13, r.opacity()), 0, .74f, .5f);
-        r.sdf.gradientRoundedRect(x, y, w, h, radius, 0x24FFFFFF, 0x05FFFFFF, 0x0AFFFFFF, 0x14FFFFFF);
-        r.sdf.gradientBorder(x, y, w, h, radius, 1.8f * line, 0xD9FFFFFF, 0x99FFFFFF, 0x66FFFFFF, 0x80FFFFFF);
+        r.blur.liquidGlass(r, x, y, w, h, radius, ObservatoryPalette.alpha(0xFF0B0B12, r.opacity()), 0, .86f, .5f);
+        int accent = owner.accentColor() | 0xFF000000;
+        r.sdf.gradientRoundedRect(x, y, w, h, radius, ObservatoryPalette.alpha(ObservatoryPalette.mix(accent, 0xFFFFFFFF, .35f), .15f), 0x04FFFFFF,
+                0x06FFFFFF, ObservatoryPalette.alpha(accent, .06f));
+        r.sdf.gradientBorder(x, y, w, h, radius, 1.5f * line, 0xA6FFFFFF, 0x59FFFFFF, 0x33FFFFFF, 0x4DFFFFFF);
     }
 
     /** Raised row or button on the glass; {@code lit} 0..1 fills it with the accent. */
     private void orbitBevel(Renderer2D r, float x, float y, float w, float h, float radius, float line, float hover, float lit) {
         int accent = owner.accentColor() | 0xFF000000;
-        r.sdf.gradientRoundedRect(x, y, w, h, radius, ObservatoryPalette.mix(0x40FFFFFF, 0x5CFFFFFF, hover),
-                0x59000000, 0x73000000, ObservatoryPalette.mix(0x1CFFFFFF, 0x38FFFFFF, hover));
+        r.sdf.gradientRoundedRect(x, y, w, h, radius, ObservatoryPalette.mix(0x26FFFFFF, 0x42FFFFFF, hover),
+                0x2E000000, 0x40000000, ObservatoryPalette.mix(0x14FFFFFF, 0x2BFFFFFF, hover));
         if (lit > .01f) {
             r.sdf.gradientRoundedRect(x, y, w, h, radius, ObservatoryPalette.alpha(accent, .50f * lit),
                     ObservatoryPalette.alpha(accent, .34f * lit), ObservatoryPalette.alpha(accent, .16f * lit), ObservatoryPalette.alpha(accent, .24f * lit));
         }
-        r.sdf.gradientBorder(x, y, w, h, radius, 1.1f * line, ObservatoryPalette.mix(0x80FFFFFF, 0xE6FFFFFF, Math.max(hover, lit * .6f)),
-                ObservatoryPalette.mix(0xB3FFFFFF, 0xFFFFFFFF, hover), 0x40FFFFFF, 0x2EFFFFFF);
+        r.sdf.gradientBorder(x, y, w, h, radius, 1.1f * line, ObservatoryPalette.mix(0x4DFFFFFF, 0xCCFFFFFF, Math.max(hover, lit * .6f)),
+                ObservatoryPalette.mix(0x38FFFFFF, 0xB3FFFFFF, hover), ObservatoryPalette.mix(0x1FFFFFFF, 0x52FFFFFF, hover),
+                ObservatoryPalette.mix(0x26FFFFFF, 0x59FFFFFF, hover));
     }
 
     private void drawOrbitCard(Renderer2D r, GuiGraphicsExtractor graphics, float mx, float my) {
@@ -1690,14 +1804,13 @@ public final class OgModernScreen extends Screen {
         float tx = orbitContentX() + 38 * s, tw = chip[0] - tx - 8 * s;
         tx += shift * .6f;
         try (var page = r.pushOpacity(turned)) {
-        if (orbitPageView()) {
-            TextRenderer heavy = PageStyle.heavy(r);
-            heavy.draw(title, tx, heavy.topInBox(y + 14 * s, 26 * s, 25 * s), 25 * s, 0xFFFFFFFF);
-            drawLabel(r.text, fit(r.text, sub, 11 * s, tw), tx, y + 54 * s, 11 * s, 0xFFC0C2D0);
-        } else {
-            drawLabel(bold, fit(bold, title, 19 * s, tw), tx, y + 28 * s, 19 * s, 0xFFFFFFFF);
-            drawLabel(r.text, fit(r.text, sub, 10.5f * s, tw), tx, y + 47 * s, 10.5f * s, 0xFFC0C2D0);
-        }
+        // The same heavy capitals on the lists and the wide pages.
+        TextRenderer heavy = PageStyle.heavy(r);
+        String heading = HudStyle.caps(title);
+        float headSize = (orbitPageView() ? 24 : 20) * s;
+        while (headSize > 11 * s && heavy.measure(heading, headSize).width() > tw) headSize -= s;
+        heavy.draw(heading, tx, heavy.topInBox(y + 16 * s, 24 * s, headSize), headSize, 0xFFFFFFFF);
+        drawLabel(r.text, fit(r.text, sub, 11 * s, tw), tx, y + 51 * s, 11 * s, 0xFFC0C2D0);
         }
 
         if (!orbitPageView()) drawOrbitSearch(r, mx, my, s, accent);
@@ -1842,6 +1955,7 @@ public final class OgModernScreen extends Screen {
         int first = (int) (orbitScroll / stride);
         if (orbitCursor >= modules.size()) orbitCursor = modules.size() - 1;
         int hot = orbitCursor >= 0 ? orbitCursor : orbitCellAt(mx, my);
+        tipText = null;
 
         try (var clip = r.clips.push(bodyX - 6 * s, bodyY, bodyW + 12 * s, bodyH)) {
             if (modules.isEmpty()) {
@@ -1852,6 +1966,11 @@ public final class OgModernScreen extends Screen {
             }
             for (int i = 0; i < modules.size(); i++) {
                 float[] c = orbitCellRect(i);
+                // Rows glide to their new place when a star or a search puts them in another order.
+                float[] place = orbitPlaces.computeIfAbsent(modules.get(i), key -> new float[]{-1});
+                if (place[0] < 0 || owner.reduceMotion() || Math.abs(place[0] - i) < .004f) place[0] = i;
+                else place[0] = FrameClock.approach(place[0], i, 15, deltaTime);
+                c[1] += Math.clamp(place[0] - i, -4, 4) * stride;
                 if (c[1] + c[3] < bodyY) continue;
                 if (c[1] > bodyY + bodyH) break;
                 drawOrbitCell(r, modules.get(i), i, c, mx, my, i == hot, Math.max(0, i - first), accent);
@@ -1864,6 +1983,59 @@ public final class OgModernScreen extends Screen {
             r.sdf.roundedRect(bodyX + bodyW + 7 * s, bodyY, 3 * s, bodyH, 1.5f * s, 0x1FFFFFFF);
             r.sdf.roundedRect(bodyX + bodyW + 7 * s, pos, 3 * s, thumb, 1.5f * s, 0xD9FFFFFF);
         }
+        drawOrbitTip(r);
+    }
+
+    private final java.util.IdentityHashMap<Module, float[]> orbitPlaces = new java.util.IdentityHashMap<>();
+    private String tipText;
+    private Module tipModule;
+    private float tipAge, tipX, tipY, tipW;
+
+    /** The whole description of a row that had to cut it off, shown once the mouse rests there. */
+    private void drawOrbitTip(Renderer2D r) {
+        float s = orbitScale();
+        if (tipText == null || orbitDetail != null) {
+            tipModule = null;
+            tipAge = 0;
+            return;
+        }
+        float show = owner.reduceMotion() ? tipAge > .35f ? 1 : 0 : easeOutCubic((tipAge - .35f) / .16f);
+        if (show <= .01f) return;
+        float pad = 11 * s, size = 10.5f * s, w = tipW, h = r.text.measureWrapped(tipText, size, w - pad * 2).height() + pad * 1.6f;
+        float y = tipY + (ORBIT_CELL_H + 4) * s;
+        boolean above = y + h > orbitCardY() + orbitCardH() - 8 * s;
+        if (above) y = tipY - h - 4 * s;
+        y += (above ? 1 : -1) * (1 - show) * 5 * s;
+        r.graphics().nextStratum();
+        try (var fade = r.pushOpacity(show)) {
+            r.sdf.shadow(tipX, y + 4 * s, w, h, 10 * s, 14 * s, 0x99000000);
+            r.sdf.roundedRect(tipX, y, w, h, 10 * s, 0xFA14141D);
+            r.sdf.border(tipX, y, w, h, 10 * s, 1.1f * s, ObservatoryPalette.alpha(ObservatoryPalette.mix(owner.accentColor() | 0xFF000000, 0xFFFFFFFF, .25f), .8f));
+            r.text.drawWrapped(tipText, tipX + pad, y + pad * .8f, size, w - pad * 2, 0xFFEDEEF5);
+        }
+    }
+
+    /** The name of a module, with the part that was searched for in the colour of the theme. */
+    private void drawModuleName(Renderer2D r, TextRenderer font, String name, float x, float cy, float size) {
+        String needle = query.strip().toLowerCase(Locale.ROOT);
+        int at = needle.isEmpty() ? -1 : name.toLowerCase(Locale.ROOT).indexOf(needle);
+        if (at < 0) {
+            drawLabel(font, name, x, cy, size, 0xFFFFFFFF);
+            return;
+        }
+        float from = x + font.measure(name.substring(0, at), size).width(), w = font.measure(name.substring(at, at + needle.length()), size).width();
+        r.sdf.roundedRect(from - 1.5f * orbitScale(), cy - size * .62f, w + 3 * orbitScale(), size * 1.24f, 3 * orbitScale(),
+                ObservatoryPalette.alpha(owner.accentColor() | 0xFF000000, .75f));
+        drawLabel(font, name, x, cy, size, 0xFFFFFFFF);
+    }
+
+    private static void starIcon(Renderer2D r, float cx, float cy, float size, int color) {
+        r.textures.icon(SaturnClient.id("icons/clickgui/star.png"), cx - size / 2, cy - size / 2, size, color);
+    }
+
+    private void toggleFavorite(Module module) {
+        boolean on = Favorites.toggle(module);
+        sound(SaturnSounds.TAB, on ? 1.2f : .85f);
     }
 
     /** Sideways offset of a padlock that was just clicked. */
@@ -1926,7 +2098,12 @@ public final class OgModernScreen extends Screen {
             boolean listening = binding == module.bind();
             String bind = listening ? "Press a key" : module.bind().displayValue();
             float[] gear = orbitGearRect(new float[]{x, y, w, h});
-            float textX = x + (14 + 3 * hover) * s, right = gear[0] - 6 * s;
+            float[] star = orbitStarRect(new float[]{x, y, w, h});
+            boolean favorite = Favorites.has(module);
+            float starred = uiAnim(module.name(), favorite ? 1 : 0, 14);
+            // The buttons only take room on the row that shows them.
+            boolean buttons = hot || module == orbitDetail;
+            float textX = x + (14 + 3 * hover) * s, right = (buttons ? star[0] - 6 * s : x + w - 56 * s);
             if (listening || !bind.equalsIgnoreCase("None")) {
                 bind = fit(bold, bind, 9 * s, 90 * s);
                 float chipW = bold.measure(bind, 9 * s).width() + 14 * s, chipH = 18 * s;
@@ -1937,20 +2114,43 @@ public final class OgModernScreen extends Screen {
                 right -= 6 * s;
             }
             float textW = right - textX;
-            drawLabel(bold, fit(bold, module.name(), 13.5f * s, textW), textX, y + 19 * s, 13.5f * s, 0xFFFFFFFF);
+            String shownName = fit(bold, module.name(), 13.5f * s, textW - 16 * s);
+            drawModuleName(r, bold, shownName, textX, y + 19 * s, 13.5f * s);
+            if (starred > .02f) {
+                float sx = textX + bold.measure(shownName, 13.5f * s).width() + 11 * s;
+                starIcon(r, sx, y + 19 * s, 12.5f * s * starred, StarArt.GOLD);
+            }
             BotUnlock lock = module.locked() ? BotUnlock.of(module) : null;
             if (lock != null) {
                 BotTutorial.drawLock(r, lock, x, y, w, h, s, hover, lockShake(module), accent);
                 return;
             }
             String info = searchActive() || activeOnly ? module.category().title() + "  \u00b7  " + module.description() : module.description();
-            drawLabel(r.text, orbitInfoLine(r.text, module, info, 9.5f * s, textW), textX, y + 37 * s, 9.5f * s,
-                    ObservatoryPalette.mix(0xFFB4B6C4, 0xFFECEDF4, Math.max(on, hover)));
+            String needle = query.strip().toLowerCase(Locale.ROOT);
+            if (!needle.isEmpty() && searchRank(module, needle) == 3) {
+                Setting<?> found = matchingSetting(module, needle);
+                if (found != null) info = module.category().title() + "  \u00b7  Setting: " + found.label();
+            }
+            String line = orbitInfoLine(r.text, buttons ? module : module.bind(), info, 10 * s, textW);
+            drawLabel(r.text, line, textX, y + 37 * s, 10 * s, ObservatoryPalette.mix(0xFFC3C5D2, 0xFFF1F2F8, Math.max(on, hover)));
+            if (hot && !line.equals(info)) {
+                if (tipModule != module) {
+                    tipModule = module;
+                    tipAge = 0;
+                }
+                tipAge += Math.min(deltaTime, .05f);
+                tipText = module.description();
+                tipX = x;
+                tipY = y;
+                tipW = w;
+            }
 
             float show = module == orbitDetail ? 1 : hover;
             if (show > .02f) {
-                boolean gearHot = inside(mx, my, gear[0], gear[1], gear[2], gear[3]);
+                boolean gearHot = inside(mx, my, gear[0], gear[1], gear[2], gear[3]), starHot = inside(mx, my, star[0], star[1], star[2], star[3]);
                 try (var gearFade = r.pushOpacity(show)) {
+                    r.sdf.roundedRect(star[0], star[1], star[2], star[3], 7 * s, starHot ? ObservatoryPalette.alpha(StarArt.GOLD, .38f) : 0x40FFFFFF);
+                    starIcon(r, star[0] + star[2] / 2, cy, 14 * s, ObservatoryPalette.mix(0xFFFFFFFF, StarArt.GOLD, Math.max(starred, starHot ? 1 : 0)));
                     r.sdf.roundedRect(gear[0], gear[1], gear[2], gear[3], 7 * s, gearHot ? ObservatoryPalette.alpha(accent, .8f) : 0x40FFFFFF);
                     for (int d = -1; d <= 1; d++) r.sdf.circle(gear[0] + gear[2] / 2 + d * 5 * s, cy, 1.5f * s, 0xFFFFFFFF);
                 }
@@ -2027,13 +2227,18 @@ public final class OgModernScreen extends Screen {
         try (var clip = r.clips.push(bodyX, bodyY, bodyW, bodyH)) {
             if (friends.isEmpty()) {
                 boolean noneSaved = SaturnClient.FRIENDS.list().isEmpty();
-                drawLabel(r.text, noneSaved ? "No friends added yet" : "No matching friends",
-                        bodyX + 10 * s, bodyY + 26 * s, 12 * s, 0xFFB0B0B0);
                 String candidate = friendToAdd();
-                drawLabel(r.text, candidate != null ? "Press Enter to add " + candidate + "."
-                                : noneSaved ? "Type a name in the search box, or middle-click a player in game."
-                                : "Try a different search.",
-                        bodyX + 10 * s, bodyY + 46 * s, 8.5f * s, 0xFF8A8A8A);
+                float cx = bodyX + bodyW / 2, cy = bodyY + bodyH * .36f, disc = 27 * s;
+                int accent = owner.accentColor() | 0xFF000000;
+                r.sdf.circle(cx, cy, disc, ObservatoryPalette.alpha(accent, .22f));
+                r.sdf.border(cx - disc, cy - disc, disc * 2, disc * 2, disc, 1.2f * s, ObservatoryPalette.alpha(accent, .7f));
+                r.textures.icon(SaturnClient.id("icons/clickgui/friend.png"), cx - 14 * s, cy - 14 * s, 28 * s, 0xFFFFFFFF);
+                TextRenderer bold = semibold(r);
+                String head = candidate != null ? "Add " + candidate + "?" : noneSaved ? "No friends yet" : "No friend with that name";
+                drawLabel(bold, head, cx - bold.measure(head, 14 * s).width() / 2, cy + 48 * s, 14 * s, 0xFFFFFFFF);
+                orbitText(r, candidate != null ? "Press Enter to save this player." : noneSaved ? "Type a name above and press Enter," : "Try a different search.",
+                        cx, cy + 70 * s, 10.5f * s, 0xFFC0C2D0);
+                if (candidate == null && noneSaved) orbitText(r, "or middle-click a player in game.", cx, cy + 86 * s, 10.5f * s, 0xFFC0C2D0);
             }
             for (int i = 0; i < friends.size(); i++) {
                 String name = friends.get(i);
@@ -2088,8 +2293,9 @@ public final class OgModernScreen extends Screen {
         }
     }
 
-    private void drawOrbitSwitch(Renderer2D r, float right, float cy, boolean enabled, float s) {
-        drawOrbitSwitch(r, right, cy, enabled ? 1 : 0, s);
+    /** Nearly white: a white knob would vanish on it. */
+    private static boolean pale(int color) {
+        return Math.min(color >> 16 & 255, Math.min(color >> 8 & 255, color & 255)) > 205;
     }
 
     /** Pill switch; {@code on} animates 0..1 so the knob slides and the track fills with accent. */
@@ -2110,7 +2316,7 @@ public final class OgModernScreen extends Screen {
         float knob = left + h / 2 + (w - h) * Math.clamp(place, -.07f, 1.07f);
         r.sdf.shadow(knob - knobR, cy - knobR + 1.2f * s, knobR * 2, knobR * 2, knobR, 3 * s, 0x55000000);
         r.sdf.roundedRect(knob - knobR - squash / 2, cy - knobR, knobR * 2 + squash, knobR * 2, knobR,
-                dev.saturnclient.renderer.ObservatoryPalette.mix(0xFFD6D8E4, 0xFFFFFFFF, on));
+                ObservatoryPalette.mix(0xFFD6D8E4, pale(accent) ? 0xFF16161E : 0xFFFFFFFF, on));
     }
 
     private void drawOrbitDetail(Renderer2D r, GuiGraphicsExtractor graphics, float mx, float my, float blend) {
@@ -2145,8 +2351,13 @@ public final class OgModernScreen extends Screen {
         orbitGlass(r, DETAIL_X, DETAIL_Y, DETAIL_W, detailH(), 14, .8f);
         TextRenderer bold = semibold(r);
         float textW = DETAIL_TOGGLE[0] - DETAIL_LEFT - 8;
-        drawLabel(bold, fit(bold, module.name(), 16, textW), DETAIL_LEFT - 6, DETAIL_Y + 24, 16, 0xFFFFFFFF);
-        int count = Math.max(0, module.settings().size() - 2);
+        TextRenderer heavy = PageStyle.heavy(r);
+        String heading = HudStyle.caps(module.name());
+        float headSize = 16;
+        while (headSize > 9 && heavy.measure(heading, headSize).width() > textW) headSize -= .5f;
+        heavy.draw(heading, DETAIL_LEFT - 6, heavy.topInBox(DETAIL_Y + 14, 20, headSize), headSize, 0xFFFFFFFF);
+        int count = 0;
+        for (Setting<?> setting : module.settings()) if (setting.isVisible() && canReset(setting) && !setting.name().equals("Bind mode")) count++;
         drawLabel(r.text, count + (count == 1 ? " setting" : " settings") + "  \u00b7  " + (module.locked() ? "Locked" : BotQueue.waiting(module) ? "Starts when you join a world" : module.isEnabled() ? "Enabled" : "Disabled")
                 + "  \u00b7  " + module.category().title(), DETAIL_LEFT - 6, DETAIL_Y + 43, 9, 0xFFC0C2D0);
         if (module.locked()) StarArt.padlock(r, DETAIL_TOGGLE[0] + 21 + lockShake(module) / orbitDetailScale(), DETAIL_TOGGLE[1] + 12, 20, 0, StarArt.GOLD, 1);
@@ -2160,9 +2371,52 @@ public final class OgModernScreen extends Screen {
         // What the module does, plus the one shortcut that is easy to miss.
         float footY = DETAIL_Y + detailH() - DETAIL_FOOT + 8;
         r.fill(DETAIL_LEFT - 8, footY, DETAIL_CONTENT_W + 16, 1, 0x40FFFFFF, false);
-        r.text.drawWrapped(clampLines(r.text, module.bind(), module.description(), 9, DETAIL_CONTENT_W + 8, 2),
+        r.text.drawWrapped(clampLines(r.text, DETAIL_CLOSE, module.description(), 9, DETAIL_CONTENT_W + 8, 2),
                 DETAIL_LEFT - 4, footY + 7, 9, DETAIL_CONTENT_W + 8, 0xFFD4D6E0);
+        float changed = uiAnim("detail-changed", changedSettings(module) > 0 ? 1 : 0, 14);
         drawLabel(r.text, "Right-click a setting to reset it", DETAIL_LEFT - 4, footY + 41, 8, 0xFFA4A6B6);
+        if (changed > .02f) {
+            float[] b = detailReset();
+            boolean sure = System.nanoTime() < resetSureUntil;
+            float lit = uiAnim("detail-reset", inside(mx, my, b[0], b[1], b[2], b[3]) ? 1 : 0, 16), warn = uiAnim("detail-sure", sure ? 1 : 0, 18);
+            try (var fade = r.pushOpacity(changed)) {
+                r.sdf.roundedRect(b[0], b[1], b[2], b[3], 6, ObservatoryPalette.mix(ObservatoryPalette.mix(0x1AFFFFFF, 0x38FFFFFF, lit), 0xD9D8475A, warn));
+                r.sdf.border(b[0], b[1], b[2], b[3], 6, .8f, ObservatoryPalette.mix(0x38FFFFFF, 0x99FFFFFF, Math.max(lit, warn)));
+                String label = sure ? "Click again" : "Reset all";
+                drawLabel(bold, label, b[0] + (b[2] - bold.measure(label, 8.5f).width()) / 2, b[1] + b[3] / 2, 8.5f, 0xFFFFFFFF);
+            }
+        }
+    }
+
+    /** Until when a second click on "Reset all" really resets. */
+    private long resetSureUntil;
+
+    private float[] detailReset() {
+        return new float[]{DETAIL_X + DETAIL_W - 14 - 76, DETAIL_Y + detailH() - 27, 76, 18};
+    }
+
+    private boolean overReset(float x, float y) {
+        float[] b = detailReset();
+        return orbitDetail != null && inside(x, y, b[0], b[1], b[2], b[3]) && changedSettings(orbitDetail) > 0;
+    }
+
+    private static int changedSettings(Module module) {
+        int count = 0;
+        for (Setting<?> setting : module.settings()) if (setting.isVisible() && canReset(setting) && !setting.isDefault()) count++;
+        return count;
+    }
+
+    /** Puts every setting back; the first click only asks. */
+    private void resetAll(Module module) {
+        long now = System.nanoTime();
+        if (now >= resetSureUntil) {
+            resetSureUntil = now + 3_000_000_000L;
+            return;
+        }
+        resetSureUntil = 0;
+        expanded = null;
+        for (Setting<?> setting : module.settings()) if (canReset(setting)) setting.reset();
+        sound(SaturnSounds.SWIPE);
     }
 
     private void rotateOrbit(int direction) {
@@ -2197,6 +2451,7 @@ public final class OgModernScreen extends Screen {
         java.util.Arrays.fill(orbitRowHover, 0);
         java.util.Arrays.fill(orbitRowPop, 0);
         orbitOpenTime=0;
+        orbitPlaces.clear();
         keybindsPage.open();
         botsPage.open();
         statsPage.open();
@@ -2216,20 +2471,6 @@ public final class OgModernScreen extends Screen {
         query = "";
         searching = false;
         selected = null;
-    }
-
-    private void drawBackdrop(Renderer2D renderer) {
-        int faint = SaturnStyle.alpha(0xFF8A6A3B, 0x40);
-        renderer.fill(40, 110, 220, 8, faint, false);
-        renderer.fill(62, 118, 6, 300, faint, false);
-        renderer.fill(232, 118, 6, 300, faint, false);
-        renderer.fill(90, 360, 120, 7, SaturnStyle.alpha(0xFFC7A76D, 0x40), false);
-        renderer.sdf.roundedRect(760, 260, 250, 120, 18, SaturnStyle.alpha(0xFF422C12, 0x40));
-        renderer.sdf.circle(805, 386, 14, BACKDROP_TOP);
-        renderer.sdf.circle(960, 386, 14, BACKDROP_TOP);
-        renderer.sdf.border(805, 372, 28, 28, 14, 2, SaturnStyle.alpha(0xFFFFFFFF, 0x66));
-        renderer.sdf.border(960, 372, 28, 28, 14, 2, SaturnStyle.alpha(0xFFFFFFFF, 0x66));
-        drawHearts(renderer, 704, 46, 3);
     }
 
     private void drawHearts(Renderer2D renderer, float x, float y, float size) {
@@ -2501,20 +2742,7 @@ public final class OgModernScreen extends Screen {
     }
 
     private void drawSwitch(Renderer2D renderer, float right, float centerY, boolean enabled, Object key) {
-        float place = switchAnim(key, enabled), on = Math.clamp(place, 0, 1);
-        float width = 28, height = 14, left = right - width;
-        int accent = owner.accentColor() | 0xFF000000;
-        if (on > .01f) renderer.sdf.shadow(left, centerY - height / 2, width, height, height / 2, 6,
-                dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, .5f * on));
-        renderer.sdf.roundedRect(left, centerY - height / 2, width, height, height / 2, TRACK);
-        renderer.sdf.gradientRoundedRect(left, centerY - height / 2, width, height, height / 2,
-                dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .3f), on), dev.saturnclient.renderer.ObservatoryPalette.alpha(accent, on),
-                dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.shade(accent, .8f), on), dev.saturnclient.renderer.ObservatoryPalette.alpha(dev.saturnclient.renderer.ObservatoryPalette.mix(accent, 0xFFFFFFFF, .45f), on));
-        float squash = (float) Math.sin(on * Math.PI) * 2.5f;
-        float knobR = height / 2 - 1.5f;
-        float knob = left + height / 2 + (width - height) * on;
-        renderer.sdf.roundedRect(knob - knobR - squash / 2, centerY - knobR, knobR * 2 + squash, knobR * 2, knobR,
-                dev.saturnclient.renderer.ObservatoryPalette.mix(MUTED, 0xFFFFFFFF, on));
+        drawOrbitSwitch(renderer, right, centerY, switchAnim(key, enabled), .92f);
     }
 
     private void drawSwitch(Renderer2D renderer, float right, float centerY, boolean enabled) {
@@ -2620,14 +2848,15 @@ public final class OgModernScreen extends Screen {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
                     DETAIL_CONTENT_W - 150), DETAIL_LEFT, centerY, SETTING_FONT, orbitHome ? 0xFFF0F1F6 : MUTED);
             boolean editing = setting == editingText;
-            controlBox(renderer, DETAIL_RIGHT - 140, y + 8, 140, 26, editing);
+            float fieldW = textFieldWidth(text);
+            controlBox(renderer, DETAIL_RIGHT - fieldW, y + 8, fieldW, 26, editing);
             if (editing) {
-                sliderInputLeft = DETAIL_RIGHT - 140;
+                sliderInputLeft = DETAIL_RIGHT - fieldW;
                 sliderInputRight = DETAIL_RIGHT;
                 sliderInputCenterY = centerY;
                 int start = textWindowStart();
-                float textX = DETAIL_RIGHT - 130;
-                try (var clip = renderer.clips.push(textX - 1, y + 8, 122, 26)) {
+                float textX = DETAIL_RIGHT - fieldW + 10;
+                try (var clip = renderer.clips.push(textX - 1, y + 8, fieldW - 18, 26)) {
                     drawLabel(renderer.text, sliderText.substring(start), textX, centerY, SETTING_FONT, 0xFFFFFFFF);
                     float caret = textX + renderer.text.measure(
                             sliderText.substring(start, Math.max(start, sliderCaret)), SETTING_FONT).width();
@@ -2638,8 +2867,8 @@ public final class OgModernScreen extends Screen {
                 }
             } else {
                 String value = text.get().isBlank() ? "Not set" : text.get();
-                drawLabel(renderer.text, fit(renderer.text, value, SETTING_FONT, 124),
-                        DETAIL_RIGHT - 130, centerY, SETTING_FONT, text.get().isBlank() ? FAINT : CREAM);
+                drawLabel(renderer.text, fit(renderer.text, value, SETTING_FONT, fieldW - 16),
+                        DETAIL_RIGHT - fieldW + 10, centerY, SETTING_FONT, text.get().isBlank() ? FAINT : CREAM);
             }
         } else if (setting instanceof ActionSetting) {
             drawLabel(renderer.text, fit(renderer.text, name, SETTING_FONT,
@@ -2674,7 +2903,7 @@ public final class OgModernScreen extends Screen {
                 editing ? ObservatoryPalette.alpha(owner.accentColor() | 0xFF000000, .6f) : 0x2EFFFFFF);
         drawLabel(renderer.text, value, bounds[0], centerY, SETTING_FONT, 0xFFFFFFFF);
         if (!suffix.isEmpty()) {
-            drawLabel(renderer.text, suffix, bounds[1], centerY, SETTING_FONT, FAINT);
+            drawLabel(renderer.text, suffix, bounds[1], centerY, SETTING_FONT, 0xFFB4B6C4);
         }
         if (editing) {
             String before = sliderText.substring(0, Math.clamp(sliderCaret, 0, sliderText.length()));
@@ -2756,7 +2985,7 @@ public final class OgModernScreen extends Screen {
                 boolean hot = inside(mx, my, DETAIL_LEFT, Math.max(y, boxTop), DETAIL_CONTENT_W,
                         Math.min(y + CHOICE_ROW_H, boxTop + boxH) - Math.max(y, boxTop));
                 renderer.sdf.roundedRect(DETAIL_LEFT, y, DETAIL_CONTENT_W, CHOICE_ROW_H - 2, 4,
-                        active ? SaturnStyle.alpha(0xFFFFFFFF, 0x2E) : CONTROL);
+                        active ? ObservatoryPalette.alpha(owner.accentColor() | 0xFF000000, .42f) : 0x14FFFFFF);
                 if (hot) renderer.sdf.roundedRect(DETAIL_LEFT, y, DETAIL_CONTENT_W, CHOICE_ROW_H - 2, 4,
                         dev.saturnclient.renderer.ObservatoryPalette.alpha(owner.accentColor() | 0xFF000000, .35f));
                 if (active) {
@@ -2891,6 +3120,11 @@ public final class OgModernScreen extends Screen {
         UiSounds.play(event);
     }
 
+    private void sound(net.minecraft.sounds.SoundEvent event, float pitch) {
+        sounded = true;
+        UiSounds.play(event, pitch);
+    }
+
     /** Ticks when the cursor moves onto another control; scrolling a list under a still cursor stays quiet. */
     private void hoverSound(float mx, float my) {
         if (dragging != null || AllBotsShow.playing() || BotTutorial.playing()) return;
@@ -2957,7 +3191,9 @@ public final class OgModernScreen extends Screen {
                     int cell = orbitCellAt(mx, my);
                     if (cell >= 0) {
                         float[] gear = orbitGearRect(orbitCellRect(cell));
-                        return inside(mx, my, gear[0], gear[1], gear[2], gear[3]) ? "gear" + cell : orbitModules().get(cell);
+                        float[] star = orbitStarRect(orbitCellRect(cell));
+                        return inside(mx, my, gear[0], gear[1], gear[2], gear[3]) ? "gear" + cell
+                                : inside(mx, my, star[0], star[1], star[2], star[3]) ? "star" + cell : orbitModules().get(cell);
                     }
                 }
             }
@@ -2976,6 +3212,7 @@ public final class OgModernScreen extends Screen {
     private Object settingTarget(float x, float y) {
         if (inside(x, y, DETAIL_CLOSE[0], DETAIL_CLOSE[1], DETAIL_CLOSE[2], DETAIL_CLOSE[3])) return "close";
         if (inside(x, y, DETAIL_TOGGLE[0], DETAIL_TOGGLE[1], DETAIL_TOGGLE[2], DETAIL_TOGGLE[3])) return "toggle";
+        if (overReset(x, y)) return "reset-all";
         if (!inside(x, y, DETAIL_LEFT - 4, settingsTop(), DETAIL_CONTENT_W + 8, settingsBottom() - settingsTop())) return null;
         for (Placement placement : placements(orbitDetail)) {
             Setting<?> setting = placement.setting();
@@ -3066,6 +3303,8 @@ public final class OgModernScreen extends Screen {
                     } else if (left && inside(dmx, dmy, DETAIL_TOGGLE[0], DETAIL_TOGGLE[1], DETAIL_TOGGLE[2], DETAIL_TOGGLE[3])) {
                         toggleModule(orbitDetail);
                         switchFx(orbitDetail, orbitPanelX() + (DETAIL_TOGGLE[0] + 21 - DETAIL_X) * s, orbitPanelY() + (DETAIL_TOGGLE[1] + 12 - DETAIL_Y) * s);
+                    } else if (left && overReset(dmx, dmy)) {
+                        resetAll(orbitDetail);
                     } else if (left) {
                         clickSetting(orbitDetail, dmx, dmy);
                     }
@@ -3106,7 +3345,7 @@ public final class OgModernScreen extends Screen {
                     List<Module> modules = orbitModules();
                     if (cell >= 0 && cell < modules.size()) {
                         Module module = modules.get(cell);
-                        float[] gear = orbitGearRect(orbitCellRect(cell));
+                        float[] gear = orbitGearRect(orbitCellRect(cell)), star = orbitStarRect(orbitCellRect(cell));
                         if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
                             searching = false;
                             binding = module.bind();
@@ -3115,6 +3354,8 @@ public final class OgModernScreen extends Screen {
                         } else if (right || inside(mx, my, gear[0], gear[1], gear[2], gear[3])) {
                             if (module == orbitDetail) closeOrbitDetail();
                             else openOrbitDetail(module);
+                        } else if (!module.locked() && inside(mx, my, star[0], star[1], star[2], star[3])) {
+                            toggleFavorite(module);
                         } else {
                             toggleModule(module);
                             float[] row = orbitCellRect(cell);
@@ -3373,9 +3614,11 @@ public final class OgModernScreen extends Screen {
         if (setting instanceof ChoiceSetting choice) {
             if (expanded == setting) {
                 expanded = null;
+                sound(SaturnSounds.TAB, .85f);
                 return;
             }
             expanded = setting;
+            sound(SaturnSounds.TAB, 1.12f);
             // Open with the selected choice centered so long lists (themes) start in view.
             int selected = Math.max(0, choice.choices().indexOf(choice.selectedChoice()));
             int shown = choiceVisibleRows(choice);
@@ -3386,6 +3629,7 @@ public final class OgModernScreen extends Screen {
         }
         if (setting instanceof ColorSetting) {
             expanded = expanded == setting ? null : setting;
+            sound(SaturnSounds.TAB, expanded == null ? .85f : 1.12f);
             return;
         }
         if (setting instanceof BindSetting bind) {
@@ -3461,9 +3705,8 @@ public final class OgModernScreen extends Screen {
         sound(SaturnSounds.SLIDER);
         editingText = setting;
         sliderText = setting.get();
-        float[] bounds = {DETAIL_RIGHT - 140, DETAIL_RIGHT - 16, DETAIL_RIGHT};
-        sliderInputLeft = bounds[0];
-        sliderInputRight = bounds[2];
+        sliderInputLeft = DETAIL_RIGHT - textFieldWidth(setting);
+        sliderInputRight = DETAIL_RIGHT;
         sliderInputCenterY = 0;
         sliderCaret = sliderText.length();
         sliderCaret = textCaretAt(clickX);
@@ -3484,13 +3727,19 @@ public final class OgModernScreen extends Screen {
     private int textWindowStart() {
         int start = 0;
         while (start < sliderCaret
-                && measureText.measure(sliderText.substring(start, sliderCaret), SETTING_FONT).width() > 118) start++;
+                && measureText.measure(sliderText.substring(start, sliderCaret), SETTING_FONT).width() > textFieldWidth(editingText) - 22) start++;
         return start;
     }
 
     private int textCaretAt(float x) {
         int start = textWindowStart();
-        return start + caretAt(sliderText.substring(start), x - (DETAIL_RIGHT - 130));
+        return start + caretAt(sliderText.substring(start), x - (DETAIL_RIGHT - textFieldWidth(editingText) + 10));
+    }
+
+    /** A text field takes the room its name leaves, so that a command or a chain of actions can be read. */
+    private float textFieldWidth(StringSetting setting) {
+        float name = measureText.measure(setting.label(), SETTING_FONT).width();
+        return Math.clamp(DETAIL_CONTENT_W - name - 18, 140, DETAIL_CONTENT_W * .72f);
     }
 
     private static boolean canReset(Setting<?> setting) {
@@ -3676,7 +3925,7 @@ public final class OgModernScreen extends Screen {
             return true;
         }
         if (editingText != null) {
-            if (codepoint >= 32 && codepoint < 127 && sliderText.length() < 64) {
+            if (codepoint >= 32 && codepoint < 127 && sliderText.length() < TEXT_MAX) {
                 sliderText = sliderText.substring(0, sliderCaret) + (char) codepoint
                         + sliderText.substring(sliderCaret);
                 sliderCaret++;
@@ -3769,6 +4018,11 @@ public final class OgModernScreen extends Screen {
                 moveOrbitCursor(-1);
             } else if (key == InputConstants.KEY_TAB && orbitCursorModule() != null) {
                 openOrbitDetail(orbitCursorModule());
+            } else if (key == InputConstants.KEY_V && event.hasControlDown()) {
+                String pasted = minecraft.keyboardHandler.getClipboard().replaceAll("[\\p{Cntrl}]", " ").strip();
+                query = (query + pasted).substring(0, Math.min(40, query.length() + pasted.length()));
+                orbitCursor = -1;
+                orbitTarget = orbitScroll = 0;
             } else if (key == InputConstants.KEY_BACKSPACE && !query.isEmpty()) {
                 query = event.hasControlDown() ? "" : query.substring(0, query.length() - 1);
                 orbitCursor = -1;
@@ -3784,6 +4038,19 @@ public final class OgModernScreen extends Screen {
                 stopEditingText(false);
             } else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 stopEditingText(true);
+            } else if (key == InputConstants.KEY_V && event.hasControlDown()) {
+                String pasted = minecraft.keyboardHandler.getClipboard().replaceAll("[^ -~]+", " ").strip();
+                pasted = pasted.substring(0, Math.min(pasted.length(), TEXT_MAX - Math.min(TEXT_MAX, sliderText.length())));
+                sliderText = sliderText.substring(0, sliderCaret) + pasted + sliderText.substring(sliderCaret);
+                sliderCaret += pasted.length();
+                sliderEditedAt = System.nanoTime();
+            } else if (key == InputConstants.KEY_C && event.hasControlDown()) {
+                minecraft.keyboardHandler.setClipboard(sliderText);
+            } else if (key == InputConstants.KEY_BACKSPACE && sliderCaret > 0 && event.hasControlDown()) {
+                int from = sliderText.substring(0, sliderCaret).stripTrailing().lastIndexOf(' ') + 1;
+                sliderText = sliderText.substring(0, from) + sliderText.substring(sliderCaret);
+                sliderCaret = from;
+                sliderEditedAt = System.nanoTime();
             } else if (key == InputConstants.KEY_BACKSPACE && sliderCaret > 0) {
                 sliderText = sliderText.substring(0, sliderCaret - 1) + sliderText.substring(sliderCaret);
                 sliderCaret--;

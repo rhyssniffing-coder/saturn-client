@@ -7,7 +7,6 @@ import dev.saturnclient.systems.modules.combat.FakeLagModule;
 import dev.saturnclient.systems.modules.movement.ElytraBoostModule;
 import dev.saturnclient.systems.modules.movement.speed.SpeedModule;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
@@ -24,7 +23,6 @@ import io.netty.channel.ChannelFutureListener;
 public abstract class ConnectionRotationMixin {
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;Z)V", at = @At("RETURN"))
     private void saturn$recordRotation(Packet<?> packet, ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
-        var client = Minecraft.getInstance();
         if (!GameConnection.activeOnClientThread((Connection) (Object) this)) {
             return;
         }

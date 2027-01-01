@@ -13,6 +13,7 @@ import dev.saturnclient.systems.modules.render.TargetEspModule;
 import dev.saturnclient.systems.modules.render.TotemPopChamsModule;
 import dev.saturnclient.systems.modules.render.TrajectoryModule;
 import dev.saturnclient.systems.modules.render.esp.EspModule;
+import dev.saturnclient.systems.modules.render.esp.WorldEspModule;
 import dev.saturnclient.systems.utility.WorkRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -39,6 +40,7 @@ public abstract class LevelRendererOverlaysMixin {
         }
         if (!StreamProofModule.hideEsp()) {
             SaturnClient.MODULES.get(EspModule.class).submitWorld(pose, state, collector);
+            WorldEspModule.submit(pose, state, collector);
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.saturnclient.systems.modules.combat;
 
+import dev.saturnclient.settings.BooleanSetting;
 import dev.saturnclient.SaturnClient;
 import dev.saturnclient.events.EventHandler;
 import dev.saturnclient.events.PreTickEvent;
@@ -23,6 +24,7 @@ abstract class KeyThrowModule extends Module {
     private static final long MIN_SWITCH_BACK_MS = 50;
     private final MillisecondsSetting throwDelay = addSetting(new MillisecondsSetting("Throw delay (ms)", 50, 0, 1000));
     private final MillisecondsSetting switchBackDelay = addSetting(new MillisecondsSetting("Swap back delay (ms)", 50, 0, 1000));
+    private final BooleanSetting fromInventory = addSetting(new BooleanSetting("Use inventory", true));
     private final Item item;
     private LocalPlayer player;
     private ClientLevel level;
@@ -50,6 +52,7 @@ abstract class KeyThrowModule extends Module {
         var inventory = player.getInventory();
         int slot = player.getMainHandItem().is(item) ? inventory.getSelectedSlot()
                 : InventoryUtils.findHotbar(inventory, item);
+        if (slot < 0 && fromInventory.get()) slot = InventoryUtils.fetch(client, item);
         if (slot < 0 || player.getCooldowns().isOnCooldown(inventory.getItem(slot))
                 || !SlotSelection.begin(this, inventory)) {
             setEnabled(false);

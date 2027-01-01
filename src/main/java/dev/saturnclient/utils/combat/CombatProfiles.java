@@ -22,38 +22,38 @@ import java.util.Map;
  */
 public final class CombatProfiles {
     public static final List<String> NAMES = List.of(
-            "Crystal Balanced",
-            "Anchor Balanced",
-            "Saturn Guard",
-            "Custom",
-            "Cluster"
+            "Crystal",
+            "Anchor",
+            "Careful",
+            "Aggressive",
+            "Beds"
     );
 
     private static final Map<String, Map<String, Map<String, Object>>> PROFILES = Map.of(
-            "Crystal Balanced", Map.of(
+            "Crystal", Map.of(
                     "CrystalAuraModule", values("Break delay", 2, "Max self damage", 8, "Raycast", "Normal"),
                     "AutoCrystalModule", values("Break delay", 2, "Place delay", 2),
                     "AutoTotemModule", values("Mode", "Inventory"),
-                    "VelocityModule", values("Mode", "Conservative")
+                    "VelocityModule", values("Mode", "Jump Reset")
             ),
-            "Anchor Balanced", Map.of(
+            "Anchor", Map.of(
                     "AutoAnchorModule", values("Place delay", 2, "Switch delay", 2),
                     "AnchorAuraModule", values("Explode delay", 2, "Raycast", "Normal"),
                     "ShieldbreakerModule", values("Swap back delay", 3),
                     "AutoTotemModule", values("Mode", "Inventory")
             ),
-            "Saturn Guard", Map.of(
+            "Careful", Map.of(
                     "AutoTotemModule", values("Mode", "Inventory"),
-                    "VelocityModule", values("Mode", "Conservative"),
+                    "VelocityModule", values("Mode", "Jump Reset"),
                     "CrystalAuraModule", values("Max self damage", 4, "Raycast", "Normal")
             ),
-            "Custom", Map.of(
+            "Aggressive", Map.of(
                     "CrystalAuraModule", values("Break delay", 1, "Raycast", "Target"),
                     "AutoCrystalModule", values("Break delay", 1),
                     "AutoTotemModule", values("Mode", "Silent"),
                     "VelocityModule", values("Mode", "Custom")
             ),
-            "Cluster", Map.of(
+            "Beds", Map.of(
                     "BedMacroModule", values("Place delay", 2, "Self distance", 3, "Cooldown", 1000),
                     "AutoCrystalModule", values("Place delay", 2, "Break delay", 2),
                     "AnchorAuraModule", values("Explode delay", 2),

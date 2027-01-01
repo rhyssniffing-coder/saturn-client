@@ -1,6 +1,7 @@
 package dev.saturnclient.gui.screens;
 
 import dev.saturnclient.SaturnClient;
+import dev.saturnclient.renderer.SaturnStyle;
 import dev.saturnclient.systems.utility.BuilderModule;
 import dev.saturnclient.systems.utility.Schematic;
 
@@ -107,6 +108,7 @@ public final class SchematicScreen extends WorkScreen {
         float x = 16 + LIST + 12, w = W - x - 16;
         PageStyle.card(r, x, BODY, w, BOTTOM - BODY, 0);
         if (schematic != null) details(x + 14, w - 28);
+        else if (names.isEmpty() && problem.isEmpty()) dropHere(x + 14, BODY + 14, w - 28, BOTTOM - BODY - 28);
         else r.text.centeredInBox(!problem.isEmpty() ? problem : loading ? "Reading the file..." : "", x, BODY, w, BOTTOM - BODY, 11, problem.isEmpty() ? SOFT : RED);
 
         float y = H - 41;
@@ -115,6 +117,32 @@ public final class SchematicScreen extends WorkScreen {
         if (schematic != null) {
             button("Place it in the world", W - 16 - 170, y, 170, 28, true, () -> SaturnClient.MODULES.get(BuilderModule.class).use(chosen, schematic));
         }
+    }
+
+    /** Shown until there is a first file: a place to drop one. */
+    private void dropHere(float x, float y, float w, float h) {
+        int accent = SaturnStyle.accent();
+        boolean hot = spot(x, y, w, h, this::openFolder);
+        r.sdf.roundedRect(x, y, w, h, 12, SaturnStyle.alpha(accent, hot ? 0x24 : 0x12));
+        int edge = SaturnStyle.alpha(SaturnStyle.mix(accent, 0xFFFFFFFF, .25f), hot ? 0xE0 : 0x80);
+        float dash = 9, gap = 7, round = 12;
+        for (float at = round; at < w - round; at += dash + gap) {
+            float to = Math.min(w - round, at + dash);
+            r.sdf.roundLine(x + at, y, x + to, y, 1.3f, edge);
+            r.sdf.roundLine(x + at, y + h, x + to, y + h, 1.3f, edge);
+        }
+        for (float at = round; at < h - round; at += dash + gap) {
+            float to = Math.min(h - round, at + dash);
+            r.sdf.roundLine(x, y + at, x, y + to, 1.3f, edge);
+            r.sdf.roundLine(x + w, y + at, x + w, y + to, 1.3f, edge);
+        }
+        float cx = x + w / 2, cy = y + h / 2 - 26;
+        r.sdf.roundLine(cx, cy - 15, cx, cy + 8, 3, 0xFFFFFFFF);
+        r.sdf.roundLine(cx - 9, cy - 1, cx, cy + 8, 3, 0xFFFFFFFF);
+        r.sdf.roundLine(cx + 9, cy - 1, cx, cy + 8, 3, 0xFFFFFFFF);
+        r.sdf.roundLine(cx - 15, cy + 17, cx + 15, cy + 17, 3, SaturnStyle.mix(accent, 0xFFFFFFFF, .3f));
+        PageStyle.semibold(r).centeredInBox("Drop a .litematic file here", x, cy + 30, w, 20, 14, 0xFFFFFFFF);
+        r.text.centeredInBox("or click to open the folder and put it there", x, cy + 50, w, 16, 10.5f, SOFT);
     }
 
     private void openFolder() {

@@ -62,8 +62,11 @@ public final class DiveMaceModule extends Module {
     }
 
     private static final int ROTATION_PRIORITY = 6;
-    private static final int STRIKE_TIMEOUT_TICKS = 8;
+    private static final int STRIKE_TIMEOUT_TICKS = 16;
     private static final int RELEASE_TICKS = 2;
+    /** Until the server has answered the chestplate swap it still counts the player as gliding, and a hit is no smash. */
+    private static final int USUAL_LANDING_TICKS = 3;
+    private static final int MAX_LANDING_TICKS = 10;
     private static final int ROCKET_ARRIVAL_MARGIN_TICKS = 5;
     private static final int MILLISECONDS_PER_TICK = 50;
     private static final int CHEST_MENU_SLOT = 6;
@@ -80,6 +83,9 @@ public final class DiveMaceModule extends Module {
     private static final double MIN_ABOVE = 1;
     private static final double ROCKET_MIN_DISTANCE = 8;
     private static final double LINE_UP = 0.9;
+    /** Lower than this above the target's feet, the ground or a step aside can take the hit away. */
+    private static final double LAST_HEIGHT = 1.2;
+    private static final double REACH_RESERVE = 0.3;
     private final IntSetting height = addSetting(new IntSetting("Height", 10, 3, 15));
     private final ModeSetting swapMode = addSetting(new ModeSetting("Swap mode", "Vanilla", "Vanilla", "Click"));
     private final BooleanSetting shieldBreaker = addSetting(new BooleanSetting("Shield breaker", true));
@@ -106,6 +112,10 @@ public final class DiveMaceModule extends Module {
     private long glideReadyTick;
     private int takeoffTries;
     private int takeoffWait;
+    /** How long the server took to end the glide after the last swaps. */
+    private double landingTicks = USUAL_LANDING_TICKS;
+    private long releasedAt;
+    private boolean releasing;
 
     public DiveMaceModule() {
         super("Dive Mace", "Combines elytra dives with timed mace smash attacks.", Category.COMBAT);
@@ -128,6 +138,10 @@ public final class DiveMaceModule extends Module {
 
     public void tickSwap(Minecraft client) {
         ticks++;
+        if (releasing && client.player != null && !client.player.isFallFlying()) {
+            releasing = false;
+            landingTicks += (Math.clamp(ticks - releasedAt, 1, MAX_LANDING_TICKS) - landingTicks) / 2;
+        }
         if (originalSlot >= 0 && ticks >= restoreTick) restoreSlot(client);
     }
 
@@ -306,7 +320,7 @@ public final class DiveMaceModule extends Module {
         }
         double closing = distance > 0 ? velocity.dot(offset.normalize()) : 0;
         if (closing <= 0 || distance > ROCKET_MIN_DISTANCE) requestRocket(player);
-        boolean inReleaseRange = distance <= player.entityInteractionRange() + speed * RELEASE_TICKS;
+        boolean inReleaseRange = distance <= player.entityInteractionRange() + speed * (landingTicks + RELEASE_TICKS);
         if (!inReleaseRange) return;
         boolean lined = speed > 0 && velocity.normalize().dot(offset.normalize()) >= LINE_UP;
         if (!lined) {
@@ -318,6 +332,8 @@ public final class DiveMaceModule extends Module {
         if (swapChest(client)) {
             state = State.STRIKE;
             strikeEnd = ticks + STRIKE_TIMEOUT_TICKS;
+            releasedAt = ticks;
+            releasing = true;
             shieldHit = false;
             maceTick = 0;
         } else {
@@ -344,7 +360,7 @@ public final class DiveMaceModule extends Module {
 
     private void attack(Minecraft client) {
         var player = client.player;
-        if (busy(client) || ticks < strikeEnd - STRIKE_TIMEOUT_TICKS + RELEASE_TICKS || player.isFallFlying()
+        if (busy(client) || player.isFallFlying()
                 || player.fallDistance <= 1.5 || ticks < maceTick
                 || SlotSelection.isOwned() && !SlotSelection.owns(this, player.getInventory())) {
             return;
@@ -352,7 +368,7 @@ public final class DiveMaceModule extends Module {
         var rotation = rotations.current(client);
         var traced = raycast.target() ? EnemyRaycast.trace(client, target, rotation) : RotationRaycast.traceHeldItem(rotation, 1);
         if (!(traced instanceof EntityHitResult hit) || hit.getEntity() != target) return;
-        if (!AttackUtils.canAttack(client, target)) return;
+        if (!AttackUtils.canAttack(client, target) || reachesNextTick(player)) return;
         if (!shieldHit && shieldBreaker.get() && target.isBlocking() && target.getUseItem().is(Items.SHIELD)) {
             int axe = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.AXES));
             if (axe >= 0 && holdSlot(client) && AttributeSwap.attackWithSlot(client, target, axe)) {
@@ -371,6 +387,14 @@ public final class DiveMaceModule extends Module {
         }
         restoreTick = ticks + swapBackDelay.get();
         state = State.RECOVER;
+    }
+
+    /** Every block fallen adds damage, so the hit waits for the last tick in which the target is surely still in reach. */
+    private boolean reachesNextTick(LocalPlayer player) {
+        var motion = player.getDeltaMovement();
+        if (player.getY() + motion.y < target.getY() + LAST_HEIGHT) return false;
+        var box = target.getBoundingBox().move(WeaponShot.motion(target));
+        return Math.sqrt(box.distanceToSqr(player.getEyePosition().add(motion))) < player.entityInteractionRange() - REACH_RESERVE;
     }
 
     private boolean holdSlot(Minecraft client) {

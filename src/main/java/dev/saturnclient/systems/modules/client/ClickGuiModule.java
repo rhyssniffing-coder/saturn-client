@@ -38,6 +38,13 @@ public class ClickGuiModule extends Module {
             return value + "%";
         }
     }.bounded());
+    private final IntSetting soundVolume = addSetting(new IntSetting("Menu sounds", 100, 0, 100) {
+        @Override
+        protected String formatValue(int value) {
+            return value == 0 ? "Off" : value + "%";
+        }
+    }.bounded());
+    private final BooleanSetting bindSounds = addSetting(new BooleanSetting("Sound when a key switches a module", false));
     private final ModeSetting theme = addSetting(new ModeSetting("Theme", Theme.SATURN.title,
             Arrays.stream(Theme.values()).map(value -> value.title).toArray(String[]::new)));
     private final BooleanSetting menuBackground = addSetting(new BooleanSetting("MenuBackground", false));
@@ -121,6 +128,15 @@ public class ClickGuiModule extends Module {
     /** Stops menu animations and draws moving backdrops only once; the Mono theme does the same while it is selected. */
     public boolean reduceMotion() {
         return reduceMotion.get() || theme().lowMotion;
+    }
+
+    /** 0 to 1, for every sound of the menus. */
+    public float soundVolume() {
+        return soundVolume.get() / 100f;
+    }
+
+    public boolean bindSounds() {
+        return bindSounds.get();
     }
 
     /** DPI-aware scale is clamped by the setting bounds; the screen also clamps to the viewport. */

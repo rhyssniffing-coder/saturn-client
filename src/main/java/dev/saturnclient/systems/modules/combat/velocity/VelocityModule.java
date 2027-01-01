@@ -18,14 +18,8 @@ import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.Vec3;
 
 public final class VelocityModule extends Module {
-    /**
-     * Conservative mode is framed purely around input timing (jump reset). It never claims a
-     * bypass and deliberately avoids fighting server-authoritative velocity with custom
-     * horizontal/vertical motion values or Minemen-style delta writes.
-     */
-    private static final String CONSERVATIVE = "Conservative";
-
-    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Jump Reset", "Jump Reset", CONSERVATIVE, "Custom", "Minemen"));
+    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Jump Reset", "Jump Reset", "Custom", "Minemen")
+            .retired("Conservative", "Jump Reset"));
     private final NormalVelocity normal = new NormalVelocity(this);
     private final JumpResetVelocity jumpReset = new JumpResetVelocity(this);
     private final MinemenVelocity minemen = new MinemenVelocity(this);
@@ -33,7 +27,7 @@ public final class VelocityModule extends Module {
     private LocalPlayer owner;
 
     public VelocityModule() {
-        super("Velocity", "Reduces the knockback you take. Jump Reset times a jump; Conservative, Custom and Minemen change the motion itself.", Category.COMBAT);
+        super("Velocity", "Reduces the knockback you take. Jump Reset times a jump; Custom and Minemen change the motion itself.", Category.COMBAT);
         for (var setting : normal.settings()) {
             addSetting(setting);
         }
@@ -44,14 +38,7 @@ public final class VelocityModule extends Module {
     }
 
     public boolean selected(VelocityMode candidate) {
-        if (mode.get().equals(candidate.name())) {
-            return true;
-        }
-        return conservative() && candidate == jumpReset;
-    }
-
-    private boolean conservative() {
-        return CONSERVATIVE.equals(mode.get());
+        return mode.get().equals(candidate.name());
     }
 
     private void changeMode() {
@@ -59,7 +46,6 @@ public final class VelocityModule extends Module {
             return;
         }
         VelocityMode next = switch (mode.get()) {
-            case CONSERVATIVE -> jumpReset;
             case "Jump Reset" -> jumpReset;
             case "Minemen" -> minemen;
             default -> normal;

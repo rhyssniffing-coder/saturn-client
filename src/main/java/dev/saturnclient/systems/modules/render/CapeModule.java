@@ -22,7 +22,7 @@ public final class CapeModule extends Module {
     private static final int CLIP_COLUMNS = 11;
     private static final int CLIP_FRAMES = 44;
     private static final long CLIP_FRAME_NANOS = 50_000_000L;
-    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Saturn Client", "Saturn Client", "Hypergamy", "Job Application", "Bojack"));
+    private final ModeSetting mode = addSetting(new ModeSetting("Mode", "Saturn Client", "Saturn Client", "Hypergamy", "Job Application", "Bojack", "My picture"));
     private final BooleanSetting physics = addSetting(new BooleanSetting("Physics", false));
     private final IntSetting quality = addSetting(new IntSetting("Quality", 8, 4, 32) {
         @Override
@@ -32,7 +32,7 @@ public final class CapeModule extends Module {
     });
 
     public CapeModule() {
-        super("Cape", "Renders a Saturn Client cape or a custom image cape.", Category.RENDER);
+        super("Cape", "Shows a cape on you that only you see. For My picture, put a PNG named cape.png in the Saturn Client folder.", Category.RENDER);
         quality.visibleWhen(physics::get);
     }
 
@@ -50,14 +50,16 @@ public final class CapeModule extends Module {
         if (elytra == null) {
             elytra = state.showCape && skin.cape() != null ? skin.cape() : DEFAULT_ELYTRA;
         }
-        ClientAsset.Texture cape = mode.get().equals("Saturn Client") ? CapeTexture.texture(ThemeColors.theme())
-                : mode.get().equals("Bojack") ? CapeTexture.clip("bojack", CLIP_COLUMNS, CLIP_FRAMES, CLIP_FRAME_NANOS)
-                : CapeTexture.image(mode.get().toLowerCase(Locale.ROOT).replace(' ', '_'));
+        ClientAsset.Texture cape = currentCape();
         state.skin = new PlayerSkin(skin.body(), cape, elytra, skin.model(), skin.secure());
         state.showCape = true;
     }
 
     private ClientAsset.Texture currentCape() {
+        if (mode.get().equals("My picture")) {
+            var own = CapeTexture.own();
+            return own == null ? CapeTexture.texture(ThemeColors.theme()) : own;
+        }
         return mode.get().equals("Saturn Client") ? CapeTexture.texture(ThemeColors.theme())
                 : mode.get().equals("Bojack") ? CapeTexture.clip("bojack", CLIP_COLUMNS, CLIP_FRAMES, CLIP_FRAME_NANOS)
                 : CapeTexture.image(mode.get().toLowerCase(Locale.ROOT).replace(' ', '_'));

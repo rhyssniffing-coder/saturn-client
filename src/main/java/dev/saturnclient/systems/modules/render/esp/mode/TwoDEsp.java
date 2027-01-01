@@ -57,20 +57,17 @@ public final class TwoDEsp extends EspMode {
         if (animated.get()) {
             phase = (phase + delta * 0.45f) % 1f;
         }
-        if (smoothHealth.size() > client.level.players().size()) {
+        var shown = module.shown(client);
+        if (smoothHealth.size() > shown.size()) {
             var present = new HashSet<UUID>();
-            for (var player : client.level.players()) present.add(player.getUUID());
+            for (var entity : shown) present.add(entity.getUUID());
             smoothHealth.keySet().retainAll(present);
         }
         var camera = client.gameRenderer.mainCamera();
         var matrix = camera.getViewRotationProjectionMatrix(new Matrix4f());
         float tick = client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         try (var renderer = new Renderer2D(graphics)) {
-            for (var player : client.level.players()) {
-                if (!module.shouldRender(player)) {
-                    smoothHealth.remove(player.getUUID());
-                    continue;
-                }
+            for (var player : shown) {
                 var offset = player.getPosition(tick).subtract(player.position());
                 var bounds = EspProjection.project(player.getBoundingBox().move(offset), camera.position(), matrix,
                         graphics.guiWidth(), graphics.guiHeight());

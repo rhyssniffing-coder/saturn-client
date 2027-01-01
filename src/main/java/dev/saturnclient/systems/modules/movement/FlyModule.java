@@ -24,6 +24,12 @@ public final class FlyModule extends Module {
             return String.format(Locale.ROOT, "%.2f", value / 100.0D);
         }
     });
+    private final IntSetting vertical = addSetting(new IntSetting("Vertical speed", 0, 0, 200) {
+        @Override
+        protected String formatValue(int value) {
+            return value == 0 ? "Same as speed" : String.format(Locale.ROOT, "%.2f", value / 100.0D);
+        }
+    });
     private final BooleanSetting stopOnGround = addSetting(new BooleanSetting("Stop on ground", true));
 
     public FlyModule() {
@@ -58,6 +64,9 @@ public final class FlyModule extends Module {
         // No keys held means hovering in place, in both modes.
         Vec3 velocity = length < 0.0001D ? Vec3.ZERO
                 : new Vec3(motionX, motionY, motionZ).scale(speed.get() / 100.0D);
+        if (vertical.get() > 0) {
+            velocity = new Vec3(motionX * speed.get() / 100.0D, motionY * vertical.get() / 100.0D, motionZ * speed.get() / 100.0D);
+        }
         if ("Instant".equals(mode.get())) {
             player.setDeltaMovement(velocity);
         } else {

@@ -25,11 +25,12 @@ import org.joml.Vector4f;
 public final class ClientUsersModule extends Module {
     private static final float FONT_SIZE = 13f;
     private static final float TAG_LIFT = 0.72f;
+    private static final float TAG_ROWS = 24;
     private final BooleanSetting self = addSetting(new BooleanSetting("Show self", true));
     private final BooleanSetting friends = addSetting(new BooleanSetting("Show friends", true));
 
     public ClientUsersModule() {
-        super("Client Users", "Shows a 'Saturn User' tag above you and your friends. Only you see it, and nothing is sent.", Category.RENDER);
+        super("Friend Tags", "Shows a tag above you and your friends. Only you see it, and nothing is sent.", Category.RENDER);
     }
 
     private boolean isClientUser(Player player, Minecraft client) {
@@ -45,6 +46,7 @@ public final class ClientUsersModule extends Module {
         float scale = HudPlacement.scale(client);
         float viewportWidth = graphics.guiWidth() / scale;
         float viewportHeight = graphics.guiHeight() / scale;
+        boolean tags = SaturnClient.MODULES.get(NametagsModule.class).isEnabled();
         var pose = graphics.pose();
         pose.pushMatrix();
         pose.scale(scale);
@@ -63,8 +65,10 @@ public final class ClientUsersModule extends Module {
                 float bottomY = (1 - projected.y / projected.w) * viewportHeight / 2;
                 if (centerX < 0 || centerX > viewportWidth || bottomY < 0 || bottomY > viewportHeight) continue;
 
+                // Saturn's own name tags are two rows high.
+                if (tags && player != client.player) bottomY -= TAG_ROWS * DistanceScale.atDepth(DistanceScale.depth(projected.w, matrix), 3.5f);
                 float depth = DistanceScale.depth(projected.w, matrix);
-                drawTag(renderer, "Saturn User", centerX, bottomY, depth);
+                drawTag(renderer, player == client.player ? "Saturn User" : "Friend", centerX, bottomY, depth);
             }
         } finally {
             pose.popMatrix();

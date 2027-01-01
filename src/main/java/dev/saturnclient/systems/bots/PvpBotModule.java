@@ -158,6 +158,9 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
     /** Sprinting stops at 6. */
     private static final int HUNGRY = 14;
     private static final int NOT_FULL = 19;
+    /** A meal that does not start within this time is not going to; then the fight goes on for a while first. */
+    private static final int MEAL_START = 30;
+    private static final int MEAL_PAUSE = 200;
     private static final double MEAL_DISTANCE = 12;
     private static final double MEAL_LEAST = 6;
     private static final int KNOWN_FIGHTS = 3;
@@ -225,6 +228,8 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
     private int lastHurtTime;
     private int aggroReady;
     private boolean eats;
+    private int mealSince;
+    private int mealReady;
     private int inReachAt;
     private volatile int poppedAt;
     private UUID rival;
@@ -483,7 +488,7 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
         guard.reset();
         dig.stop(Minecraft.getInstance());
         regear.reset();
-        launchReady = catchReady = pearlReady = aggroReady = potionReady = resetUntil = held = 0;
+        mealReady = launchReady = catchReady = pearlReady = aggroReady = potionReady = resetUntil = held = 0;
         BotVitals.reset();
         lastSeen = null;
         lastPosition = player.position();
@@ -945,8 +950,11 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
         // Once the steak is in the mouth, it takes a closer enemy to put it away again.
         boolean room = distance > (meal.out() || leaving != null ? MEAL_LEAST : MEAL_DISTANCE) || !player.hasLineOfSight(target);
         int hungry = staysFull() ? NOT_FULL : HUNGRY;
-        eats = room && (target == null || !guard.falling(player, target)) && !itemUse.busy() && !catching() && player.onGround()
-                && (player.getFoodData().getFoodLevel() <= hungry || player.isUsingItem()) && meal.serve(client);
+        int now = player.tickCount;
+        if (!eats || player.isUsingItem()) mealSince = now;
+        else if (now - mealSince > MEAL_START) mealReady = now + MEAL_PAUSE;
+        eats = now >= mealReady && room && (target == null || !guard.falling(player, target)) && !itemUse.busy() && !catching() && player.onGround()
+                && (player.getFoodData().getFoodLevel() < hungry || player.isUsingItem()) && meal.serve(client);
         if (eats) {
             note("eating to keep the food bar full");
         } else if (!player.isUsingItem()) meal.clear(client);
@@ -975,7 +983,7 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
             }
             return;
         }
-        if (pearls == 0 || !aggroPearl.get() || !carriesPearls() || retreating() || itemUse.busy() || catching() || pearlFlying()
+        if (pearls == 0 || !aggroPearl.get() || !carriesPearls() || fliesIn(client) || retreating() || itemUse.busy() || catching() || pearlFlying()
                 || player.tickCount < aggroReady || player.tickCount - poppedAt < AFTER_POP || player.isInWater() || player.isFallFlying() || !player.hasLineOfSight(target)
                 || health() <= PEARL_HEALTH && !player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return;
         double distance = player.distanceTo(target);
@@ -995,9 +1003,14 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
                 : aggressive() && (running || distance >= study.pearlFrom()) ? "aggro pearl" : null;
         if (reason == null || escape != null && away < PEARL_ON_THEM) return;
         Rotation throwing = BotEscape.pearlOnto(level, player, goal, escape != null ? Vec3.ZERO : WeaponShot.motion(target).multiply(1, 0, 1), PEARL_LEAD, PEARL_MISS);
-        if (throwing == null || !itemUse.begin(client, stack -> stack.is(Items.ENDER_PEARL), throwing, false)) return;
+        if (throwing == null || !itemUse.beginSteady(client, stack -> stack.is(Items.ENDER_PEARL), throwing)) return;
         aggroReady = player.tickCount + (pearls <= FEW_PEARLS ? AGGRO_SAVING_COOLDOWN : AGGRO_COOLDOWN);
         note(reason);
+    }
+
+    /** Whether the bot is about to close the gap in another way, which a pearl would only interrupt. */
+    protected boolean fliesIn(Minecraft client) {
+        return false;
     }
 
     /** A smash just sent them flying: a pearl straight at them brings the next hit before they land. */
@@ -1022,7 +1035,9 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
         boolean close = target != null && !retreating && player.distanceTo(target) < CLOSE_FIGHT && player.hasLineOfSight(target);
         boolean biting = lastBite == player.tickCount;
         boolean diving = target != null && guard.falling(player, target);
-        loadout.use(AutoGAppleModule.class, !diving && (biting || !close || player.tickCount - lastBite >= BITE_COOLDOWN));
+        // An apple started on the way down costs the smash, and the smash heals nobody but ends fights.
+        boolean smashing = !biting && fallsOnPurpose() && target != null && !player.onGround() && player.getDeltaMovement().y < -0.3;
+        loadout.use(AutoGAppleModule.class, !diving && !smashing && (biting || !close || player.tickCount - lastBite >= BITE_COOLDOWN));
         float max = Math.max(1, player.getMaxHealth());
         int low = Math.clamp(Math.round(BITE_HEALTH / max * 100), 0, 95);
         int below = close ? low : Math.max(low, style().apples());
@@ -1115,7 +1130,7 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
         } else {
             direction = navigator.safe(player, level, duel(client), MAX_DROP);
         }
-        if (catching() && player.onGround()) {
+        if ((catching() || itemUse.steady()) && player.onGround()) {
             // The pearl takes over the thrower's movement, so both throws go out standing still.
             direction = Vec3.ZERO;
             jump = false;
@@ -1125,8 +1140,8 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
         if (climb != Vec3.ZERO) {
             direction = climb;
             jump |= dig.jump();
-            note("digging out of a hole");
         }
+        if (climb != Vec3.ZERO || dig.mining()) note("digging out of a hole");
         boolean moving = direction.lengthSqr() > 0;
         if (player.isInWater() || moving && player.onGround() && player.horizontalCollision) jump = true;
         // Knockback looks like being stuck, and a hop in front of the enemy gives away the first hit.
@@ -1166,7 +1181,8 @@ public abstract class PvpBotModule extends Module implements AdvancedSettings {
         if (itemUse.busy() || player.tickCount < pearlReady || BotItemUse.find(client, stack -> stack.is(Items.ENDER_PEARL)) < 0) return false;
         if (health() <= PEARL_HEALTH && !player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return false;
         Rotation throwing = fromEnemy ? BotEscape.pearlAway(level, player, target) : BotEscape.pearlToSafety(level, player);
-        if (throwing == null || !itemUse.begin(client, stack -> stack.is(Items.ENDER_PEARL), throwing, false)) {
+        if (throwing == null || !(fromEnemy && player.onGround() ? itemUse.beginSteady(client, stack -> stack.is(Items.ENDER_PEARL), throwing)
+                : itemUse.begin(client, stack -> stack.is(Items.ENDER_PEARL), throwing, false))) {
             pearlReady = player.tickCount + (fromEnemy ? PEARL_SEARCH_TICKS : 2);
             return false;
         }

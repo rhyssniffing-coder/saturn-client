@@ -28,11 +28,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BucketPickup;
-import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.level.block.state.BlockState;
 
 public final class AutoDrainModule extends Module {
     private final BooleanSetting ignoreSelf = addSetting(new BooleanSetting("Ignore self", true));
